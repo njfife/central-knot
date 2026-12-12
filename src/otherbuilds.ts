@@ -21,11 +21,28 @@ import { access, lstat, mkdir, readdir, readFile, realpath, rename } from 'node:
 import { basename, dirname, join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { MacPlaces } from './platform.ts';
-import { errorCode } from './share.ts';
+import { errorCode, readRecord } from './share.ts';
 import { QUIT_WAIT_MS } from './model.ts';
 import type { BuildOutcome, OtherBuild } from './types.ts';
-import { releaseApps } from './updates.ts';
-import { PRODUCT } from './values.ts';
+import { BETA_BUILD, releaseApps } from './updates.ts';
+import { jsonObject, PRODUCT, record } from './values.ts';
+
+/** A new Linux installation can use the local Beta's preferences. Its home still waits for Resume,
+ * since the desktop cannot establish that the previous AppImage has quit. Copy no machine or update state. */
+export async function linuxBetaPreferences(home: string, destination: string) {
+  for (const name of ['app-settings.json', 'sync-settings.json', 'sharing-settings.json']) {
+    try { await lstat(join(destination, name)); return; }
+    catch (error) { if (errorCode(error) !== 'ENOENT') return; }
+  }
+  const saved = (await readRecord(home)).record;
+  if (!saved?.generation || saved.owner !== BETA_BUILD) return;
+  const folder = join(dirname(destination), BETA_BUILD);
+  const read = (file: string) => readFile(join(folder, file), 'utf8').then(jsonObject,
+    (error: unknown) => errorCode(error) === 'ENOENT' ? record({}) : undefined);
+  const [sharing, app, sync] = await Promise.all(['sharing-settings.json', 'app-settings.json', 'sync-settings.json'].map(read));
+  if (!app || !sync || record(record(sharing?.homes)?.[home])?.generation !== saved.generation) return;
+  return { historyDays: app.historyDays, pluginUpdates: app.pluginUpdates, pluginText: app.pluginText, syncOn: sync.syncOn !== false };
+}
 
 /** What a look or a click goes by: this build, and where this Mac's apps are. */
 export interface BuildsContext {

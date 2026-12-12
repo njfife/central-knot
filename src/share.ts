@@ -44,6 +44,7 @@ import { displayPath } from './machine.ts';
 import { mcpFile } from './mcp.ts';
 import { managedTools } from './presence.ts';
 import { NOTHING_CHANGED } from './words.ts';
+import { BETA_BUILD } from './updates.ts';
 import type { HarnessId, HistoryDays, HomeMode, InstructionWrite, PlanTarget, Skill, Snapshot, SyncGate, WriteAccess } from './types.ts';
 import type { KeptReads } from './librarypass.ts';
 import type { PluginEntry } from './pluginrecord.ts';
@@ -650,6 +651,8 @@ export async function syncGate(context: ShareContext): Promise<SyncGate> {
   if (record && remembered && remembered !== record.generation) return { state: 'stopped', reason: `The sync record is not the one this app last used. ${NOTHING_CHANGED}` };
   if (context.resumeFirst?.reason) return { state: 'needs-resume', reason: context.resumeFirst.reason };
   if (!record) return { state: 'first-setup' };
+  if (!remembered && process.platform === 'linux' && context.mode === 'actual' && context.build === STANDARD_BUILD && record.owner === BETA_BUILD)
+    return { state: 'needs-resume', reason: 'Quit Central Knot Beta before resuming. Your saved items, history and tool choices are here.' };
   if (!remembered) return { state: 'needs-resume', reason: 'This app has an intact sync record but no memory of it. Resuming keeps every recorded choice.' };
   return { state: 'ready' };
 }

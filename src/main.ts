@@ -19,7 +19,7 @@ import { access, constants, mkdir, readdir, readFile, writeFile } from 'node:fs/
 import { discover, findOtherApps, forgetVersions } from './discovery.ts';
 import { envOverride, harnesses, harnessIds, toolConfigRoot, writeRoot } from './harnesses.ts';
 import { appCandidates, executableCandidates, macPlaces, searchPath, TRAY_ASKS, trayWithin } from './platform.ts';
-import { intoFolder, lookForBuilds, quitBuild, removeBuild, runsOutside, type BuildsContext } from './otherbuilds.ts';
+import { intoFolder, linuxBetaPreferences, lookForBuilds, quitBuild, removeBuild, runsOutside, type BuildsContext } from './otherbuilds.ts';
 import {
   errorCode, forgetStale, keepUnreadable, leftOutNow, managedNow, plainError, readRecord, remember, syncGate, takeOverSync, withoutFolderAnswers,
   writeAccess, writeDurably, type ShareContext,
@@ -1546,6 +1546,19 @@ app.whenReady().then(async () => {
   trimLog();
   await loadSyncSetting();
   await loadAppSettings();
+  if (process.platform === 'linux' && !smoke && !custom && !settingsUnread && !testApps && releaseLine(buildTag()) === 'final') {
+    const previous = await linuxBetaPreferences(homedir(), app.getPath('userData'));
+    if (previous) {
+      // Preserve deliberate Off choices before startup can schedule an update or create a second login item.
+      await saveSyncSetting(previous.syncOn);
+      await saveAppSettings({
+        historyDays: isHistoryDays(previous.historyDays) ? previous.historyDays : defaultHistoryDays,
+        pluginUpdates: typeof previous.pluginUpdates === 'boolean' ? previous.pluginUpdates : undefined,
+        pluginText: typeof previous.pluginText === 'boolean' ? previous.pluginText : undefined,
+        startAtSignIn: false,
+      });
+    }
+  }
   void clearDraftFolders();
   // A bundled build unpacks the marketplace it carries before the window asks for it. What was in use stays if that fails.
   if (custom?.marketplace && !smoke) {

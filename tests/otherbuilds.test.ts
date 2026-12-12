@@ -307,3 +307,34 @@ macTest('Quit asks every copy of a build running from somewhere else, and says w
   assert.ok(alive(stays));
   assert.equal((await quitBuild(context, { build: STANDARD_BUILD, name: STANDARD })).done, false, 'this build is never asked to quit');
 }));
+
+test('Linux final keeps Beta preferences only on a first launch with a matching local record', async t => {
+  const { linuxBetaPreferences } = await import('../src/otherbuilds.ts');
+  const { BETA_BUILD } = await import('../src/updates.ts');
+  const home = mkdtempSync(join(tmpdir(), 'ck-upgrade-'));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const config = join(home, '.config'), dest = join(config, 'central-knot'), beta = join(config, BETA_BUILD);
+  for (const dir of [dest, beta, join(home, '.central-knot')]) mkdirSync(dir, { recursive: true });
+  const save = (dir: string, name: string, value: unknown) => writeFileSync(join(dir, name + '.json'), JSON.stringify(value));
+  const sync = { formatVersion: 3, generation: 'beta-home', owner: BETA_BUILD, syncEverything: true };
+  save(join(home, '.central-knot'), 'sync', sync);
+  save(beta, 'app-settings', { historyDays: 90, pluginUpdates: false, pluginText: false, startAtSignIn: false, update: { tag: 'old' } });
+  save(beta, 'sync-settings', { syncOn: false });
+  const read = () => linuxBetaPreferences(home, dest);
+  assert.equal(await read(), undefined, 'a copied sync record alone cannot identify the previous installation');
+  save(beta, 'sharing-settings', { homes: { [home]: { generation: 'different' } } });
+  assert.equal(await read(), undefined);
+  save(beta, 'sharing-settings', { homes: { [home]: { generation: sync.generation } } });
+  assert.deepEqual(await read(), { historyDays: 90, pluginUpdates: false, pluginText: false, syncOn: false });
+  assert.deepEqual(readdirSync(dest), [], 'reading preferences never accepts a home or copies a pending update');
+  save(join(home, '.central-knot'), 'sync', { ...sync, owner: STANDARD_BUILD });
+  assert.equal(await read(), undefined);
+  save(join(home, '.central-knot'), 'sync', sync);
+  for (const key of ['app-settings', 'sync-settings', 'sharing-settings']) {
+    save(dest, key, {});
+    assert.equal(await read(), undefined, 'existing stable preferences win');
+    rmSync(join(dest, key + '.json'));
+  }
+  writeFileSync(join(beta, 'sync-settings.json'), '{');
+  assert.equal(await read(), undefined, 'unreadable beta settings are not imported');
+});

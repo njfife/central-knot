@@ -6,7 +6,14 @@ Central Knot is a desktop app that shows the skills, MCP servers, agents, instru
 
 Download the Mac disk image (Apple silicon), `Central-Knot-<version>-mac-arm64.dmg`, from the [GitHub releases](https://github.com/njfife/central-knot/releases). Open it, drag **Central Knot** onto the **Applications** folder beside it, then open Central Knot from Applications. It is signed with a Developer ID and notarized. Each release also has the same app as a zip.
 
-**On Linux** (x86_64 desktops) there is no release yet: `npm run package:linux` builds `Central-Knot-<version>-linux-x86_64.AppImage` from the source (see Packaging and release), which runs from a file manager or a terminal (on a system that restricts user namespaces, Ubuntu 24.04 and later, start it with `--no-sandbox`). It writes your real home as the Mac app does. At each start it puts its launcher entry and icon in your desktop's launcher, pointing at wherever the AppImage is now, and at its first open it turns on Start at sign-in, as the Mac app does (see Settings). It doesn't yet update itself, and one more thing is in **Not here yet**.
+**On Linux** (x86_64), download `Central-Knot-<version>-linux-x86_64.AppImage` from the same release. Make the file executable with `chmod +x` and run it. It needs FUSE 3 or the `--appimage-extract-and-run` option. It adds a launcher and checks for future releases. Install each new AppImage yourself.
+
+### Moving from Central Knot Beta to 1.0
+
+In Beta, choose **Release available**. If it hasn't appeared yet, open **Settings → Updates → Check now**. You can move directly from either published beta to the stable release.
+
+- **Mac** • Quit Beta. Drag **Central Knot** from the disk image into Applications. Open it there and choose **Replace Central Knot Beta** if prompted. Your Library, history and tool selections stay in the same home. Later stable versions update in place.
+- **Linux** • Turn off **Start at sign-in** in Beta and quit it before opening the new AppImage. Choose **Resume** to reconnect your existing home. A fresh installation keeps Automatic sync, plugin updates, plugin text and history retention from the matching local beta. Turn **Start at sign-in** back on in Settings if you want it. Run one copy at a time.
 
 A released build opens on **This Mac's home** (**This computer's home** on Linux): your real tools. Nothing is changed until you choose it. The home menu at the bottom left also has **Another folder…**, for a backup or another account's home; Central Knot writes only inside that folder, and one that is or links into your real tool folders is read-only. The **Practice copy** (sample data in a throwaway folder, removed at Quit) is only in development builds: run `npm start` from the source to try things on sample files first.
 
