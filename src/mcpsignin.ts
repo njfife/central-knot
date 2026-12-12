@@ -6,7 +6,7 @@
 // now (signinsNeeded, from each cell's need: cellNow; the sidebar's, for a whole home: neededInHome; the columns still to check: columnsToCheck;
 // what keeps none needed from being none left: needsUnknown), which cells a check holds for as
 // views come (askedNow, followView, answerFor), compact per-home persisted check outcomes (SavedSignin, readSavedSignin,
-// readSavedSigninMap, mergeSavedSignin, syncSaved, createSigninKeeper, columnUnconfirmed), a cell's words (cellSays), a column's or
+// readSavedSigninMap, mergeSavedSignin, syncSaved, createSigninKeeper, columnUnconfirmed), a cell's words (cellSays) and their exact timestamp (reportedAt), a column's or
 // summary's timestamp (columnCheckedAt, summaryCheckedAt), the line saying what a check does on this computer (checkLine, for the tools whose check can run
 // here: cannotRun), a session-only tool's card and hover (IN_SESSION), the marks' cards (connectedCard, LOCAL_CARD), each tool's
 // own sign-in command, run and copied (signInArgs, signInCommand; as one line for a shell: shellLine),
@@ -167,7 +167,7 @@ export function readAnswer(tool: HarnessId, stdout: string, output: string, name
 // ---------- The page's rows ----------
 
 /** One tool's cell: the tool's own name for the server there (none: its list doesn't name it), what the copy is (the hashes of its shared content and of that tool's own part, or its plugin's version and entry digest), whether that tool has it switched off, that copy's own transport/remote metadata, and `unhashed` when a plugin entry lacks a content digest (skipping durable persistence while keeping live checks). */
-export interface SigninCell { name?: string; copy?: string; off: boolean; transport?: LibraryFacts['transport']; remoteUrl?: boolean; unhashed?: true }
+export interface SigninCell { name?: string; copy?: string; off: boolean; transport?: LibraryFacts['transport']; remoteUrl?: boolean; unhashed?: true; ambiguous?: true }
 /**
  * One server: a Library row of the person's own (its key) or of a plugin (the plugin's row key, and the plugin), how it runs where
  * that is known (stdio: on this computer; LibraryFacts and PluginItem transport), with a cell for each managed tool that has it.
@@ -185,10 +185,11 @@ export const isLocalRow = (row: SigninRow) => row.transport === 'stdio' && Objec
 
 /**
  * Whether `row`'s cell in `tool` is eligible for `tool`'s Check (assuming the column is check-capable): ordinary list-command tools
- * check every cell; Copilot CLI checks only named own remote copies whose own metadata confirms HTTP/SSE transport and a remote
+ * check every unambiguous cell; Copilot CLI checks only named own remote copies whose own metadata confirms HTTP/SSE transport and a remote
  * URL (excluding built-in `github-mcp-server`), leaving stdio, nameless plugin, unknown and malformed copies manual.
  */
 export function cellCheckable(tool: HarnessId, row: SigninRow, cell: SigninCell = row.cells[tool]!): boolean {
+  if (cell.ambiguous) return false;
   if (tool !== 'copilot-cli') return true;
   return !!cell.name && cell.name !== COPILOT_BUILTIN && (cell.transport === 'http' || cell.transport === 'sse') && cell.remoteUrl === true;
 }
@@ -211,8 +212,8 @@ function ownCell(fact: LibraryFacts, tool: HarnessId): SigninCell | undefined {
   return given ? pluginCell(tool, given.plugin, given.name ?? fact.name, !!given.off, given.version, given.hash) : undefined;
 }
 
-/** The MCP servers some managed tool has, as the Library lists them (its own rows and plugins'), sorted by name. A plugin's runs as its first copy that says. */
-export function signinRows(home: Pick<HomeView, 'pluginItems' | 'skills' | 'mcp' | 'agents'>): SigninRow[] {
+/** Configured servers, plus Library rows without a copy when requested by Connections. The grid and checks use only configured rows. */
+export function signinRows(home: Pick<HomeView, 'pluginItems' | 'skills' | 'mcp' | 'agents'>, includeLibrary = false): SigninRow[] {
   const tools = home.mcp.tools, cells = (made: (tool: HarnessId) => SigninCell | undefined) => Object.fromEntries(tools.flatMap(tool => { const cell = made(tool); return cell ? [[tool, cell]] : []; }));
   const own = home.mcp.items.map(fact => ({ id: fact.key, name: fact.name, transport: fact.transport, cells: cells(tool => ownCell(fact, tool)) }));
   const plugins = pageRows(home, 'mcp').rows.map(row => ({ id: row.key, name: row.name, plugin: row.plugin,
@@ -221,7 +222,20 @@ export function signinRows(home: Pick<HomeView, 'pluginItems' | 'skills' | 'mcp'
       ? { ...pluginCell(tool, row.plugin, row.copies[tool]!.name, !!offIn(row, tool), row.installs[tool]?.version, row.copies[tool]?.hash),
           ...(row.copies[tool]?.transport ? { transport: row.copies[tool]!.transport } : {}) }
       : undefined)) }));
-  return [...own, ...plugins].filter(row => Object.keys(row.cells).length).sort((first, second) => first.name.localeCompare(second.name));
+  // A qualified plugin name can itself be another configured name, or occur in two marketplaces.
+  // A CLI reports by name alone. Neither that answer nor a login by that name belongs to one of the two.
+  const rows: SigninRow[] = [...own, ...plugins];
+  for (const tool of tools) {
+    const byName = new Map<string, SigninCell>();
+    for (const row of rows) {
+      const cell = row.cells[tool];
+      if (!cell?.name || cell.off) continue;
+      const first = byName.get(cell.name);
+      if (first) first.ambiguous = cell.ambiguous = true;
+      else byName.set(cell.name, cell);
+    }
+  }
+  return rows.filter(row => includeLibrary || Object.keys(row.cells).length).sort((first, second) => first.name.localeCompare(second.name));
 }
 
 /** The tools in which `row` has a cell on the page: each that has the server, and one where a sign-in started there still waits (its Stop stays). */
@@ -585,6 +599,15 @@ export function followView(checks: SigninChecks, home: HomeView, { refresh = fal
   }
   return (checks.saved?.length ?? 0) !== beforeSaved;
 }
+/** The time of this copy’s displayed result, using the same precedence as cellNow. A column time is never a new entry’s time. */
+export function reportedAt(checks: SigninChecks, tool: HarnessId, row: SigninRow): string | undefined {
+  const cell = row.cells[tool];
+  if (!cell || cell.off || !cellCheckable(tool, row) || signinWaits(checks, tool, row)) return;
+  const run = activeRun(checks, tool, row);
+  if (run) return run.at;
+  const column = checks.columns[tool];
+  return column?.asked.includes(cellKey(row, cell)) ? column.at : savedFor(checks, tool, row)?.checkedAt;
+}
 /** The answer a row's cell in `tool` is shown from: its column's last live check, else a surviving persisted record for this copy. */
 export function answerFor(checks: SigninChecks, tool: HarnessId, row: SigninRow): SigninAnswer | undefined {
   const column = checks.columns[tool], cell = row.cells[tool];
@@ -670,6 +693,7 @@ export function inSessionWhy(tool: HarnessId, context: { home: Pick<HomeView, 'm
 export function cellSays(tool: HarnessId, row: SigninRow, answer: SigninAnswer | undefined, checkable: boolean, columnChecked = false): CellSays {
   const name = toolNames[tool], cell = row.cells[tool]!;
   if (cell.off) return { words: `Off in ${name}`, tone: 'muted', need: false };
+  if (cell.ambiguous) return { words: 'Ambiguous name', why: `${name} uses the same name for multiple servers. Its answer can’t distinguish them.`, heed: true };
   const local = cellTransport(row, cell) === 'stdio';
   const hover = local ? `In ${name}. ${LOCAL_CARD} Central Knot doesn’t check this server here.` : IN_SESSION[tool]?.hover(cell.name ?? row.name);
   if (!checkable || (answer && 'fallback' in answer)) return { words: local ? 'Local' : '—', tone: 'muted', title: hover };
@@ -742,7 +766,7 @@ export function checkLine(rows: SigninRow[], checked: HarnessId[], openCode: str
 export function cannotRun(checks: SigninChecks, home: HomeView, tool: HarnessId): boolean {
   const answer = checks.columns[tool]?.answer;
   if (answer) return 'failed' in answer && answer.failed === 'missing';
-  return home.snapshots.find(snapshot => snapshot.harness === tool)?.probe.state === 'missing';
+  return home.snapshots.find(snapshot => snapshot.harness === tool)?.probe?.state === 'missing';
 }
 
 /** One literal argument a shell accepts: as it is with only letters, digits and `. _ : / @ -`, else in single quotes (one inside as '\''). */
@@ -866,6 +890,7 @@ export function cellNow(checks: SigninChecks, tool: HarnessId, row: SigninRow, o
     return { ...words, act: { label: 'Stop' }, heed: true, ...(need === undefined ? {} : { need }) };
   }
   const said = cellSays(tool, row, answerFor(checks, tool, row), checkable, colChecked), cell = row.cells[tool]!;
+  if (cell.ambiguous) return said;
   const run = checkable ? activeRun(checks, tool, row) : undefined;
   if (!run) {
     if ((said.command || (tool === 'copilot-cli' && said.need)) && offers) {

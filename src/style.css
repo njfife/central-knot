@@ -3711,4 +3711,50 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
   .plugins-page .plugin-table .plugin-row-meta .plugin-placement { line-height: 16px; }
   .plugins-page .plugin-toolbar-actions { gap: 4px 8px; }
   .plugins-page .plugin-lead > .plugin-recovery { font-size: 11px; line-height: 13px; }
+/* MCP connections. Tool results are shared with opened Library and tool rows, including the narrow dock. */
+#signin-compare { margin-inline-start: auto; }
+.connections .signin-top { gap: 8px 12px; }
+.connections .find-input { flex: 1 1 150px; max-width: 340px; height: 32px; border: 1px solid var(--control-line); border-radius: 7px; padding-inline: 10px; background: var(--surface); }
+.connections .find-input:focus { box-shadow: 0 0 0 2px var(--focus); }
+.connection-scope, .connection-summary, .connection-effect, .connection-source, .connection-note, .connection-result time {
+  color: var(--ink-soft); font-size: 12px; line-height: 1.5; font-weight: 400;
+}
+.connection-scope { display: flex; flex-wrap: wrap; align-items: center; gap: 0 10px; margin: 0; }
+.connection-server { min-width: 0; overflow-wrap: anywhere; border-bottom: 1px solid var(--control-line); padding-bottom: 10px; }
+.connection-head { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; }
+.connection-head .row-file-btn { margin-left: 6px; vertical-align: -5px; }
+.connection-head .switch.switch-partial[aria-checked="true"] { background: var(--switch-on); }
+.connection-head .row-tag { max-width: 100%; white-space: normal; }
+.connection-head .btn, .connection-actions .btn { height: 32px; }
+.connection-name { margin: 0; min-width: 0; font-size: 15px; line-height: 24px; font-weight: 640; }
+.connection-rule { margin-left: auto; font-size: 12.5px; font-weight: 550; }
+.connection-summary { margin: 4px 0 5px; }
+.connection-effect { color: var(--ink); }
+.connection-file, .connection-server .compare-block { padding: 10px; background: var(--picked); border-radius: 8px; margin-block: 8px; }
+.connection-list { container: connection / inline-size; min-width: 0; }
+.connection-line { display: grid; grid-template-columns: minmax(130px, 18%) minmax(0, 1fr) minmax(0, auto); align-items: center; gap: 4px 12px; padding: 9px 0; font-size: 13px; overflow-wrap: anywhere; }
+.connection-line + .connection-line { border-top: 1px solid var(--line); }
+.connection-tool, .connection-result, .connection-actions, .connection-placement { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; min-width: 0; }
+.connection-tool { font-weight: 550; }
+.connection-tool .connection-note { padding-left: 21px; }
+.connection-result strong { font-weight: 600; }
+.connection-result time { font-variant-numeric: tabular-nums; }
+.connection-note { flex-basis: 100%; min-width: 0; }
+code.connection-note { font-family: var(--mono); color: var(--ink); user-select: text; }
+.connection-actions { justify-content: end; }
+.connection-placement { justify-content: end; font-size: 12px; grid-column: 4; max-width: 210px; }
+.connection-placement .tool-switch { min-height: 30px; }
+.connection-line:has(.connection-placement) { grid-template-columns: minmax(130px, 18%) minmax(0, 1fr) minmax(0, auto) minmax(90px, auto); }
+.connection-line .connection-absent { color: var(--ink-soft); grid-column: 2 / 4; }
+.info-mark.connection-help { width: auto; min-height: 24px; padding: 0 4px; font: inherit; font-size: 12px; color: var(--accent-ink); }
+.connection-inline { margin-top: 4px; }
+.connection-inline .connection-scope { margin-bottom: 4px; }
+@container connection (width < 730px) {
+  .connection-line:has(.connection-placement) { grid-template-columns: 130px minmax(0, 1fr) minmax(0, auto); }
+  .connection-placement { grid-column: 1 / -1; max-width: none; }
+}
+@container connection (width < 570px) {
+  .connection-line, .connection-line:has(.connection-placement) { grid-template-columns: minmax(115px, 34%) minmax(0, 1fr); }
+  .connection-actions, .connection-placement { grid-column: 1 / -1; justify-content: start; }
+  .connection-line .connection-absent { grid-column: 2; }
 }

@@ -24,16 +24,16 @@ interface Placement {
 const nameOf = (row: ItemRow) => row.name ?? row.key;
 
 /** The setting is a destination, not a claim that a tool has loaded a skill or signed in to a server. */
-export function scopeButton(place: Placement): HTMLElement {
+export function scopeButton(place: Placement, hasScopeLabel = false): HTMLElement {
   const { id, row, item, disabled } = place;
   const excluded = item?.except ?? [], selected = place.tools.filter(tool => !excluded.includes(tool));
   const scope = !excluded.length ? 'All tools' : !selected.length ? 'No tools'
     : selected.length === 1 ? `Sync to ${toolList(selected)}` : excluded.length === 1 && place.tools.includes(excluded[0]!) ? `Except ${toolList(excluded)}` : `Sync to ${selected.length} tools`;
-  const label = excluded.length ? `${scope}…` : 'Only in…';
+  const label = hasScopeLabel && excluded.length ? 'Change…' : excluded.length ? `${scope}…` : 'Only in…';
   const destination = excluded.length ? (selected.length ? toolList(selected) : 'no tools') : 'all compatible managed tools, including future tools';
   const tip = `${nameOf(row)} · ${item && !item.on ? 'When turned on, sync' : 'Sync'} to ${destination}. Choose destinations.`;
   return h('span.item-scope', { 'data-scope': excluded.length ? 'limited' : 'all', title: tip },
-    item && !excluded.length ? h('span.scope-default', {}, 'All tools') : null,
+    item && !hasScopeLabel && !excluded.length ? h('span.scope-default', {}, 'All tools') : null,
     button({ id, variant: 'link', size: 'small', label, disabled, name: `${label} Change where ${nameOf(row)} syncs`,
       attrs: { 'aria-haspopup': 'dialog', 'aria-description': tip },
       onclick: event => { event.stopPropagation(); openPicker(place); } }));
