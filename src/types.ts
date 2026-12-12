@@ -546,7 +546,10 @@ export interface Change {
   key: string;
   on: boolean;
   except: HarnessId[];
-  /** A found item whose copies differ: the tool whose copy every tool should use. */
+  /** Previous exceptions as shown at a whole-item switch or destination edit, or null for Add to selected.
+   * A source may be outside the selection. */
+  scopeFrom?: HarnessId[] | null;
+  /** A found item: the tool whose copy the selected destinations should use. */
   use?: HarnessId;
   /** The content ID of the chosen copy as the person saw it. A copy changed since is not used. */
   useHash?: string;
@@ -750,11 +753,13 @@ export interface HistoryEvent {
   only?: HarnessId;
   /**
    * 'on' / 'off' (`cause` 'switch'): keep-outs before and after when a person's switch changed `on` together with `except`, or
-   * (`exceptOnly`) when it changed only `except`, in more than one harness at once (kind 'off' when it kept any out, else 'on').
+   * (`exceptOnly`) when a destination edit changed only `except` (kind 'off' when it kept any out, else 'on').
    */
   wasExcept?: HarnessId[];
   nowExcept?: HarnessId[];
   exceptOnly?: true;
+  /** An explicit destination edit, including while Off. Its Undo restores the whole set without flipping On/Off. */
+  scopeOn?: boolean;
   /** 'on' (`cause` 'switch', one tool): managed tools that also read that tool's skills folder at the click (skills.ts readers). */
   alsoRead?: HarnessId[];
   /**
@@ -1358,6 +1363,8 @@ export interface LibraryFacts {
    * chosen: a plugin there brings one of the contents, or the tool can't hold one of them (an SSE server, in Codex).
    */
   choiceWrites?: Record<string, HarnessId[]>;
+  /** Additional readable link/shared-folder sources for a found skill. Never count these as tool-owned copies. */
+  linkedCopies?: Partial<Record<HarnessId, ToolCopy>>;
   /**
    * Skills: how a tool has it another way (a link, a folder Central Knot doesn't own, another tool's folder it reads, a plugin;
    * where a plugin's part is turned off there and the tool has no copy in its own folder, the fallback copy), as its line

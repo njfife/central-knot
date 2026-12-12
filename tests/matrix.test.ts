@@ -10,6 +10,7 @@ import { applySkills, skillsView } from '../src/skills.ts';
 import type { ShareContext } from '../src/share.ts';
 import { dayWords, DAY_MS } from '../src/model.ts';
 import { newItem, type LibraryItem } from '../src/library.ts';
+import { destinationResult } from '../src/destinations.ts';
 import { switchDrawn } from '../src/libraryrow.ts';
 import { pin, type RowOrder } from '../src/itemrow.ts';
 import { copilotByName } from '../src/pluginswitch.ts';
@@ -3295,7 +3296,7 @@ test('W14: tool-tab Not in <Tool> shows "Not in Central Knot" strictly on away &
     .filter(child => child && typeof child === 'object' && child.classList?.contains('row-tag')).map(textOf);
   const mainTags = (row: FakeNode) => findAll(findNode(row, el => el.classList.contains('ov-name-main'))!, el => el.classList.contains('row-tag')).map(textOf);
   assert.deepEqual([mainTags(addRow), directTags(addRow)], [[], ['Not in Central Knot']], 'addable Found row under Away shows Not in Central Knot outside .ov-name-main');
-  assert.equal(textOf(findById(addRow, 'add-skills-other-only')), 'Add');
+  assert.equal(textOf(findById(addRow, 'add-skills-other-only')), 'Add to all');
   assert.deepEqual([mainTags(diffRow), directTags(diffRow)], [['copies differ'], ['Not in Central Knot']], 'differing Found row under Away keeps copies differ inside .ov-name-main and Not in Central Knot outside');
   assert.equal(textOf(findById(diffRow, 'add-skills-style-check-with-a-very-long-skill-name')), 'Choose…');
   assert.deepEqual([mainTags(cantRow), directTags(cantRow)], [[], ['can’t be added']], 'unreadable Found row keeps can’t be added without Not in Central Knot');
@@ -3998,7 +3999,7 @@ test('W13: Library installed Claude Code skill line shows Uninstall plugin… an
   }
 });
 
-test('W13: Not in <Tool> heading has (?) card qualifying folder readers, and Choose… toggles copy question on differing rows while Add stays unchanged', () => {
+test('W13: Not in <Tool> heading has (?) card qualifying folder readers, and Choose… toggles copy question on differing rows while Add names its destination', () => {
   const plain = makeFact('local-notes', {
     copies: { 'copilot-cli': makeCopy('local-notes') },
     takeInAnswers: { click: { take: { harness: 'copilot-cli', hash: 'h-local-notes', at: Date.parse(OLD_AT) }, chosen: false }, rule: { take: { harness: 'copilot-cli', hash: 'h-local-notes', at: Date.parse(OLD_AT) }, chosen: false } },
@@ -4024,7 +4025,7 @@ test('W13: Not in <Tool> heading has (?) card qualifying folder readers, and Cho
   assert.equal(chooseBtn.classList.contains('add-choose'), true);
   assert.equal(chooseBtn.attrs['aria-label'], 'Choose copy of style-check');
   assert.match(chooseBtn.attrs.title ?? '', /^Choose copy of style-check: its copies differ\. Click to choose which one Central Knot takes in\.$/);
-  assert.equal(textOf(addBtn), 'Add');
+  assert.equal(textOf(addBtn), 'Add to all');
   assert.equal(addBtn.classList.contains('add-choose'), false);
 
   // First click opens copy question; second click closes it.
@@ -6296,7 +6297,7 @@ test('Find promotes exact uninstalled catalog hits above Results (outside counts
   }
 });
 
-test('tool-tab plugin rows drop the Whole plugin chip while keeping switch scope and disabled reasons, and striped Library switches say why they are striped', () => {
+test('tool-tab plugin rows drop the Whole plugin chip while keeping switch scope and disabled reasons, and standalone switches name exceptions without stripes', () => {
   const skills: LibraryFacts[] = [
     makeFact('kept-out-skill', { copies: { 'claude-cli': makeCopy('kept-out-skill') }, on: true, except: ['codex-cli'] }),
     makeFact('ext-off-skill', { copies: { 'claude-cli': makeCopy('ext-off-skill'), 'copilot-cli': makeCopy('ext-off-skill') }, on: true, switchedOff: ['copilot-cli'] }),
@@ -6337,10 +6338,12 @@ test('tool-tab plugin rows drop the Whole plugin chip while keeping switch scope
   const lib = libraryTable() as unknown as FakeNode;
   const keptSw = findById(lib, 'switch-skills-kept-out-skill')!;
   const extSw = findById(lib, 'switch-skills-ext-off-skill')!;
-  assert.ok(keptSw.classList.contains('switch-partial'));
-  assert.ok(extSw.classList.contains('switch-partial'));
-  assert.match(keptSw.attrs.title ?? '', /Kept out of Codex\./, 'striped kept-out switch hover names kept-out tool');
-  assert.match(extSw.attrs.title ?? '', /Switched off in Copilot CLI’s own settings\./, 'striped externally-off switch hover names externally-off tool');
+  assert.equal(keptSw.classList.contains('switch-partial'), false);
+  assert.equal(extSw.classList.contains('switch-partial'), false);
+  assert.equal(textOf(findById(lib, 'scope-skills-kept-out-skill')), 'Except Codex…');
+  assert.equal(textOf(findById(lib, 'scope-skills-ext-off-skill')), 'Only in…');
+  assert.match(keptSw.attrs.title ?? '', /Kept out of Codex\./, 'kept-out switch hover names kept-out tool');
+  assert.match(extSw.attrs.title ?? '', /Switched off in Copilot CLI’s own settings\./, 'externally-off switch hover names externally-off tool');
 });
 
 test('rows changed by their switch hold in place (closed, open details, or open file alone) with Now on/off, no tool-tab heading note, and regroup on Put in order or leaving the page', async () => {
@@ -13196,4 +13199,19 @@ test('defaultHeaderUndoTarget focuses rendered inline line-undo (partial retry) 
     pluginsView = null;
     retire('kit');
   }
+});
+
+test('Destination results distinguish a disabled entry, an incompatible server, a disabled plugin and a failed removal', () => {
+  const tools: HarnessId[] = ['claude-cli', 'copilot-cli', 'codex-cli', 'pi-cli'];
+  const change: Change = { key: 'docs', on: true, except: ['pi-cli'] };
+  const message = destinationResult('docs', change, {
+    ...change, kind: 'mcp', description: '', copies: { 'claude-cli': 'h', 'pi-cli': 'h' }, switchedOff: ['claude-cli'],
+    plugin: { 'copilot-cli': { plugin: 'docs', name: 'docs', marketplace: 'tools', off: true } },
+    cannot: { 'codex-cli': 'Codex has no SSE transport.' },
+  }, tools, ['claude-cli', 'pi-cli'], ['claude-cli']);
+  assert.match(message, /Off in Claude Code settings/);
+  assert.match(message, /Off in the plugin in Copilot CLI/);
+  assert.match(message, /Codex has no SSE transport/);
+  assert.match(message, /Removal pending in Pi/);
+  assert.doesNotMatch(message, /Not confirmed|Provided separately|Other copies/);
 });

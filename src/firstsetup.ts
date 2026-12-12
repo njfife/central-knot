@@ -13,7 +13,8 @@
 // band names the setting and turns it on there with that same switch. Settings' Add found items automatically row counts
 // with setupcounts.ts whatYesDoes too, and calls useLatest from its waiting list (settingspage.ts), whose band carries one live
 // Undo for the choices that press made (app.ts choiceUndoAct). What Yes does in the engine, and its one Undo, are everything.ts's.
-import { acting, applyClick, busy, clickResumes, focusWhenDone, noToolManaged, putHistory, rerender, runSwitches, setHome, state, switchReasons, switchSyncEverything, tell, tellWritten, whyReadOnly, type BulkChoices, type PageKind } from './app.ts';
+import { acting, applyClick, busy, clickResumes, focusWhenDone, noToolManaged, putHistory, rerender, runSwitches, setHome, showPage, state, switchReasons,
+  switchSyncEverything, tell, tellWritten, whyReadOnly, type BulkChoices, type PageKind } from './app.ts';
 import { pluginReloads, reloadsFor } from './reload.ts';
 import { button, closeButton, h, icon, infoMark, scrollIntoBox, type Child } from './dom.ts';
 import { anyOn, kindSource } from './itemrow.ts';
@@ -28,7 +29,7 @@ import { asksNow, bulkUndoNote, KINDS, setupKinds, latestDone, waitingForChoice,
 import { turnEvery } from './pluginswitch.ts';
 import type { Change, HomeView, PassResult } from './types.ts';
 import { openKind, showRow, throughItemsFor } from './matrix.ts';
-import { andList, autoAddName, kindNouns, rowNames } from './words.ts';
+import { andList, autoAddName, kindNouns, rowNames, toolList } from './words.ts';
 
 
 // ---------- The question ----------
@@ -51,14 +52,8 @@ export function setupLead(home: HomeView): HTMLElement | null {
 const yesInfo = (takes: number, choosing: boolean, sharedNames: number) => `${takes === 1 ? 'It goes' : 'Each item goes'} to the tools that lack it and can take it.${takes ? ' Items found later are added too; copies that differ wait for your choice.' : ' Copies that differ wait for your choice.'} ${oneUndoCovers('Undo', choosing)}${!sharedNames ? '' : sharedNames === 1 ? ' 1 found item shares a name with a plugin item.' : ` ${sharedNames} found items share names with plugin items.`}`;
 
 /**
- * The first-launch question: a plain heading with its (?), a short explanation (`#setup-explanation`) only when nothing is ready
- * to add now, a compact breakdown when anything was found — counting what Yes adds now (setupcounts.ts whatYesDoes) of the items found in his tools, each row
- * new to Central Knot (it has the take-in table's answers) and each plugin's part (pluginrows.ts pluginItemCount), never one
- * Central Knot holds already — leading with `T of F ready to add` or `F item(s) found`, followed by nonzero exceptions including
- * the differing count and its inline Choose copy / Choose copies while the walkthrough is closed; then any stopped-kind reason (`.setup-text`),
- * and the two actions with `New items are added too. You can undo this.` (or `You can undo this.` when `takes === 0`). No's words are its hover; what is on is said to stay on only where something is.
- * Its (?) card opens below it all (`data-info-block`: dom.ts syncInfoCard), clear of the buttons. Not here: an open walkthrough
- * (copiesLine, under it in overview.ts needsYou) and Automatic sync off (needsYou's, with Sync once).
+ * The managed destinations and the consequence of the first answer. The breakdown counts only found items and plugin
+ * parts. The question never changes the separate Automatic sync switch (overview.ts needsYou offers Sync once if off).
  */
 function question(home: HomeView) {
   const { takes, choosing } = whatYesDoes(home), ready = setupKinds(home);
@@ -66,7 +61,8 @@ function question(home: HomeView) {
   const held = heldKinds(home), fromPlugins = held.reduce((count, kind) => count + pluginItemCount(home, kind), 0);
   const found = foundIn(held) + fromPlugins;
   const stopped = KINDS.filter(kind => !ready.includes(kind) && home[kind].items.some(item => item.takeInAnswers)).map(kind => kindNouns[kind].many);
-  const ask = takes ? 'Add the items you already have to your other tools?' : 'Add new items to your tools as they turn up?';
+  const ask = `Sync ${andList(held.map(kind => kindNouns[kind].many))}`;
+  const managed = toolList(home.sync.managed);
   const explanation = takes ? ''
     : found ? 'None of the items found is ready to add now. You can add items yourself.'
     : 'Nothing new in your tools now. You can add items yourself.';
@@ -95,14 +91,16 @@ function question(home: HomeView) {
   const no = `Leaves it off: ${anyOn(home) ? 'what is on stays on, and ' : ''}each found item waits in the Library for Add.`;
   return h('section.setup-question', { id: 'setup-question', 'aria-labelledby': 'setup-question-title', 'data-info-block': true },
     h('h2.setup-title', {}, h('span', { id: 'setup-question-title' }, ask), ' ', infoMark('setup-question-info', autoAddName, yesInfo(takes, choosing > 0, sharedNames))),
+    h('p.setup-destinations', { id: 'setup-destinations' }, `All compatible tools · ${managed} `,
+      button({ variant: 'link', size: 'small', label: 'Manage tools', id: 'setup-manage', onclick: () => showPage('harnesses') })),
     explanation ? h('p.setup-explanation', { id: 'setup-explanation' }, explanation) : null,
     breakdown.length ? h('p.setup-breakdown', { id: 'setup-breakdown' }, ...breakdown) : null,
     waits ? h('p.setup-text', {}, waits) : null,
     h('div.setup-actions', {},
-      button({ variant: 'primary', label: autoAddName, id: 'setup-yes', disabled: acting(), onclick: () => void switchSyncEverything(true, true) }),
-      button({ variant: 'outline', label: 'No, I’ll add items myself', id: 'setup-no', disabled: acting(), attrs: { title: no, 'aria-description': no },
+      button({ variant: 'primary', label: home.syncOn ? 'Start syncing all' : autoAddName, id: 'setup-yes', disabled: acting(), onclick: () => void switchSyncEverything(true, true) }),
+      button({ variant: 'outline', label: 'I’ll add items myself', id: 'setup-no', disabled: acting(), attrs: { title: no, 'aria-description': no },
         onclick: () => void leaveOff() }),
-      h('span.setup-undo', { id: 'setup-undo-note' }, takes ? 'New items are added too. You can undo this.' : 'You can undo this.')));
+      h('span.setup-undo', { id: 'setup-undo-note' }, 'Includes new items and tools. You can undo this.')));
 }
 
 /** A home that waits for Resume: Resume comes first (any click resumes, as on the item lists), and the question after it. */

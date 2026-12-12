@@ -3947,15 +3947,19 @@ async function practiceFlow() {
   same('rows', (await rowKeys(a, 'skills')).sort(), ['notes', 'release-notes', 'review', 'standup']);
   same('nothing is on at first', await Promise.all(['notes', 'release-notes', 'review', 'standup'].map(key => switchOn(a, 'skills', key))), [false, false, false, false]);
   same('every skill is found: under Found, with Add (or Choose… on differing copies) where a switch would be, saying what a click does', [await sectionsNow(a, 'skills'), await a.all('.ov-row[data-key] .add-item', 'e.textContent'), await a.exists('.ov-row[data-key] .switch'), await a.run(`document.querySelector('#${rowPart('add', 'skills', 'notes')}').title`)],
-    [[['found', ['notes', 'release-notes', 'review', 'standup']]], ['Add', 'Add', 'Choose…', 'Add'], false, 'Not in Central Knot · in Claude Code and Copilot CLI. Add notes to Central Knot and put it in every tool.']);
-  same('a found row’s name starts where an On row’s does: Add stays 32 px while Choose… widens cleanly without clipping',
-    await a.run(`(() => { const add = document.querySelector('#${rowPart('add', 'skills', 'notes')}'), ch = document.querySelector('#${rowPart('add', 'skills', 'review')}'); return [add.getBoundingClientRect().width, ch.getBoundingClientRect().width > 32, ch.scrollWidth <= ch.clientWidth + 1, ch.getAttribute('aria-label'), ch.title]; })()`),
-    [32, true, true, 'Choose copy of review', 'Choose copy of review: its copies differ. Click to choose which one Central Knot takes in.']);
+    [[['found', ['notes', 'release-notes', 'review', 'standup']]], ['Add to all', 'Add to all', 'Choose…', 'Add to all'], false, 'Not in Central Knot · in Claude Code and Copilot CLI. Add notes to Central Knot and put it in every tool.']);
+  same('a found row’s Add to all and Choose… widen cleanly without clipping',
+    await a.run(`(() => {
+      const add = document.querySelector('#${rowPart('add', 'skills', 'notes')}'), ch = document.querySelector('#${rowPart('add', 'skills', 'review')}');
+      return [add.getBoundingClientRect().width > 32 && add.scrollWidth <= add.clientWidth + 1,
+        ch.getBoundingClientRect().width > 32, ch.scrollWidth <= ch.clientWidth + 1, ch.getAttribute('aria-label'), ch.title];
+    })()`),
+    [true, true, true, 'Choose copy of review', 'Choose copy of review: its copies differ. Click to choose which one Central Knot takes in.']);
   same('no column heads, and the chips are toggles: Copies differ alone, no All chip', [await a.exists('.ov-head'), await a.all('.chip', 'e.dataset.tip')], [false, ['Copies differ']]);
   same('marks say what each tool has', [await cellState(a, 'skills', 'release-notes', 'claude-cli'), await cellState(a, 'skills', 'release-notes', 'copilot-cli'), await cellState(a, 'skills', 'review', 'copilot-cli')], ['own-copy', 'none', 'own-copy']);
-  same('a found row’s only controls are its Add, its file mark and its chevron: marks and Copies differ are only said',
+  same('a found row has Add, a file mark, a destination choice and a chevron: marks and Copies differ are only said',
     await a.all(`.ov-row[data-key="${rowPart('', 'skills', 'review')}"] button`, 'e.id'),
-    [rowPart('add', 'skills', 'review'), rowPart('file', 'skills', 'review'), rowPart('open', 'skills', 'review')]);
+    [rowPart('add', 'skills', 'review'), rowPart('file', 'skills', 'review'), rowPart('scope', 'skills', 'review'), rowPart('open', 'skills', 'review')]);
   check('copies differ is flagged', await a.exists(`#${rowPart('decide', 'skills', 'review')}`));
   await a.shot('practice-overview');
   const practice = await a.run(`document.querySelector('.status-home').title`);
@@ -4113,11 +4117,11 @@ async function practiceFlow() {
   const standupOn = folders('standup');
   await opened('standup');
   await a.click(`#${rowPart('enable', 'skills', 'standup', 'codex-cli')}`);
-  same('the opened row head drops routine marks and place tag while its switch shows it partial',
+  same('the opened row head drops routine marks and place tag while its scope names Codex beside the solid switch',
     [folders('standup').map(Boolean), await a.exists(`.ov-row.open[data-key="${rowPart('', 'skills', 'standup')}"] .ov-marks .tool-marks`),
       await a.exists(`.ov-row.open[data-key="${rowPart('', 'skills', 'standup')}"] .row-tag`),
-      await a.exists(`#${rowPart('switch', 'skills', 'standup')}.switch-partial`), await a.run(`document.querySelector('#${rowPart('switch', 'skills', 'standup')}').title`)],
-    [[true, true, false], false, false, true, 'standup: on in 2 of 3 tools. Click to take it out of every tool; Central Knot keeps it. Kept out of Codex.']);
+      await a.text('#scope-skills-standup'), await a.exists(`#${rowPart('switch', 'skills', 'standup')}.switch-partial`), await a.run(`document.querySelector('#${rowPart('switch', 'skills', 'standup')}').title`)],
+    [[true, true, false], false, false, 'Except Codex…', false, 'standup: on in 2 of 3 tools. Click to take it out of every tool; Central Knot keeps it. Kept out of Codex.']);
   await opened('standup', false);
   same('closing the row restores Codex’s kept-out mark and the compact partial tag with its full tooltip on the collapsed head',
     [await cellState(a, 'skills', 'standup', 'codex-cli'),
@@ -13472,9 +13476,9 @@ async function firstSetupFlow() {
   const record = () => JSON.parse(readNow(join(home, '.central-knot/sync.json')) || '{}');
   const a = await launch(data, [], real);
   await a.click('#nav-overview');
-  same('a home never asked: the question leads with a plain heading, omits the redundant explanation when items are ready, shows a scannable breakdown with single Choose copies and no duplicate banner, New items are added too. You can undo this. beside its buttons, (?) with destination, future additions and Undo, and no lead above it',
+  same('first setup names the kinds, counts ready items, offers one copy choice and explains future tools and Undo',
     [await a.text('#setup-question-title'), await a.exists('#setup-explanation'), await a.text('#setup-breakdown'), await a.exists('#setup-choosing'), await a.run('document.querySelectorAll("#setup-choose").length'), await a.text('#setup-undo-note'), await a.text('#setup-question-info-card'), await a.all('#setup-question .setup-text'), await a.exists('.overview-lead')],
-    ['Add the items you already have to your other tools?', false, '2 of 4 ready to add · 2 need a copy choice Choose copies', false, 1, 'New items are added too. You can undo this.',
+    ['Sync skills, MCP servers and agents', false, '2 of 4 ready to add · 2 need a copy choice Choose copies', false, 1, 'Includes new items and tools. You can undo this.',
       'Each item goes to the tools that lack it and can take it. Items found later are added too; copies that differ wait for your choice. Undo takes back the items it added, but for any changed since; a copy you choose has its own Undo.', [], false]);
   // Probed before the answer, then left, so what Yes counts below is as it was.
   await a.click('#setup-choose');
@@ -13484,7 +13488,7 @@ async function firstSetupFlow() {
   await a.click('#walk-leave');
   same('Leave restores the inline Choose copies and focuses it', [await a.exists('#walkthrough'), await a.exists('#setup-choosing'), await a.text('#setup-breakdown'), await a.run('document.activeElement?.id')],
     [false, false, '2 of 4 ready to add · 2 need a copy choice Choose copies', 'setup-choose']);
-  same('Add found items automatically is the main button', [await a.run(`document.querySelector('#setup-yes')?.className.includes('primary')`), await a.text('#setup-yes')], [true, 'Add found items automatically']);
+  same('Start syncing all is the main button', [await a.run(`document.querySelector('#setup-yes')?.className.includes('primary')`), await a.text('#setup-yes')], [true, 'Start syncing all']);
   await fitsAtMinimum(a, 'the Overview with first setup’s question');
   // The (?) opened at the smallest window: its card stays a margin clear of the scrollport edge (and scroll bar if shown), and covers neither the buttons nor You can undo this.
   await sizeTo(a, ...SMALLEST);
@@ -13818,11 +13822,11 @@ async function firstSetupFlow() {
       if (scenario === 'damaged') {
         const words = await page.text('#setup-question');
         check('setup, under the problem, says nothing found is ready, that found skills wait for their record, and promises no copy from the damaged kind',
-          await page.text('#setup-question-title') === 'Add new items to your tools as they turn up?'
+          await page.text('#setup-question-title') === 'Sync skills, MCP servers and agents'
           && await page.text('#setup-explanation') === 'None of the items found is ready to add now. You can add items yourself.'
           && await page.text('#setup-breakdown') === '1 item found · 1 on hold'
           && /Found skills wait/.test(words) && !/agents wait|Add the/.test(words)
-          && /damaged[\s\S]*Add new items to your tools as they turn up\?[\s\S]*None of the items found is ready to add now\./.test(await page.text('#overview-needs')), words);
+          && /damaged[\s\S]*Sync skills, MCP servers and agents[\s\S]*None of the items found is ready to add now\./.test(await page.text('#overview-needs')), words);
       } else {
         check('a read-only store explains the stop before setup and offers no Yes',
           !(await page.exists('#setup-yes')) && /read-only|Permission was denied/i.test(await page.text('#overview-stopped'))
@@ -19835,7 +19839,7 @@ async function overviewFlow() {
   await a.press('Escape');
   same('another home whose only item is a plugin’s skill: the card counts it, and first setup’s question, which asks there in the lead’s place, says it is found and none is ready to add',
     [(await a.text('.kind-card:has(#overview-skills) .kind-card-summary'))?.trim(), await a.exists('.overview-lead'), await a.text('#setup-question-title'), await a.text('#setup-explanation'), await a.text('#setup-breakdown')],
-    ['1 skill · none synced yet · 1 from plugins', false, 'Add new items to your tools as they turn up?', 'None of the items found is ready to add now. You can add items yourself.', '1 item found · 1 only from plugins']);
+    ['1 skill · none synced yet · 1 from plugins', false, 'Sync skills, MCP servers and agents', 'None of the items found is ready to add now. You can add items yourself.', '1 item found · 1 only from plugins']);
   same('there, after Skills was drawn in the first home, a most used plugin’s skill opens its row on the first click', await openTop('skills', 'one'), ['kit@solo/one']);
   same('no page errors, the most used links', a.pageErrors, []);
   await a.quit();
@@ -43655,8 +43659,141 @@ async function recentEventsFlow() {
   await a.quit();
 }
 
+/** Only in… uses the actual Library pass and disk in a manual home, before Add and across later edits. */
+async function destinationsFlow() {
+  const { home, data, real, claude, copilot } = homeWith('destinations');
+  toolClis(home);
+  const codex = join(home, '.codex/skills');
+  for (const dir of [copilot, codex]) mkdirSync(dir, { recursive: true });
+  for (const name of ['review-checklist', 'release-notes', 'sql-format']) skill(claude, name);
+  skill(copilot, 'sql-format', text('sql-format', 'Different.'));
+  writeFileSync(join(home, '.claude.json'), JSON.stringify({ mcpServers: { linear: { command: 'linear', args: ['serve'] } } }));
+  const a = await launch(data, [], real, { CK_TEST_HOME_ONLY: 'claude,copilot,codex,pi,opencode,agy' });
+  const paths = [claude, copilot, codex].map(dir => join(dir, 'review-checklist/SKILL.md'));
+  const files = () => paths.map(file => existsSync(file));
+  const scope = '#scope-skills-review-checklist', toggle = '#switch-skills-review-checklist';
+  const choose = tool => a.click(`.scope-tool input[type="checkbox"][value="${tool}-cli"]`);
+  const pictures = async name => {
+    for (const theme of ['light', 'dark']) for (const size of [[1316, 819], [860, 560]]) {
+      await shotAt(a, `${name}-${size[0]}-${theme}`, size, theme);
+    }
+  };
+  try {
+    await a.click('#nav-overview');
+    same('first setup names its tools and offers automatic and manual placement',
+      [await a.text('#setup-yes'), await a.text('#setup-no'), await a.text('#setup-destinations')],
+      ['Start syncing all', 'I’ll add items myself', 'All compatible tools · Claude Code, Copilot CLI and Codex Manage tools']);
+    await pictures('setup');
+    await a.click('#setup-no');
+    await openKind(a, 'skills');
+    same('manual Add names its default', await a.text('#add-skills-review-checklist'), 'Add to all');
+    await a.run("document.getElementById('find').focus()");
+    await a.press('Enter');
+    same('Enter from Find opens the first row and focuses its details control',
+      [await a.exists('#open-skills-release-notes[aria-expanded="true"]'), await a.run('document.activeElement.id')], [true, 'open-skills-release-notes']);
+    await a.press('ArrowDown');
+    same('the down arrow moves to the next item', await a.run('document.activeElement.id'), 'open-skills-review-checklist');
+    await a.click('#open-skills-release-notes');
+    await a.click(scope);
+    await choose('claude');
+    same('nothing written while choosing', files(), [true, false, false]);
+    await a.press('Escape');
+    same('Escape cancels and returns focus', [await a.exists('.destination-picker'), await a.run('document.activeElement.id')], [false, scope.slice(1)]);
+    await a.click(scope);
+    await choose('claude');
+    await a.click('#scope-save');
+    same('only Claude Code is managed for this skill', [files(), await a.text(scope)], [[true, false, false], 'Sync to Claude Code…']);
+    await a.click(toggle);
+    same('Off removes just the synced copy', files(), [false, false, false]);
+    await a.click(toggle);
+    await a.click('#header-refresh');
+    same('On remembers the subset across refresh', files(), [true, false, false]);
+    await a.click(scope);
+    await choose('codex');
+    await pictures('skill-selection');
+    await a.click('#scope-save');
+    same('a second tool joins the fixed selection', files(), [true, false, true]);
+    await a.click('#add-skills-release-notes');
+    same('ordinary Add reaches all managed tools immediately', [claude, copilot, codex].map(dir => existsSync(join(dir, 'release-notes/SKILL.md'))), [true, true, true]);
+    await a.click('#header-refresh');
+    await pictures('skills');
+    await a.click(scope);
+    await a.click('#scope-all');
+    same('Sync to all includes Copilot CLI', files(), [true, true, true]);
+    await a.click('#outcome-undo');
+    same('Undo reinstates the subset and leaves both selected originals alone', files(), [true, false, true]);
+    await a.click('#scope-skills-sql-format');
+    await choose('codex');
+    check('differing sources need a choice', await a.exists('#scope-save:disabled'));
+    await a.click('[name="scope-source"][value="copilot-cli"]');
+    await a.click('#scope-save');
+    same('differing sources remain local when a copy is sent to a third tool',
+      [claude, copilot, codex].map(dir => readNow(join(dir, 'sql-format/SKILL.md'))), [text('sql-format'), text('sql-format', 'Different.'), text('sql-format', 'Different.')]);
+    await a.click('#scope-skills-sql-format');
+    check('before Sync to all the picker names the different copy it would replace',
+      /replace the local copy in Claude Code.*version/.test(await a.text('.scope-effect') ?? ''), await a.text('.scope-effect'));
+    await a.click('#scope-all');
+    check('the result names the kept copy', /Claude Code.*kept as a version/.test(await a.text('[data-outcome] .band-text') ?? ''));
+    await a.click('#outcome-undo');
+    same('Undo returns the local original', readNow(join(claude, 'sql-format/SKILL.md')), text('sql-format'));
+    await a.click('#open-skills-release-notes');
+    await a.click('#enable-skills-release-notes-copilot-cli');
+    await a.click('#enable-skills-release-notes-codex-cli');
+    same('the scope after two manual exceptions names only the managed destination', await a.text('#scope-skills-release-notes'), 'Sync to Claude Code…');
+    await a.click('#scope-skills-release-notes');
+    check('opening the picker preserves prior choices outside the current list', await a.exists('#scope-save:disabled'));
+    await a.press('Escape');
+    await openKind(a, 'mcp');
+    await a.click('#scope-mcp-linear');
+    await choose('claude');
+    await pictures('mcp-selection');
+    await a.click('#scope-save');
+    const serverIn = () => [!!jsonOrNothing(join(home, '.claude.json'))?.mcpServers?.linear,
+      !!jsonOrNothing(join(home, '.copilot/mcp-config.json'))?.mcpServers?.linear, /mcp_servers.linear/.test(readNow(join(home, '.codex/config.toml')))];
+    await a.click('#header-refresh');
+    same('one server can be added to one tool without spreading it', serverIn(), [true, false, false]);
+    await a.click('#scope-mcp-linear');
+    await a.click('#scope-all');
+    same('Sync to all applies the server entries without a sign-in', serverIn(), [true, true, true]);
+    // A later tool: a skill can still be read from a shared folder even when no copy is written there.
+    const oc = join(home, '.config/opencode');
+    mkdirSync(oc, { recursive: true });
+    writeFileSync(join(home, '.local/bin/opencode'), '#!/bin/sh\n[ "$1" = "--version" ] && echo 1.19.5 && exit 0\nexit 9\n', { mode: 0o755 });
+    await a.click('#header-refresh');
+    await openKind(a, 'skills');
+    await a.click(scope);
+    check('OpenCode is outside the subset and the picker names the folder it reads', await a.exists('.scope-tool input[value="opencode-cli"]:not(:checked)')
+      && /OpenCode also reads Claude Code’s folder/.test(await a.text('.scope-effect') ?? ''), await a.text('.destination-picker'));
+    same('OpenCode receives the all-tools server but no separate copy of the restricted skill',
+      [!!jsonOrNothing(join(oc, 'opencode.json'))?.mcp?.linear, existsSync(join(oc, 'skills/review-checklist'))], [true, false]);
+    await a.press('Escape');
+    writeFileSync(join(home, '.codex/config.toml'), readNow(join(home, '.codex/config.toml')) + '\n[mcp_servers.quiet]\ncommand = "npx"\nenabled = false\n');
+    await a.click('#header-refresh');
+    await openKind(a, 'mcp');
+    await a.click('#add-mcp-quiet');
+    const added = await a.text('[data-outcome] .band-text');
+    check('ordinary Add does not count a disabled Codex entry as on', /on in/.test(added ?? '') && !/all 4 tools|on in .*Codex/.test(added ?? ''), added);
+    for (const [dir, from] of [[claude, 'A'], [copilot, 'B']]) {
+      const local = skill(join(home, 'links', from), 'linked', text('linked', from));
+      symlinkSync(local, join(dir, 'linked'), 'dir');
+    }
+    await a.click('#header-refresh');
+    await openKind(a, 'skills');
+    await a.click('#add-skills-linked');
+    check('ordinary comparison also offers both linked versions', await a.exists('#use-skills-linked-claude-cli') && await a.exists('#use-skills-linked-copilot-cli'));
+    await a.click('#scope-skills-linked');
+    same('the picker offers both linked versions', await a.all('[name="scope-source"]', 'e.value'), ['claude-cli', 'copilot-cli']);
+    await a.click('[name="scope-source"][value="copilot-cli"]');
+    await choose('codex');
+    await a.click('#scope-save');
+    same('Codex receives the chosen linked source only', readNow(join(codex, 'linked/SKILL.md')), text('linked', 'B'));
+    same('no renderer errors in destinations', a.pageErrors, []);
+  } finally { await a.quit(); }
+}
+
 const groups = [
-  [recentEventsFlow, practiceFlow, suggestedFlow, pluginRowsFitFlow, dockedListFlow, realHomeFlow, libraryFlow, libraryToolbarFlow, selectFlow, sessionStripFlow, hookRunFlow, toolPageOffFlow, fromFlow, claudeWholeFlow],
+  [recentEventsFlow, practiceFlow, destinationsFlow, suggestedFlow, pluginRowsFitFlow, dockedListFlow, realHomeFlow, libraryFlow, libraryToolbarFlow, selectFlow,
+    sessionStripFlow, hookRunFlow, toolPageOffFlow, fromFlow, claudeWholeFlow],
   [releasedStartupFlow, updateFlow, otherAppsFlow, rowsKeepTheirPlacesFlow, headerResultFlow, pluginUpdatesFlow, pluginTextFlow, ownPartsFlow, overviewFlow, searchFlow, sessionsFlow, keepSessionCostsFlow, sessionsWeekFlow],
   [fewToolsFlow, openCodeFlow, antigravityFlow, freedOtherWaysFlow, thisMacTakeOverFlow, pluginSwitchFlow, pluginBulkResultFlow, pluginPageSaysLessFlow, pluginItemSwitchesFlow, pluginRecordHoldsFlow, renamedSkillFlow, profilePluginsFlow, stillLoadsFlow, sameNamePluginFlow, sourcesFlow, draftFlow, sharedInstructionsFlow, sharedCopiesFlow, syncEverythingFlow, staleFlow, clickReadsFlow],
   [backFlow, backPlaceFlow, libraryLinesFlow, pluginAloneFlow, tabWholeTurnFlow, takeApartFlow, harnessFlow, manageFlow, arrivalFlow, otherBuildFlow, listDiffersFlow, repoBaseFlow, usageFlow, mcpSigninFlow, mcpSigninPiOpenCodeFlow, firstSetupFlow, skillFileFlow, crashFlow],

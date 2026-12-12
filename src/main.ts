@@ -1636,10 +1636,14 @@ app.whenReady().then(async () => {
   // The home looked at again with no pass run, in the queue: a click's check that it still stands as drawn (matrix.ts flipInHarness).
   handle('discovery:look', async () => (current ? (await syncAndView(false, false)).view : null));
   // Writes act only on the home the window says it is showing.
+  const toolsOnly = (value: unknown): value is HarnessId[] => Array.isArray(value) && value.every(tool => harnessIds.includes(tool));
   const changes = (value: unknown): Change[] => (Array.isArray(value) ? value : []).filter((change): change is Change =>
     typeof change?.key === 'string' && typeof change.on === 'boolean' && Array.isArray(change.except)
+    && (change.scopeFrom === undefined || ((change.scopeFrom === null || toolsOnly(change.scopeFrom))
+      && toolsOnly(change.except) && typeof change.seenOn === 'boolean' && change.writeIn === undefined))
     && (change.use === undefined || harnessIds.includes(change.use)) && (change.useHash === undefined || typeof change.useHash === 'string') && (change.seenOn === undefined || typeof change.seenOn === 'boolean')
   ).map(change => ({ key: change.key, on: change.on, except: ids(change.except), use: change.use, useHash: change.useHash, seenOn: change.seenOn,
+    ...(change.scopeFrom !== undefined ? { scopeFrom: change.scopeFrom === null ? null : ids(change.scopeFrom) } : {}),
     ...(harnessIds.includes(change.writeIn as HarnessId) ? { writeIn: change.writeIn } : {}),
     ...(typeof change.version === 'string' ? { version: change.version } : {}), ...(typeof change.deleted === 'boolean' ? { deleted: change.deleted } : {}),
     ...(change.giveBack && typeof change.giveBack === 'object' ? { giveBack: Object.fromEntries(Object.entries(change.giveBack).filter(([tool, hash]) => harnessIds.includes(tool as HarnessId) && typeof hash === 'string')) } : {}) }));

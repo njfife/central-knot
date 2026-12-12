@@ -833,6 +833,7 @@ button.apply-state.apply-waiting.text-action { color: var(--warning); text-decor
    column, .ov-dated): scripts/e2e.mjs dockedListFlow finds a 30-letter name whole there beside five tools' marks and the Used
    column, under a toolbar on two lines, in every Sort at 1200 and 1260px of content. */
 .ov-page.docked.dock-wide { --list-keeps: 700px; grid-template-columns: minmax(0, 1fr) clamp(400px, min(50cqw, 100cqw - var(--list-keeps)), 1200px); }
+.ov-page.docked.dock-wide:has(.ov-destination) { --list-keeps: 774px; }
 .ov-page.docked.dock-wide:has(.ov-dated) { --list-keeps: 800px; }
 .dock-main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .dock { display: flex; flex-direction: column; min-width: 0; min-height: 0; border-left: 1px solid var(--line); background: var(--surface); }
@@ -1097,6 +1098,8 @@ button.row-tag-opens:focus-visible { outline: 2px solid var(--focus); outline-of
 .setup-explanation { margin-top: -4px; }
 .setup-breakdown { margin-top: -4px; font-size: 12.5px; line-height: 1.5; color: var(--ink-soft); }
 .setup-breakdown .btn { height: auto; padding: 0 2px; margin: 0 -2px; font-size: inherit; line-height: inherit; vertical-align: baseline; }
+.setup-destinations { margin: 0; font-size: 13px; line-height: 1.6; }
+.setup-destinations .btn { margin-left: 4px; }
 .setup-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .setup-undo { font-size: 13px; color: var(--ink-soft); }
 /* The walkthrough's band, marked as a copy question is: where it is and its actions on one line; while it asks, the item's copy
@@ -3453,9 +3456,38 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .band-act { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
 .select-why { position: absolute; top: 100%; left: 0; right: 0; z-index: 5; padding: 6px 16px; background: var(--surface); border-bottom: 1px solid var(--line); box-shadow: 0 8px 20px rgb(0 0 0 / 18%); font-size: 12px; line-height: 18px; color: var(--ink-soft); }
 .select-why > p { margin: 0; }
-/* A found item's Add, in the switch's place and as wide, so its name starts where an On row's does (matrix.ts addButton); Choose… widens alone on differing copies. */
+/* Library scope is separate from the marks, which show each tool's current copy (matrix.ts row). */
 .btn.small.add-item { width: 32px; height: 22px; padding: 0; font-size: 12px; }
-.btn.small.add-item.add-choose { width: auto; min-width: 32px; padding: 0 7px; white-space: nowrap; }
+.btn.small.add-item:is(.add-choose, .add-all) { width: auto; min-width: 32px; height: 28px; padding: 0 7px; white-space: nowrap; }
+.ov-row.ov-switch-row:has(> .ov-destination) { grid-template-columns: auto minmax(0, 1fr) auto auto auto; }
+.ov-row.ov-switch-row.ov-usage:has(> .ov-destination) { grid-template-columns: auto minmax(0, 1fr) auto auto auto auto; }
+.ov-row.ov-switch-row.ov-dated:has(> .ov-destination) { grid-template-columns: auto minmax(0, 1fr) minmax(6.5em, auto) auto auto auto; }
+.ov-row.ov-switch-row.ov-dated.ov-usage:has(> .ov-destination) { grid-template-columns: auto minmax(0, 1fr) minmax(6.5em, auto) auto auto auto auto; }
+.item-scope { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; font-size: 12px; color: var(--ink-soft); }
+.item-scope .btn { height: 32px; padding: 0 4px; font-size: 12px; }
+@container table (width < 960px) {
+  .item-scope .scope-default { display: none; }
+  /* Let short usage figures share their reserved space with the scope link, while long figures still use their full width. */
+  .ov-dated:has(> .ov-destination) > .ov-used { width: max-content; min-width: 10em; }
+}
+.destination-picker {
+  margin: auto; width: min(420px, 92vw); max-height: 92vh; overflow: auto; padding: 20px;
+  background: var(--surface); border: 1px solid var(--line); border-radius: 14px; color: var(--ink);
+  font-size: 13px; line-height: 1.5; box-shadow: 0 20px 60px rgb(0 0 0 / 20%); overflow-wrap: anywhere;
+}
+.destination-picker::backdrop { background: rgb(10 16 29 / 35%); }
+.destination-picker h2 { margin: 0; font-size: 17px; }
+.destination-picker h2 span { font-weight: 500; }
+.destination-picker p { margin: 6px 0 12px; color: var(--ink-soft); }
+.destination-picker fieldset { padding: 0; margin: 0 0 10px; min-width: 0; border: 0; }
+.destination-picker legend { margin-bottom: 4px; padding: 0; font-weight: 600; }
+.scope-tool { display: flex; align-items: center; gap: 8px; min-height: 36px; cursor: pointer; padding: 4px 8px; border-radius: 6px; }
+.scope-tool input { accent-color: var(--accent); width: 16px; height: 16px; margin: 0; flex: none; }
+.scope-tool span { margin-left: auto; color: var(--ink-soft); font-size: 12px; text-align: right; max-width: 56%; }
+.scope-tool:has(:checked) { background: var(--picked); }
+.scope-tool:hover { background: var(--hover); }
+.scope-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 16px; }
+.scope-actions .btn:first-child { margin-right: auto; padding-inline: 0; }
 /* A tool's mark: its own mark, plainly, where it is on; grey and struck through where it is off (the copy kept); faint where
    it has no copy; an amber glyph where copies differ or something waits. Only says: never a button. */
 .tool-marks { display: inline-flex; align-items: center; gap: 2px; }
