@@ -20211,6 +20211,13 @@ echo '${reply}'
     for (const [w, h, theme] of [[860, 560, 'light'], [1316, 819, 'dark']]) {
       await sizeTo(a, w, h);
       same(`${name} fits at ${w}`, await a.run(CUT_OFF), []);
+      if (name === 'found') {
+        check(`Server name and Add to all stay side by side at ${w}`, await a.run(`(() => {
+          const add = document.querySelector('#add-mcp-linear')?.getBoundingClientRect();
+          const name = document.querySelector('#server-linear .connection-name')?.getBoundingClientRect();
+          return !!(add && name && name.left >= add.right && name.top < add.bottom && name.bottom > add.top);
+        })()`));
+      }
       if (shots) {
         await a.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: theme }] });
         await wait(160);

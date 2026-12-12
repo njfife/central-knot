@@ -3804,6 +3804,8 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
   .plugins-page .plugin-table .plugin-row-meta .plugin-placement { line-height: 16px; }
   .plugins-page .plugin-toolbar-actions { gap: 4px 8px; }
   .plugins-page .plugin-lead > .plugin-recovery { font-size: 11px; line-height: 13px; }
+}
+
 /* MCP connections. Tool results are shared with opened Library and tool rows, including the narrow dock. */
 #signin-compare { margin-inline-start: auto; }
 .connections .signin-top { gap: 8px 12px; }
