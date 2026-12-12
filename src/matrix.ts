@@ -40,6 +40,7 @@ import { andList, byToolOrder, drawnProfileLine, fewNames, kindNouns, NOTHING_CH
   saidByKind, sentence, toolList as toolsInWords, toolNames, toolsPhrase, turnIt, withKind, type Ending } from './words.ts';
 import { allSay, figureFor, incompleteHistory, lastUse, leftToItsRow, onIn, pluginRowFacts, toolHistories, usageSummary, USAGE_DAYS, type KindUsage, type RowFigure, type ToolHistory, type ToolSays, type UsageFacts, type UsageSummary } from './usagerow.ts';
 import { copilotSharesYours, endedByChanges } from './profileplan.ts';
+import { inlineConnections } from './mcpconnections.ts';
 import { walkingAt, walkthroughBand } from './firstsetup.ts';
 import { hasOrWaitsFocus, noteMove, outcomeOnPage, passFocus, acting, applyByKind, historyReadFor, undoAdded, askFlash, choiceUndoAct, closeResult, homeReadOwed, KINDS, notDoneFirst, problemKey, leftOutTools, collectUsage, readHomeOnce, unpin, whyKindReadOnly, whyReadOnly, writeOff, saidInStatusBar, selectOff, tell, toolWays, type Click, type Outcome, type Page, type PageKind, harnessKindShown, harnessManaged, harnessPresent, harnessTabShown, noToolManaged, pinnedRows, lastResult, flashRequests, leaveFiles, applyClick, setHome, queueClick, rerender, announce, restoreEvent, setSync, shownPath, showFile, showPage, state, syncNow } from './app.ts';
 import { takeBack, wantedOn } from './clicklist.ts';
@@ -886,7 +887,7 @@ function pluginDetails(t: Table, row: PluginRow, placement: 'row' | 'dock' = 'ro
     h('div.details-head', {},
       row.kind === 'mcp' && row.description ? h('dl.details-definition', {}, h('dt', {}, 'Type'), h('dd', {}, type === 'Command' ? 'Command (stdio)' : type), h('dt', {}, type === 'Command' ? 'Command' : 'URL'), h('dd.mono', {}, rest.join(' · ')))
         : row.description ? h('p.details-description.details-description-whole', {}, row.description) : null,
-      excerptLine(t, row)),
+      excerptLine(t, row), row.kind === 'mcp' ? inlineConnections(row.key) : null),
     h('div.details-tools-section', {},
       tools.length ? toolsHead(elId('shared', row), card, kind, hasItemsOnly) : null,
       h('div.details-tools.details-tools-plugin', {}, lines.map(({ tool, line }) => {
@@ -1634,7 +1635,7 @@ function copyQuote(skill: ItemRow, tool: Tool, others: Tool[]): Child[] | undefi
   return text ? [inMarks(text)] : undefined;
 }
 
-type CopySurface = 'card' | 'walk' | 'waiting' | 'taken-out' | 'profiles';
+type CopySurface = 'connections' | 'card' | 'walk' | 'waiting' | 'taken-out' | 'profiles';
 export const OPENCODE_SHARED_NOTE = 'OpenCode reads this skill from Claude Code’s skills folder.';
 /** Whether OpenCode has a verified, enabled shared-folder read route from Claude Code for `key` (said on Overview and tool-tab copy choices). */
 export function openCodeReadsFromClaude(home: HomeView | undefined, kind: PageKind, key: string): boolean {
@@ -3816,6 +3817,47 @@ export function foundAddButton(
 }
 
 /**
+ * Connections uses the Library's own switches, copy chooser and writes. Its table context is deliberately
+ * independent of the Library's current segment, filters, pins and opened row. Add and scope belong here.
+ */
+export function serverPlacement(row: ItemRow | PluginRow, choosing: boolean, choose: () => void, place: PagePlace) {
+  const t: Table = { kinds: ['mcp'], view: newView() }, lib = libraryPages.mcp;
+  const item = isPluginRow(row) ? undefined : inLibrary(itemOf(row));
+  const tools = toolsFor(t, 'mcp'), plugins = isPluginRow(row) ? rowItems(row) : throughItems(t, row);
+  const marks: (FileMark | undefined)[] = [];
+  const found = !isPluginRow(row) && !item;
+  const question = found && isDiffering(row) && choosing
+    ? compareChoices(t, row, false, choose, 'connections', { place, marks }) : null;
+  const control = isPluginRow(row) ? pluginRowSwitch(t, row)
+    : !drawnAsAdd(row) ? itemSwitch(t, row)
+    : button({ id: controlId(row, ''), label: isDiffering(row) ? 'Choose copy…' : 'Add to all', size: 'small',
+      disabled: queueOff(kindStops('mcp')) || !canAdd(row), name: addLabel(row, item, tools),
+      attrs: isDiffering(row) ? { 'aria-expanded': String(choosing) } : endsOnHover(addLabel(row, item, tools), () => switchClicks(row)),
+      onclick: () => isDiffering(row) ? choose() : flip(t, row, true) });
+  const turnOn = isPluginRow(row) ? !plugins.some(itemOn) : !item?.on;
+  const effects = (found ? [] : plugins).flatMap(part => {
+    if (turnOn === itemOn(part) || cantSwitch(part)) return [];
+    if (wholeTurn(part)) return [clickWords(part)];
+    return part.tool === 'copilot-cli' ? [copilotByName(part.name, turnOn)] : [];
+  });
+  function perTool(tool: HarnessId) {
+    const through = plugins.find(part => part.tool === tool);
+    if (through) return h('div.connection-placement', {},
+      wholeTurn(through) || tool === 'copilot-cli' ? h('span', {}, clickWords(through)) : null, pluginItemSwitch(through, row));
+    if (isPluginRow(row)) return null;
+    if (row.getsWithPlugin?.includes(tool) || throughPluginHere(row, tool)) return h('span.connection-placement', {}, 'Managed by plugin');
+    const canClear = tool === 'copilot-cli' && !!copilotClearName(row);
+    const quiet = lib.say.quietState(row, item, tool, names[tool], row.ownPart?.[tool], canClear);
+    const action = libraryHarnessSwitch(t, lib, row, tool, quiet);
+    const parts = lib.say.detailLine(row, item, tool, names[tool], row.ownPart?.[tool], canClear);
+    return action || parts.length ? h('div.connection-placement', {},
+      parts.length ? toolLineEl(row, tool, parts) : null, action, lib.toolNote?.(row, tool)) : null;
+  }
+  const canManage = !found || !!plugins.length || !!copilotClearName(row);
+  return { control, item, perTool, question, marks, effects, canManage };
+}
+
+/**
  * A found item's Add, in the switch's place: a click takes it into Central Knot and turns it on, or (its copies differ) opens
  * the question of which copy, and a second click closes it (flip). As wide as the switch (style.css .add-item), so the name
  * starts where an On row's does. A found item none of whose copies can be read for sure has nothing to add: it waits.
@@ -4831,7 +4873,7 @@ function details(t: Table, skill: ItemRow, placement: Placement = 'row', filesWh
   const box = (...children: (Child | Child[])[]) => h(`div.compare.details.details-grid${placement === 'row' ? '' : '.details-bare'}${differs ? '.details-differs' : ''}${skill.kind === 'mcp' ? '.details-mcp' : ''}`, { role: 'region', 'aria-label': `Details for ${skill.key}` }, ...children);
   // The copy question is asked in one place: by first setup's walkthrough where it is at this row, else here.
   const asked = walkingAt();
-  if (differs) return box(close, excerptLine(t, skill), asked?.kind === skill.kind && asked.key === skill.key ? h('p.compare-note', {}, 'Choosing copies, above, asks which copy to use.') : compareChoices(t, skill, inFiles));
+  if (differs) return box(close, excerptLine(t, skill), skill.kind === 'mcp' ? inlineConnections(skill.key) : null, asked?.kind === skill.kind && asked.key === skill.key ? h('p.compare-note', {}, 'Choosing copies, above, asks which copy to use.') : compareChoices(t, skill, inFiles));
   const remove = libraryDelete(t, lib, skill);
   const status = inFiles ? '' : switchStatus(t, skill);
   const routineOff = libraryPlace(itemOf(skill)) === 'off' && status === 'On puts it in each tool below that can take it.';
@@ -4873,6 +4915,7 @@ function details(t: Table, skill: ItemRow, placement: Placement = 'row', filesWh
       // Its description whole: the closed row cuts it.
       skill.description ? h('p.details-description.details-description-whole', {}, skill.description) : null,
       excerptLine(t, skill),
+      skill.kind === 'mcp' ? inlineConnections(skill.key) : null,
       rowPlugins(skill).map(({ plugin: other, marketName, installs }) => pluginStrip(other, marketName, installs, elId('strip', skill, other)))),
     h('div.details-tools-section', {},
       // What every tool shares of it, any tool-own settings without a state card, and any plugin/Claude Code guidance.

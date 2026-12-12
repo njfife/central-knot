@@ -486,6 +486,11 @@ export function itemFile(place: PagePlace, kind: PageKind, key: string, occurren
   const target = inLibrary(state.home?.[kind].library[key]) || place.foundAndPlugins || found ? rowOf(kind, key) : undefined;
   return target && nameMark(place, target, occurrenceId, pinTool);
 }
+/** An exact plugin row, including a folded subset whose other tool copies share its key on a standalone row. */
+export function pluginEntryFile(place: PagePlace, row: PluginRow, occurrenceId: string) {
+  thisVisit(place);
+  return nameMark(place, row, occurrenceId);
+}
 /** The mark at a name of an item Central Knot deleted, at its occurrence: the last version its tombstone keeps (KeptTarget). */
 export function keptFile(place: PagePlace, kind: PageKind, key: string, occurrenceId?: string): FileMark | undefined {
   thisVisit(place);

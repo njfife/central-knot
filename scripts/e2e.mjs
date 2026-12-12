@@ -19767,6 +19767,148 @@ async function overviewFlow() {
   } finally { await q.quit(); }
 }
 
+/** One server from discovery through Add, a tool exception, explicit checks and login, all on stand-in CLIs. */
+async function mcpConnectionsFlow() {
+  const home = join(scratch, 'connections-home'), calls = join(scratch, 'connections-calls'), hold = join(scratch, 'wait-login');
+  const put = (path, value) => {
+    const file = join(home, path);
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, value);
+    return file;
+  };
+  const endpoint = 'https://linear.example.test/mcp?team=central&limit=4';
+  const claude = put('.claude.json', JSON.stringify({ mcpServers: { Linear: { type: 'http', url: endpoint }, local: { command: 'local-docs' } } }));
+  const codex = put('.codex/config.toml', '# keep this comment\n');
+  const pi = put('.pi/agent/mcp.json', '{}');
+  put('.gemini/config/mcp_config.json', '{}');
+  const replies = {
+    claude: `Linear: ${endpoint} (HTTP) - ✔ Connected`,
+    codex: '[{"name":"Linear","auth_status":"not_logged_in"}]',
+    pi: '{"servers":[{"name":"Linear","enabled":true,"state":"failed","error":"server unavailable"}]}',
+    agy: '',
+  };
+  for (const [name, reply] of Object.entries(replies)) {
+    const file = put(`.local/bin/${name}`, `#!/bin/sh
+[ "$1" = "--version" ] && echo 1.0.0 && exit 0
+echo "${name} $*" >> "${calls}"
+if [ "$2" = login ]; then
+  if [ -e "${hold}" ]; then sleep 15; fi
+  exit 0
+fi
+echo '${reply}'
+`);
+    chmodSync(file, 0o755);
+  }
+  const a = await launch(join(scratch, 'connections-data'), [], home, { CK_TEST_HOME_ONLY: 'claude,copilot,codex,pi,opencode,agy' });
+  const report = '#connection-result-codex-cli-linear', checkCodex = '#connection-check-codex-cli-linear';
+  const act = '#connection-act-codex-cli-linear';
+  const see = async (selector, text) => {
+    for (let i = 0; i < 80; i++) {
+      if ((await a.text(selector))?.includes(text)) return;
+      await wait(100);
+    }
+    check(`Connections shows ${text} on ${selector}`, false, await a.text(selector));
+  };
+  const capture = async name => {
+    for (const [w, h, theme] of [[860, 560, 'light'], [1316, 819, 'dark']]) {
+      await sizeTo(a, w, h);
+      same(`${name} fits at ${w}`, await a.run(CUT_OFF), []);
+      if (shots) {
+        await a.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: theme }] });
+        await wait(160);
+        await a.shot(`connections-${name}-${w}-${theme}`);
+      }
+    }
+  };
+  try {
+    await a.click('#home-actual');
+    if (await a.exists('#setup-no')) await a.click('#setup-no');
+    await a.click('#nav-mcpsignin');
+    same('Opening offers Add to all and runs no checks', [await a.text('#add-mcp-linear'), readNow(calls)], ['Add to all', '']);
+    await capture('found');
+    await a.click('#signin-local-toggle');
+    await a.click('#server-local .row-file-btn');
+    await see('#file-panel-mcpsignin pre.content', 'local-docs');
+    await a.click('#signin-local-toggle');
+    same('Local fold closes its panel and never starts a check', [await a.exists('#file-panel-mcpsignin'), readNow(calls)], [false, '']);
+    await a.click('#add-mcp-linear');
+    await see(report, 'Not checked');
+    same('Add writes the complete endpoint and keeps existing content with no checks',
+      [readNow(codex).includes(endpoint), readNow(codex).includes('# keep this comment'), readNow(pi).includes(endpoint), readNow(calls)], [true, true, true, '']);
+    await a.click('#server-linear .row-file-btn');
+    await see('#file-panel-mcpsignin pre.content', endpoint);
+    await capture('entry');
+    await a.click('#server-linear .row-file-btn');
+    const before = [readNow(claude), readNow(codex)];
+    await a.click('#server-tools-linear');
+    await a.click('#enable-mcp-linear-pi-cli');
+    same('Exclude touches only Pi', [readNow(claude), readNow(codex), readNow(pi).includes(endpoint)], [...before, false]);
+    await see('#server-linear .connection-rule', 'Except Pi');
+    await capture('excluded');
+    await a.click('#outcome-undo');
+    check('Undo of the exception restores Pi', readNow(pi).includes(endpoint));
+    await a.click('#enable-mcp-linear-pi-cli');
+    await a.click('#enable-mcp-linear-pi-cli');
+    check('Let Pi back in writes the same endpoint', readNow(pi).includes(endpoint));
+    await a.click('#server-tools-linear');
+    await a.click('#signin-check-all');
+    await see('#connection-result-pi-cli-linear', 'Couldn’t reach');
+    await see('#connection-result-claude-cli-linear', 'Connected');
+    await see(report, 'Needs sign-in');
+    same('Check all reports the exact cells and no login, Antigravity stays manual',
+      [await a.exists(`${report} time`), await a.exists('#connection-check-antigravity-cli-linear'), readNow(calls).includes('login')], [true, false, false]);
+    await capture('checked');
+    if (shots) {
+      await a.click('#sidebar-toggle');
+      await a.shot('connections-checked-1316-rail');
+      await a.click('#sidebar-toggle');
+      await sizeTo(a, 860, 560);
+      if (await a.run(`document.body.classList.contains('rail')`)) await a.click('#sidebar-toggle');
+      await a.shot('connections-checked-860-open');
+      same('Checked results fit at minimum size with the sidebar expanded', await a.run(CUT_OFF), []);
+    }
+    writeFileSync(hold, '');
+    await a.click(act);
+    await see(act, 'Stop');
+    await a.click(act);
+    await see(act, 'Try again');
+    rmSync(hold);
+    await a.click(act);
+    await see(report, 'Signed in');
+    await see(report, 'Connection untested');
+    await capture('signed-in');
+    await a.click(checkCodex);
+    await see(report, 'Needs sign-in');
+    same('Recheck asks only Codex, keeps Claude’s success and shows its own signed-out result',
+      [readNow(calls).trim().split('\n').at(-1), await a.text('#connection-result-claude-cli-linear strong')], ['codex mcp list --json', 'Connected']);
+    await a.click('#nav-library');
+    await a.click('#library-kind-mcp');
+    await a.click('#open-mcp-linear');
+    await a.click('#connections-linear');
+    await see(report, 'Needs sign-in');
+    await capture('library');
+    await a.click('#nav-harnesses');
+    await a.click('#harness-codex-cli');
+    await a.click('#harness-tab-mcp');
+    await a.click('#open-mcp-linear');
+    await a.click('#connections-linear');
+    same('The selected tool comes first in its own detail', await a.run(`document.querySelector('.connection-line').dataset.tool`), 'codex-cli');
+    await a.click(checkCodex);
+    await see(report, 'Needs sign-in');
+    await capture('tool');
+    await sizeTo(a, 1728, 1117);
+    same('The docked tool detail fits', await a.run(CUT_OFF), []);
+    await a.click('#nav-mcpsignin');
+    await a.click('#switch-mcp-linear');
+    same('A server remains available when switched off and no longer claims any results',
+      [await a.exists('#server-linear'), await a.exists(report), readNow(codex).includes(endpoint)], [true, false, false]);
+    await a.click('#switch-mcp-linear');
+    await see(report, 'Not checked');
+    check('Re-enabling restores the endpoint', readNow(codex).includes(endpoint));
+    same('No page errors in Connections', a.pageErrors, []);
+  } finally { await a.quit(); }
+}
+
 /**
  * The MCP sign-in page (mcpsigninpage.ts) with stand-in CLIs for the six tools, each printing what the real one printed for the
  * same servers (tests/mcpsignin/) and recording every call but --version: fourteen servers by six tools, a plugin's server in
@@ -20086,6 +20228,12 @@ process.stdin.on('data', chunk => {
     ['MCP sign-in', ['overview', 'harnesses', 'library', 'mcpsignin', 'instructions', 'hooks', 'plugins', 'sources', 'profiles', 'history', 'sessions', 'repo', 'settings']]);
   await wait(500);
   same('opening the page runs no tool and starts no server', [started().length, existsSync(marker)], [before, false]);
+  same('Connections opens by server and keeps same-name direct and plugin entries separate',
+    [await a.exists('#server-issues'), await a.exists('[data-row="tracker@probe-market/issues"]'),
+      await a.text('#connection-result-codex-cli-plain'), await a.text('#connection-result-codex-cli-docs'),
+      await a.exists('#connection-check-codex-cli-docs'), await a.exists('#connection-check-antigravity-cli-plain')],
+    [true, true, 'Not checked', 'Off in Codex', false, false]);
+  await a.click('#signin-compare');
   const opened = await page();
   same('fourteen servers by six tools: eleven drawn, the three that run on this computer folded under Local servers, closed',
     [opened.rows.length, opened.tools, await a.text('#signin-local-toggle'), await a.exists('#signin-local-rows')], [11, ['claude-cli', 'copilot-cli', 'codex-cli', 'pi-cli', 'opencode-cli', 'antigravity-cli'], 'Local servers (3)', false]);
@@ -21568,6 +21716,7 @@ process.stdin.on('data', chunk => {
   if (!(await relaunched.run(`document.body.classList.contains('rail')`))) await relaunched.click('#sidebar-toggle');
   const railSavedBadge = await relaunched.run(`(el => [getComputedStyle(el).display, getComputedStyle(el).borderTopStyle, el.textContent])(document.querySelector('#nav-mcpsignin .nav-count-warn.nav-count-saved'))`);
   await relaunched.click('#nav-mcpsignin');
+  await relaunched.click('#signin-compare');
   const relaunchSummary = await relaunched.text('#signin-checked');
   const relaunchRow = await relaunched.run(`[...document.querySelectorAll('.signin-table tbody tr[data-row]')].find(row => row.querySelector('.signin-server').textContent === 'oauth' && !row.querySelector('.signin-name > .row-tag'))?.dataset.row`);
   const relaunchCodexOauth = await relaunched.run(`document.getElementById(${JSON.stringify(`signin-cell-codex-cli-${relaunchRow}`)})?.querySelector('.signin-words')?.textContent ?? null`);
@@ -21607,6 +21756,7 @@ process.stdin.on('data', chunk => {
     });
     await reopened.click('#home-actual');
     await reopened.click('#nav-mcpsignin');
+    await reopened.click('#signin-compare');
     const reopenPlainRow = await reopened.run(`[...document.querySelectorAll('.signin-table tbody tr[data-row]')].find(row => row.querySelector('.signin-server').textContent === 'plain' && !row.querySelector('.signin-name > .row-tag'))?.dataset.row`);
     same('second reopen after confirmed Check keeps Copilot CLI (?) cleared with 0 spawns and Connected plain hydrated',
       [started().length - reopenFrom, copilotSpawns() - reopenCopilotFrom, await reopened.exists('#signin-unconfirmed-copilot-cli'),
@@ -21620,6 +21770,7 @@ process.stdin.on('data', chunk => {
   const preview = await launch(join(scratch, 'signin-data-preview'), [], home, { CK_TEST_HOME_ONLY: Object.keys(versions).join(','), BROWSER: 'ck-browser', PI_CODING_AGENT_DIR: 'relative/pi' });
   await preview.click('#home-actual');
   await preview.click('#nav-mcpsignin');
+  await preview.click('#signin-compare');
   await preview.click('#signin-check-codex-cli');
   await until(async () => !(await preview.run(`document.querySelector('.signin-head[data-tool="codex-cli"]')?.innerText ?? 'Checking…'`)).includes('Checking…'), 'Codex’s check in the preview-only home');
   const previewRow = await preview.run(`[...document.querySelectorAll('.signin-table tbody tr[data-row]')].find(row => row.querySelector('.signin-server').textContent === 'oauth' && !row.querySelector('.signin-name > .row-tag'))?.dataset.row`);
@@ -21737,6 +21888,7 @@ then(() => { if (mode === 'accept') { console.log('\\nAuthenticated with "' + na
   const opening = async () => {
     await a.click('#home-actual');
     await a.click('#nav-mcpsignin');
+    if (!(await a.exists('.signin-table'))) await a.click('#signin-compare');
     for (const tool of ['claude-cli', 'pi-cli', 'opencode-cli']) await checkColumn(tool);
   };
   await opening();
@@ -43401,7 +43553,7 @@ const groups = [
   [practiceFlow, suggestedFlow, pluginRowsFitFlow, dockedListFlow, realHomeFlow, libraryFlow, libraryToolbarFlow, selectFlow, sessionStripFlow, hookRunFlow, toolPageOffFlow, fromFlow, claudeWholeFlow],
   [releasedStartupFlow, updateFlow, otherAppsFlow, rowsKeepTheirPlacesFlow, headerResultFlow, pluginUpdatesFlow, pluginTextFlow, ownPartsFlow, overviewFlow, searchFlow, sessionsFlow, keepSessionCostsFlow, sessionsWeekFlow],
   [fewToolsFlow, openCodeFlow, antigravityFlow, freedOtherWaysFlow, thisMacTakeOverFlow, pluginSwitchFlow, pluginBulkResultFlow, pluginPageSaysLessFlow, pluginItemSwitchesFlow, pluginRecordHoldsFlow, renamedSkillFlow, profilePluginsFlow, stillLoadsFlow, sameNamePluginFlow, sourcesFlow, draftFlow, sharedCopiesFlow, syncEverythingFlow, staleFlow, clickReadsFlow],
-  [backFlow, backPlaceFlow, libraryLinesFlow, pluginAloneFlow, tabWholeTurnFlow, takeApartFlow, harnessFlow, manageFlow, arrivalFlow, otherBuildFlow, listDiffersFlow, repoBaseFlow, usageFlow, mcpSigninFlow, mcpSigninPiOpenCodeFlow, firstSetupFlow, skillFileFlow, crashFlow],
+  [backFlow, backPlaceFlow, libraryLinesFlow, pluginAloneFlow, tabWholeTurnFlow, takeApartFlow, harnessFlow, manageFlow, arrivalFlow, otherBuildFlow, listDiffersFlow, repoBaseFlow, usageFlow, mcpConnectionsFlow, mcpSigninFlow, mcpSigninPiOpenCodeFlow, firstSetupFlow, skillFileFlow, crashFlow],
 ];
 // crashFlow needs a home the app writes, and a round to kill in.
 const runs = flow => flow !== crashFlow || (canWriteRealHome && crashRounds > 0);

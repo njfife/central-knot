@@ -56,6 +56,10 @@ const makeHome = (empty = false, managed: HarnessId[] = tools): HomeView => {
 };
 
 const draw = () => (rendered = mcpSigninPage() as unknown as FakeNode);
+// The legacy grid contract is exercised via its visible Compare tools action.
+state.home = makeHome();
+state.mcpSignin = { home: state.home.home, columns: {} };
+findById(draw(), 'signin-compare')!.click();
 setRenderer(() => { draw(); });
 state.page = 'mcpsignin';
 const bodyRows = (page: FakeNode) => (findNode(page, el => el.tag === 'tbody')?.children ?? []) as FakeNode[];
@@ -1370,4 +1374,69 @@ test('Unchecked page with Local servers open shows quiet Local buttons on both A
   assert.equal(findById(page, 'signin-ok-antigravity-cli-notes'), undefined);
   assert.equal(findById(page, 'signin-ok-claude-cli-notes')?.attrs['aria-label'], 'Connected');
   assert.equal(findById(page, 'signin-ok-codex-cli-notes')?.attrs['aria-label'], 'No sign-in needed');
+});
+
+const byServer = () => {
+  const page = draw();
+  if (findNode(page, node => node.classList.contains('signin-table'))) findById(page, 'signin-compare')!.click();
+  return draw();
+};
+
+test('Connections opens on actual entries with configuration separate from the last tool report and never checks on open', () => {
+  const home = makeHome();
+  state.home = home;
+  state.mcpSignin = { home: home.home, columns: {} };
+  const calls: string[] = [];
+  checkHandler = async tool => { calls.push(tool); return null; };
+  const page = byServer();
+  const oauth = findById(page, 'server-oauth');
+  assert.ok(oauth);
+  assert.match(textOf(oauth), /All tools/);
+  assert.match(textOf(oauth), /Not checked/);
+  assert.ok(findById(oauth, 'connection-check-codex-cli-oauth'));
+  assert.ok(findById(page, 'server-issues'));
+  assert.ok(findById(page, 'server-tracker@probe-market/issues'));
+  assert.deepEqual(calls, []);
+});
+
+test('A removed server’s pending login still offers Stop, including when it was the last server', () => {
+  const home = makeHome(true);
+  state.home = home;
+  const tool = 'codex-cli', row = 'oauth';
+  state.mcpSignin = { home: home.home, columns: {}, signins: { [signinKey(tool, row)]: { tool, row, copy: 'gone', gone: true } } };
+  assert.ok(findById(byServer(), 'connection-stop'));
+});
+
+test('An Off Library server with no entries remains in Connections, and a preview offers manual sign-in only', () => {
+  const home = makeHome(), checks = checksOf(home, { 'codex-cli': { OAuth: { is: 'needs-sign-in' } } });
+  state.home = home;
+  state.mcpSignin = checks;
+  const page = byServer();
+  assert.ok(findById(page, 'connection-copy-codex-cli-oauth'));
+  assert.equal(findById(page, 'connection-act-codex-cli-oauth'), undefined);
+  assert.match(textOf(findById(page, 'connection-result-codex-cli-oauth')), /codex mcp login -- OAuth/);
+  home.mcp.items = [{ ...fact('OAuth'), copies: {}, on: false }];
+  home.mcp.library.oauth.on = false;
+  followView(checks, home);
+  const off = byServer();
+  assert.ok(findById(off, 'switch-mcp-oauth'));
+  assert.equal(findById(off, 'connection-result-codex-cli-oauth'), undefined);
+  assert.match(textOf(findById(off, 'server-oauth')), /No configured copies/);
+});
+
+test('A folded plugin copy opens its own entry even when another tool still shows a standalone plugin row', async () => {
+  const home = makeHome();
+  const plugin = home.pluginItems![0];
+  home.pluginItems = [plugin, { ...plugin, tool: 'codex-cli' }];
+  home.mcp.items = [{ ...fact('issues'), copies: {}, plugin: { 'claude-cli': { plugin: 'tracker', marketplace: 'probe-market' } } }];
+  state.home = home;
+  state.mcpSignin = { home: home.home, columns: {} };
+  const page = byServer();
+  assert.ok(findById(page, 'server-tracker@probe-market/issues'));
+  const source = findById(page, 'server-issues');
+  findNode(source, el => el.classList.contains('row-file-btn'))!.click();
+  await new Promise(done => setImmediate(done));
+  const entry = findById(findById(draw(), 'server-issues'), 'file-panel-mcpsignin');
+  assert.equal(textOf(findNode(entry, el => el.classList.contains('file-open-name'))), 'Claude Code’s copy');
+  assert.match(textOf(findNode(entry, el => el.tag === 'pre')), /plugin.example\/tracker\/issues/);
 });
