@@ -283,7 +283,7 @@ test('Add found items automatically omits the redundant subtitle in writable mod
     'setting-sync-everything-info-card setting-sync-everything-notice');
   assert.equal(textOf(findById(rendered, 'setting-sync-everything-info-card')),
     'What turns up in a tool is turned on in every tool Central Knot manages that can take it; items whose copies differ wait for your choice. '
-    + 'Automatic sync in the status bar keeps what’s already in Central Knot in step. When Automatic sync is off, Sync once takes new items in.');
+    + 'Automatic sync in the header keeps what’s already in Central Knot in step. When Automatic sync is off, Sync once takes new items in.');
   assert.equal(textOf(findById(rendered, 'setting-plugin-updates-hint')), 'Updates can’t be undone.');
 
   // Plural ready count while off.

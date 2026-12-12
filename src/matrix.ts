@@ -2349,9 +2349,9 @@ export function wholeToggle(of: typeof state.shownWhole, count: number): HTMLEle
 }
 
 /** The kind Resume's empty pass goes through, whatever is on show: a held one whose own record can run, so a kind's stop isn't read as Resume's answer. */
-const resumeKind = (t: Table) => (state.home && heldKinds(state.home).find(kind => state.home![kind].gate.state !== 'stopped')) || t.kinds[0]!;
+const resumeKind = (t: Pick<Table, 'kinds'>) => (state.home && heldKinds(state.home).find(kind => state.home![kind].gate.state !== 'stopped')) || t.kinds[0]!;
 /** The record is intact but this app has no memory of it: Resume carries on from it (any switch does too). */
-function resumeBand(t: Table): HTMLElement | null {
+export function resumeBand(t: Pick<Table, 'kinds'>): HTMLElement | null {
   const gate = state.home?.sync.gate;
   if (gate?.state !== 'needs-resume') return null;
   return h('div.band', { role: 'status' }, icon('circle-alert', 14), h('span.band-text', {}, gate.reason),

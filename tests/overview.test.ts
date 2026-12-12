@@ -524,14 +524,14 @@ test('Overview kind card sync state links N found, not added to Library Found fo
     draw();
     assert.deepEqual(stateInfo(), { text: '2 found, not added', classes: ['kind-card-state', 'tone-muted'], hasIcon: true, linkId: 'overview-skills-found', ariaLabel: '2 found, not added, Skills', containsVisible: true, linkClasses: ['kind-card-link', 'kind-card-sorted'] });
 
-    // On + retained Off + standalone plugin row (zero Found facts): green All in sync.
+    // On + retained Off + standalone plugin row (zero Found facts): only the configuration copies are compared.
     state.home = {
       ...home,
       pluginItems: [{ tool: 'claude-cli', plugin: 'kit', marketName: 'team', items: [{ kind: 'skill', name: 'plug-only' }] }],
       skills: { ...home.skills, items: [onFact, retainedOff], library: { alpha: liveOn, 'kept-off': liveOff } },
     } as unknown as HomeView;
     draw();
-    assert.deepEqual(stateInfo(), { text: 'All in sync', classes: ['kind-card-state', 'tone-success'], hasIcon: true, linkId: null, ariaLabel: null, containsVisible: null, linkClasses: [] });
+    assert.deepEqual(stateInfo(), { text: 'Copies in sync', classes: ['kind-card-state', 'tone-muted'], hasIcon: false, linkId: null, ariaLabel: null, containsVisible: null, linkClasses: [] });
 
     // Pending change (including Off item with pending removal) takes precedence over Found and copy choices.
     const pendingOff = makeFact('kept-off', { on: false, plan: { write: [], remove: ['claude-cli'], ownCopy: [], current: [] } });
@@ -758,7 +758,34 @@ test('Overview Most used rows group name button and file mark sibling in column 
   }
 });
 
-test('startHome quiets only empty or benign no-change actual-home launches on Overview, keeping notices, catch-up, unmanaged-tools, and takeover launches visible', async () => {
+test('launch opens Recent events after either setup answer, even with sync off, and leaves setup and recovery on Overview', async () => {
+  const base = await mkdtemp('/tmp/ck-first-window-');
+  try {
+    const home = await homeWithNotes(base);
+    const launch = async (sync: HomeView['sync']) => {
+      state.page = 'overview';
+      startView = { ...home, sync };
+      await startHome();
+      return state.page;
+    };
+    const answered = { ...home.sync, syncEverything: false };
+    assert.equal(await launch(home.sync), 'overview');
+    assert.equal(await launch(answered), 'history');
+    assert.equal(await launch({ ...answered, syncEverything: true }), 'history');
+    assert.equal(await launch({ ...answered, managed: [] }), 'overview');
+    assert.equal(await launch({ ...answered, gate: { state: 'needs-resume', reason: 'Resume first.' } }), 'overview');
+    assert.equal(textOf(findById(rendered, 'resume')), 'Resume');
+    assert.equal(findById(rendered, 'setup-question'), undefined);
+    assert.equal(await launch({ ...answered, gate: { state: 'stopped', reason: 'Missing record.' } }), 'overview');
+    assert.equal(await launch({ ...answered, access: { allowed: false, reason: 'Preview only' } }), 'overview');
+  } finally {
+    startView = null;
+    state.outcome = undefined;
+    await rm(base, { recursive: true, force: true });
+  }
+});
+
+test('startHome quiets only empty or benign no-change actual-home launches, keeping notices, catch-up, unmanaged-tools, and takeover launches visible', async () => {
   const base = await mkdtemp('/tmp/ck-overview-start-');
   try {
     const home = await homeWithNotes(base, true);

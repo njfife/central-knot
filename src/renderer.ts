@@ -1,4 +1,4 @@
-// The page's entry: the window's frame around the page (the sidebar, the header, the status bar and the Sync switch), which page
+// The page's entry: the window's header, status bar and Sync switch (navigation.ts owns the sidebar and menus), which page
 // draws (renderPage: while another build holds this one, the held screen of otherbuildview.ts instead of every page, with the
 // sidebar's update control kept), and drawing again on a change. On a list page the sync notices live in the header's 48px bar
 // and the last result in a full-width second row while it shows, each whole only in its card (resultHere says the rule). A redraw keeps what is selected, the scroll places and the
@@ -9,42 +9,36 @@
 // state and actions are app.ts's; each page is drawn by its own module (pages.ts and the *page.ts modules, matrix.ts for the item tables).
 import { settingsPage } from './settingspage.ts';
 import packageInfo from '../package.json' with { type: 'json' };
-import { absentKinds, acting, drawPage, fitStatusMessage, keepingFocus, noToolManaged, noToolManagedSentence, loadHome, paintStatusMessage, readAgain, realHomeName, startHome, rerender, setPlaceDrawn, setRenderer, setSync, showPage, state, type Page } from './app.ts';
-import { afterLayout, button, closeInfoCard, fitBars, h, icon, keepClicksAcrossRedraws, keepSelection, runAfterLayout, syncInfoCard, whyOff } from './dom.ts';
+import { acting, drawPage, fitStatusMessage, keepingFocus, noToolManagedSentence, paintStatusMessage, readAgain, startHome, rerender, setPlaceDrawn, setRenderer, setSync, state } from './app.ts';
+import { afterLayout, button, closeInfoCard, fitBars, h, icon, keepClicksAcrossRedraws, keepSelection, runAfterLayout, syncInfoCard } from './dom.ts';
 import { afterPageDrawn } from './selection.ts';
 import type { IconName } from './icons.ts';
-import { heldKinds, type HomeKind } from './presence.ts';
-import { autoAddName, kindNouns, pageNames } from './words.ts';
-import { rowCount } from './pluginrows.ts';
+import { autoAddName } from './words.ts';
+import { eventActions, homeChooser, listenForPanels, pageTitle, renderSidebar, scopeButton, signins } from './navigation.ts';
 import { libraryPage, notRead } from './pages.ts';
 import { overviewPage } from './overview.ts';
 import { harnessesPage } from './harnesspage.ts';
 import { pluginsPage, pluginsResult } from './pluginspage.ts';
 import { pluginsResultPlace } from './pluginstate.ts';
 import { afterPluginPageDrawn } from './pluginpage.ts';
-import { backFromFiles, closeFilesList, headerNotices, listResult, noticeKindsShown, openFilesList, resultInHeader, unseenNotices } from './matrix.ts';
+import { backFromFiles, closeFilesList, headerNotices, listResult, openFilesList, resultInHeader } from './matrix.ts';
 import { settleFileBox, settleFoundFileBox } from './filepanel.ts';
 import { historyPage } from './historypage.ts';
 import { mcpSigninPage } from './mcpsigninpage.ts';
-import { neededInHome } from './mcpsignin.ts';
-import { pagePlatform } from './machine.ts';
 import { sessionsPage } from './sessionspage.ts';
 import { instructionsPage } from './instructionspage.ts';
 import { hooksPage } from './hookspage.ts';
-import { repo, repoPage, waitingCounts, waitingWords } from './repopage.ts';
-import { sources, sourcesPage } from './sourcespage.ts';
+import { repoPage } from './repopage.ts';
+import { sourcesPage } from './sourcespage.ts';
 import { profilesPage, profileStatus } from './profilespage.ts';
-import type { HomeMode, HomeView, SyncNotice, SyncView } from './types.ts';
-import { noticeNames, plural, timeOrDay } from './model.ts';
+import type { HomeView, SyncView } from './types.ts';
 import { anyOn } from './itemrow.ts';
-import { followUpdates, sidebarEnd, statusEnd } from './updateview.ts';
+import { followUpdates, statusEnd } from './updateview.ts';
 import { followPluginUpdates } from './pluginupdateview.ts';
 import { forgetHeldResult, heldBy, heldScreen } from './otherbuildview.ts';
 import { listenForTravel, offsetsNow, placeDrawn, putBack, recordDraw, restoring, syncHarnessPlace } from './places.ts';
 
 const region = (id: string) => document.getElementById(id)!;
-/** Each page's title, in the header and the sidebar: Instructions', hooks' and plugins' pages by their kind's title (words.ts kindNouns). */
-const titles: Record<Page, string> = { overview: 'Overview', library: 'Library', mcpsignin: 'MCP sign-in', instructions: kindNouns.instructions.title, hooks: kindNouns.hooks.title, plugins: kindNouns.plugins.title, profiles: 'Profiles', history: 'History', sessions: 'Sessions', sources: pageNames.sources, repo: 'Git repo', harnesses: 'Harnesses', settings: 'Settings' };
 /** Below this window width the sidebar folds to its icon rail, unless the person chose a shape with the toggle. */
 const RAIL_BELOW = 968;
 /** From this content width (laptop full screen and up), an open row's details dock beside its table instead of under the row. */
@@ -63,109 +57,7 @@ function applyLayout(): { rail: boolean; wide: boolean } {
   return { rail, wide };
 }
 
-/** A page's row: its name, how many it holds, and a dot while a change sync made on its own is unseen. `countTitle` says the
- * count in words (the tooltip, the rail's included, and screen readers, joined with the dot's words when shown); `look` greys it
- * (`quiet`: the Git repo's counts while unreachable) or puts it in amber (`alert`: MCP sign-ins needed), shown as a compact count on the rail too. */
-function navRow(page: Page, label: string, glyph: IconName, count?: number | string, countTitle?: string, look?: 'quiet' | 'alert' | 'alert-saved') {
-  const current = state.page === page, news = unseen(page);
-  const detail = [countTitle, news.length ? unseenText(news) : ''].filter(Boolean).join(' · ');
-  const named = detail ? `${label}: ${detail}` : label;
-  const countLook = count === 0 || look === 'quiet' ? '.nav-count-zero' : look === 'alert-saved' ? '.nav-count-warn.nav-count-saved' : look === 'alert' ? '.nav-count-warn' : '';
-  return h('button.nav-row', {
-    type: 'button', id: `nav-${page}`, 'aria-current': current ? 'page' : undefined, 'aria-label': named, title: named,
-    onclick: () => showPage(page),
-  }, icon(glyph), h('span.nav-label', {}, label), count !== undefined && h(`span.nav-count${countLook}`, { 'aria-hidden': 'true', title: countTitle }, String(count)),
-    // A change sync made on its own shows as a dot on its page until that notice is seen (matrix.ts noticeUnseen).
-    news.length ? h('span.nav-unseen', { title: unseenText(news) }) : null);
-}
-
 const anythingOn = () => !!state.home && anyOn(state.home);
-/** The Library's automatic changes not seen yet (matrix.ts unseenNotices); on the open Library, of the kinds whose notices the header doesn't show (its Notices control marks those). */
-const unseen = (page: Page) => {
-  if (!state.home || page !== 'library') return [];
-  const told = state.page === 'library' ? noticeKindsShown() : [];
-  return heldKinds(state.home).filter(kind => !told.includes(kind)).flatMap(unseenNotices);
-};
-/** The dot's tooltip: how many changes it counts, and the first three names. */
-const unseenText = (list: SyncNotice[]) => `${list.length} automatic ${list.length === 1 ? 'change' : 'changes'}: ${list.flatMap(noticeNames).slice(0, 3).join(', ')}`;
-
-const homeHelp: Record<HomeMode, string> = {
-  fixture: 'Practice copy: sample skills, MCP servers and agents in a throwaway folder. Nothing here touches your real tools.',
-  custom: 'Another folder: a home folder that contains .claude, .copilot or .codex, such as a backup or another account. Central Knot writes only inside it.',
-  actual: `${realHomeName}: your real tools. Changes you apply here write to their folders.`,
-};
-
-function homeRow(mode: HomeMode, label: string, glyph: IconName) {
-  const current = state.home?.mode === mode;
-  // A chosen folder shows its own name; choosing again picks another.
-  const shown = mode === 'custom' && current && state.home ? state.home.label : label;
-  return h('button.home-row', {
-    type: 'button', id: `home-${mode}`, 'data-home': mode, 'aria-current': current ? 'true' : undefined, 'aria-label': `Home: ${shown}`, title: mode === 'custom' && current ? `Home: ${state.home!.home}\nClick to choose another folder.` : `Home: ${homeHelp[mode]}`,
-    disabled: !!acting(), ...whyOff(acting()), onclick: () => void loadHome(mode),
-  }, icon(glyph, 14), h('span.nav-label.home-label', {}, h('span', {}, shown), h('span.home-sub', {}, { fixture: 'sample data, safe to try', actual: 'your real tools', custom: mode === 'custom' && current ? 'click to choose another' : 'a backup or another account' }[mode])));
-}
-
-/** Changes waiting to be pulled or pushed, once a repo is connected: a git client's count, shown only when there is one. */
-function repoRow() {
-  const view = repo.view;
-  if (!view?.connected) return navRow('repo', 'Git repo', 'git-branch');
-  const counts = waitingCounts(view);
-  const { pull, push, retry } = counts;
-  // A newer commit that changes nothing here still waits to be pulled: a bare arrow.
-  const newer = !pull && !retry && !!view.pushBlocked;
-  // Directions, not an item count: ↓ to pull (or pull again), ↑ to push.
-  const shown = [pull + retry ? `↓${pull + retry}` : newer ? '↓' : '', push ? `↑${push}` : ''].filter(Boolean).join(' ');
-  const blocked = view.held ? 'Pull and Push are held' : view.problem ? 'Couldn’t reach the repo' : '';
-  const words = waitingWords(counts);
-  const said = [blocked, words.pull, words.retry, newer ? 'A newer commit to pull' : '', words.push].filter(Boolean).join(' · ');
-  // While the repo can't be reached or is held, the counts are last seen: quiet, as on the page.
-  return navRow('repo', 'Git repo', 'git-branch', shown || undefined, said || undefined, blocked ? 'quiet' : undefined);
-}
-
-function renderSidebar() {
-  const home = state.home;
-  // Held: no page and no other home to go to, only the update control.
-  if (heldBy(home)) { region('nav').replaceChildren(); region('homes').replaceChildren(); region('sidebar-end').replaceChildren(...sidebarEnd()); return; }
-  // A kind no tool here can hold has no row (app.ts absentKinds).
-  const absent = absentKinds();
-  const row = (page: Extract<HomeKind, Page>, glyph: IconName) => (absent.includes(page) ? null : navRow(page, titles[page], glyph));
-  // The Library's total: every row of the kinds a tool here can hold, a plugin's items included, whatever its filters say.
-  const held = home ? heldKinds(home) : [];
-  const libraryCount = home && held.length ? held.reduce((sum, kind) => sum + rowCount(home, kind), 0) : undefined;
-  // The MCP sign-ins needed now, the MCP sign-in page's own count, on every page.
-  const needed = home && !absent.includes('mcp') ? neededInHome(home, state.mcpSignin, pagePlatform(navigator.userAgent)) : undefined;
-  const neededTitle = needed ? (needed.savedAt ? `${needed.words} · checked ${timeOrDay(needed.savedAt)}` : needed.words) : undefined;
-  region('nav').replaceChildren(...[
-    navRow('overview', titles.overview, 'layout-grid'),
-    navRow('harnesses', titles.harnesses, 'boxes'),
-    home && !held.length ? null : navRow('library', titles.library, 'layers', libraryCount, libraryCount !== undefined ? plural(libraryCount, 'item') : undefined),
-    // Each MCP server's sign-in in each tool, as the tools' own commands say it, where a tool here can hold MCP servers.
-    absent.includes('mcp') ? null : navRow('mcpsignin', titles.mcpsignin, 'plug', needed?.count, neededTitle, needed ? (needed.savedAt ? 'alert-saved' : 'alert') : undefined),
-    row('instructions', 'pencil-line'),
-    row('hooks', 'fishing-hook'),
-    row('plugins', 'puzzle'),
-    // Where items come from, beside the plugins' page: how many links are added, once there is one.
-    navRow('sources', titles.sources, 'link-2', sources.view?.sources.length || undefined, sources.view?.sources.length ? plural(sources.view.sources.length, 'source') : undefined),
-    // Profiles switch skills and MCP servers, so like the kinds' rows it needs a tool to switch them in.
-    !noToolManaged() ? navRow('profiles', titles.profiles, 'sliders-horizontal') : null,
-    !noToolManaged() ? h('div.nav-divider', { role: 'separator' }) : null,
-    navRow('history', titles.history, 'history'),
-    // Each day's sessions and what their tokens would cost, read from the tools' own history (sessionspage.ts).
-    navRow('sessions', titles.sessions, 'clock'),
-    repoRow(),
-    navRow('settings', titles.settings, 'settings'),
-  ].filter((entry): entry is HTMLElement => !!entry));
-  // The homes: the Practice copy where this build offers it (dev builds and tests; a released build doesn't), then this
-  // computer's home, then a folder.
-  region('homes').replaceChildren(...[
-    h('p.homes-title', {}, 'Home'),
-    state.home?.practice ? homeRow('fixture', 'Practice copy', 'flask-conical') : null,
-    homeRow('actual', realHomeName, 'laptop'),
-    homeRow('custom', 'Another folder…', 'folder-open'),
-  ].filter((row): row is HTMLElement => !!row));
-  // Its end, at the bottom left: the update control (updateview.ts), where there are releases.
-  region('sidebar-end').replaceChildren(...sidebarEnd());
-}
 
 function renderHeader(rail: boolean) {
   const { bar, result } = resultHere();
@@ -176,22 +68,38 @@ function renderHeader(rail: boolean) {
         variant: 'ghost', icon: 'panel-left', name: rail ? 'Expand the sidebar' : 'Collapse the sidebar', id: 'sidebar-toggle',
         onclick: () => { state.sidebar = rail ? 'open' : 'rail'; rerender(); },
       }),
-      h('h1.page-title', {}, heldBy(state.home) ? 'One build at a time' : titles[state.page]),
+      h('h1.page-title', { id: 'page-title', tabindex: '-1' }, heldBy(state.home) ? 'One build at a time' : pageTitle()),
       ...bar,
       // The same Refresh on every page: it reads the home again, then the page's own data (on Plugins, every marketplace).
-      h('div.header-end', {}, button({ icon: 'refresh-cw', label: 'Refresh', name: state.page === 'plugins' ? 'Read this home and every marketplace again, and put the rows back in order' : 'Read this home again, and put the rows back in order', id: 'header-refresh', disabled: acting() ?? !state.home,
-        onclick: () => void readAgain() })),
+      h('div.header-end', {},
+        state.home && syncSwitch(state.home),
+        state.home && !heldBy(state.home) && scopeButton(state.home),
+        button({ icon: 'refresh-cw', label: 'Refresh', name: 'Refresh', id: 'header-refresh', disabled: acting() ?? !state.home,
+          attrs: { title: state.page === 'plugins' ? 'Refresh this home and all marketplaces and restore row order' : 'Refresh this home and restore row order' },
+          onclick: () => void readAgain() })),
     ),
     ...(result ? [result] : []),
   );
 }
 
-function renderPage() {
+function renderPage(needed: ReturnType<typeof signins>) {
   document.body.classList.toggle('page-harnesses', state.page === 'harnesses');
   const held = heldBy(state.home);
   if (held) { region('page').replaceChildren(heldScreen(state.home!, held)); return; }
   forgetHeldResult();
-  region('page').replaceChildren(state.page === 'overview' ? overviewPage() : state.page === 'library' ? libraryPage() : state.page === 'mcpsignin' ? mcpSigninPage() : state.page === 'plugins' ? pluginsPage() : state.page === 'profiles' ? profilesPage() : state.page === 'history' ? historyPage() : state.page === 'sessions' ? (state.home ? sessionsPage(state.home) : notRead()) : state.page === 'repo' ? repoPage() : state.page === 'sources' ? sourcesPage() : state.page === 'instructions' ? instructionsPage() : state.page === 'hooks' ? hooksPage() : state.page === 'settings' ? settingsPage() : harnessesPage());
+  if (state.page === 'history') {
+    const feed = historyPage();
+    const actions = state.home && eventActions(state.home, needed);
+    if (actions) feed.prepend(actions);
+    region('page').replaceChildren(feed);
+    return;
+  }
+  const pages = {
+    overview: overviewPage, library: libraryPage, mcpsignin: mcpSigninPage, plugins: pluginsPage, profiles: profilesPage,
+    sessions: () => state.home ? sessionsPage(state.home) : notRead(), repo: repoPage, sources: sourcesPage,
+    instructions: instructionsPage, hooks: hooksPage, settings: settingsPage, harnesses: harnessesPage,
+  };
+  region('page').replaceChildren(pages[state.page]());
 }
 
 /** What the home lets Central Knot write, said in the status bar; `short` stands in when the bar is narrow (style.css). */
@@ -210,7 +118,7 @@ function writeFact(sync: SyncView): { glyph: IconName; text: string; short?: str
  * something is.
  */
 function syncSwitch(home: HomeView) {
-  // Keeps its full name at every width so it matches Settings' wording.
+  // The accessible name always matches Settings, including the narrow header with a notice.
   const label = h('span.sync-label', {}, 'Automatic sync');
   // With no tool managed there is nothing to sync: the switch is shown, not offered.
   if (!home.sync.managed.length) {
@@ -221,13 +129,19 @@ function syncSwitch(home: HomeView) {
     return h('span.status-item.sync-switch.sync-paused', { id: 'sync-switch', role: 'switch', 'aria-checked': 'false', 'aria-disabled': 'true', title: home.sync.access.reason ?? 'Preview only: nothing is written here' },
       label, h('span.sync-track.idle', { 'aria-hidden': 'true' }, h('span.sync-knob')), h('span.sync-state', {}, 'Paused'));
   }
+  const gate = home.sync.gate;
+  const paused = home.syncOn && (gate.state === 'stopped' || gate.state === 'needs-resume') ? gate.reason : undefined;
   const idle = home.syncOn && !anythingOn();
   const diff = `The ‘${autoAddName}’ setting controls whether new items found in tools are added.`;
-  const title = idle ? `Automatic sync is on: starts once ${home.sync.syncEverything ? 'something turns up in a tool' : 'you turn something on'}, keeping items in Central Knot in step across tools. ${diff} Click to turn Automatic sync off.`
+  const title = paused ? `Automatic sync is on but paused. ${paused} Click to turn Automatic sync off.`
+    : idle ? `Automatic sync is on: starts once ${home.sync.syncEverything ? 'something turns up in a tool' : 'you turn something on'}, keeping items in Central Knot in step across tools. ${diff} Click to turn Automatic sync off.`
     : home.syncOn ? `Automatic sync is on: keeps items already in Central Knot in step across tools on its own. ${diff} Click to turn Automatic sync off.`
     : `Automatic sync is off: edits to items in Central Knot wait until you turn it on or use Sync once. ${diff} Click to turn Automatic sync on.`;
-  return h('button.status-item.sync-switch', { type: 'button', id: 'sync-switch', role: 'switch', 'aria-checked': String(home.syncOn), 'aria-label': 'Automatic sync', 'aria-description': title, disabled: !!acting(), title, onclick: () => void setSync(!home.syncOn) },
-    label, h(`span.sync-track${home.syncOn ? '.on' : ''}${idle ? '.idle' : ''}`, { 'aria-hidden': 'true' }, h('span.sync-knob')), h('span.sync-state', {}, home.syncOn ? 'On' : 'Off'));
+  return h(`button.status-item.sync-switch${paused ? '.sync-blocked' : ''}`, {
+    type: 'button', id: 'sync-switch', role: 'switch', 'aria-checked': String(home.syncOn), 'aria-label': 'Automatic sync',
+    'aria-description': title, disabled: !!acting(), title, onclick: () => void setSync(!home.syncOn),
+  }, label, h(`span.sync-track${home.syncOn ? '.on' : ''}${idle ? '.idle' : ''}`, { 'aria-hidden': 'true' }, h('span.sync-knob')),
+  h('span.sync-state', {}, paused ? 'On · paused' : home.syncOn ? 'On' : 'Off'));
 }
 
 function renderStatus() {
@@ -235,13 +149,12 @@ function renderStatus() {
   const write = home && writeFact(home.sync);
   region('status-facts').replaceChildren(
     home
-      ? h('span.status-item.status-home', { title: home.home }, icon(home.mode === 'fixture' ? 'flask-conical' : home.mode === 'actual' ? 'laptop' : 'folder-open', 14), h('span', {}, h('span', { id: 'home-label' }, home.label)))
+      ? homeChooser(home)
       : h('span.status-item.status-home', {}, icon('eye', 14), state.busy ? 'Reading…' : 'No home read'),
     write ? h(`span.status-item${write.tone ? `.${write.tone}` : ''}`, { title: write.text }, icon(write.glyph, 14),
       h('span.status-clip.fact-long', {}, write.text), write.short ? h('span.status-clip.fact-short', {}, write.short) : null) : '',
     // The profile in use is always in sight, after the home and where it writes, and one click away from switching.
     (!heldBy(home) && profileStatus()) || '',
-    home ? syncSwitch(home) : '',
   );
   region('status-end').replaceChildren(...statusEnd(packageInfo.version));
   paintStatusMessage();
@@ -357,13 +270,14 @@ function renderWindow() {
   const selected = keepSelection();
   const { rail } = applyLayout();
   syncHarnessPlace();
+  const needed = signins();
   renderHeader(rail);
-  drawPage(renderPage);
+  drawPage(() => renderPage(needed));
   // Select's mode and a plugin page's folds live only while their own page is drawn: a draw without them ends them.
   afterPageDrawn();
   afterPluginPageDrawn();
   // After the header, which marks the notices it draws seen: the sidebar's dot is for those it didn't.
-  renderSidebar();
+  renderSidebar(needed);
   recordDraw(visitOffsets);
   // Fit the status bar and header/toolbars first so afterLayout steps measure the settled list height (dom.ts fitBars, afterLayout).
   renderStatus();
@@ -385,6 +299,7 @@ function renderWindow() {
 
 setRenderer(render);
 listenForTravel();
+listenForPanels();
 keepClicksAcrossRedraws(placeDrawn);
 setPlaceDrawn(placeDrawn);
 
