@@ -18649,7 +18649,7 @@ esac
   same('the focus is still on the row’s name after the redraw', await a.run(`document.activeElement?.closest('.ov-catalog-row') ? document.activeElement.textContent : document.activeElement?.tagName`), 'changelog-writer');
   await enter();
   same('Enter on it opens its plugin’s page', (await opened())[1], 'devkit');
-  if (await a.exists('.crumb-here')) await mouseBack(); else await a.click('#nav-library');
+  if (await a.exists('.crumb-here')) await mouseBack(); else await openKind(a, 'all');
 
   // Inline Install on a catalog row installs devkit directly from Library Find (including an item destination, Pi), moves changelog-writer into Library results, and Undo reverses it cleanly with zero ghost Off Library row and restored Library count.
   mkdirSync(join(H.home, '.pi/agent'), { recursive: true });
@@ -18730,7 +18730,7 @@ esac
   await a.run(`(input => { input.value = ${JSON.stringify(handbook)}; input.dispatchEvent(new Event('input', { bubbles: true })); })(document.querySelector('#source-link'))`);
   await a.click('#source-look'); await until(() => a.exists('#source-add'));
   await a.click('#source-add'); await until(() => a.exists('.band-done'));
-  await a.click('#nav-library');
+  await openKind(a, 'all');
   for (const [width, height, sidebar] of [[1316, 819, 'open'], [860, 600, 'rail']]) {
     await sizeTo(a, width, height);
     if (await a.run(`document.body.classList.contains('rail')`) !== (sidebar === 'rail')) await a.click('#sidebar-toggle');
@@ -18819,7 +18819,7 @@ esac
   await a.click('#harness-copilot-cli');
   await a.click('#manage-copilot-cli');
   await done();
-  await a.click('#nav-library');
+  await openKind(a, 'all');
   await findText('');
   await findText('changelog-writer');
   check('Copilot CLI left out: the hits are back', await until(async () => (await group()).length === 2), await group());
@@ -18830,7 +18830,7 @@ esac
   await a.click('#nav-plugins');
   await a.click('#header-refresh');
   await done();
-  await a.click('#nav-library');
+  await openKind(a, 'all');
   await findText('waybill');
   check('a pin moved: the old text still found, the line counting parcels as not read', await until(async () => (await coverage()) === 'still reading plugins, 3 of 5: more may show' && (await groupCount()) === '28'), [await coverage(), await groupCount()]);
   await findText('changelog-writer');
@@ -18850,7 +18850,7 @@ esac
   // Reading switched off: what was read is still found, and the line says it is off.
   await a.click('#catalog-settings');
   await a.click('#plugin-text-on');
-  await a.click('#nav-library');
+  await openKind(a, 'all');
   await findText('waybill');
   check('reading switched off: the group as it was, and the line says so', await until(async () => (await coverage()) === 'reading plugins is off, 3 of 5 read' && (await groupCount()) === '28'), [await coverage(), await groupCount()]);
   if (shots) await a.run(`document.querySelector('#catalog-coverage').scrollIntoView({ block: 'end' })`);
