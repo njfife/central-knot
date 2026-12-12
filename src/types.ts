@@ -680,7 +680,7 @@ export type Activity =
   | { kind: 'check'; tool: HarnessId; names: string[]; off?: string[]; answer: SigninAnswer }
   | { kind: 'signin'; tool: HarnessId; name: string; end: SigninEnd }
   | { kind: 'plugin'; trigger: 'automatic' | 'check' | 'manual'; source: string; plugin: string; run: string;
-      reports: PluginActivityReport[]; stopped?: string }
+      reports: PluginActivityReport[]; change?: PluginChange; stopped?: string }
   | { kind: 'plugin-check'; stopped?: string; unread: string[]; available?: number; waiting?: number };
 
 /** `null` is a missing file. Written paths and hashes come from the writer, never from a subsequent scan. */
@@ -701,8 +701,9 @@ export interface LinkedChange extends PartRef {
   history?: string; answer?: SourceAnswer;
   destinations: Pick<DestinationResult, 'harness' | 'outcome' | 'message'>[];
 }
+export interface PluginChange { turn: PluginTurn | 'undo'; tool?: HarnessId; scope?: PluginScope; recorded?: boolean }
 export type PluginActivityReport = Pick<ActionReport, 'tool' | 'outcome' | 'message' | 'changed' | 'version' | 'previousVersion' | 'notes' | 'linked'> &
-  { action: 'update' | 'update-items' | 'install' | 'install-items' };
+  { action: PluginOp['action'] };
 
 /** One entry in History: what changed, which content won, and what is kept to Undo or Restore it. */
 export interface HistoryEvent {
@@ -1217,6 +1218,8 @@ export interface OfferedPart {
 }
 /** A plugin's contents and README, read when its page opens; for a plugin kept elsewhere, from its own repository. */
 export interface PluginDetail extends PluginContents {
+  /** Identity of the offered files and installed copies compared for a native update. */
+  reviewRevision?: string;
   readme?: string;
   /** Why its files couldn't be read. */
   problem?: string;
@@ -1615,7 +1618,8 @@ export interface InstructionSync {
   tool?: HarnessId;
   path?: string;
   sourceHash?: string;
-  written: Pick<BaseWritten, 'tool' | 'path' | 'afterHash'>[];
+  readers?: HarnessId[];
+  written: InstructionWrite[];
   local: HarnessId[];
   recoveryId?: string;
   problem?: string;

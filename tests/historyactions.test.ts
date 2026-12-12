@@ -69,7 +69,7 @@ test('Several harnesses’ keep-outs changed at once while the agent stays On (a
 
 test('A content change offers Undo: the version from before it made current, unless it is current already or no longer a version', () => {
   const edit = entry({ kind: 'edit', winner: { tool: 'codex-cli', hash: 'b' }, previous: 'a', losers: [{ tool: 'claude-cli', hash: 'a' }] });
-  assert.equal(librarySentence(edit, libraryWords.agents, tools)?.text, 'Edited in Codex; that became the current version, in Claude Code too.');
+  assert.equal(librarySentence(edit, libraryWords.agents, tools)?.text, 'Edited in Codex. Updated Claude Code.');
   // What made it is the entry's cause alone: Pull's own entries say so, with or without a new version.
   const pulled = entry({ kind: 'edit', cause: 'pulled', previous: 'a', version: 'b', losers: [{ tool: 'claude-cli', hash: 'a' }] });
   assert.equal(librarySentence(pulled, libraryWords.agents, tools)?.text, 'Pulled from the Git repo; that became the current version, in Claude Code.');
@@ -395,8 +395,8 @@ test('A switch-on, a switch-off and an Undo say what they did; the Undo’s entr
   assert.equal(everythingDone(undo, [], 1, true), 'The ‘Add found items automatically’ setting is back on. Restored 1 item; the switch-on’s Undo takes it back.');
   assert.equal(everythingDone(undo, [], 2, true), 'The ‘Add found items automatically’ setting is back on. Restored 2 items; the switch-on’s Undo takes them back.');
   assert.equal(everythingDone(undo, [], 1, false), 'Restored 1 item; the switch-on’s Undo takes it back.');
-  assert.equal(librarySentence(ruleTook('took'), libraryWords.agents, tools)?.text, 'Found in Claude Code and added automatically to Central Knot; put in Codex.');
-  assert.equal(librarySentence(ruleTook('took-only', { losers: [] }), libraryWords.agents, tools)?.text, 'Found in Claude Code and added automatically to Central Knot.');
+  assert.equal(librarySentence(ruleTook('took'), libraryWords.agents, tools)?.text, 'Added automatically from Claude Code. Copied to Codex.');
+  assert.equal(librarySentence(ruleTook('took-only', { losers: [] }), libraryWords.agents, tools)?.text, 'Added automatically from Claude Code.');
   assert.equal(everythingAction(undo, [deleted, undo], about(item())), undefined, 'added again since: nothing to restore');
   // Added again, edited and deleted since the Undo: its own Restore is offered, but the Undo's Restore passes it over.
   const touched = [deleted, undo, entry({ id: 'again', kind: 'deleted', losers: [] })];

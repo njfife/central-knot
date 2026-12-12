@@ -490,10 +490,10 @@ export function updateTools(view: PluginsView, entry: MarketplaceView, plugin: s
  * The effects reviewed before applying a whole-plugin update. Main checks these again in its own
  * serialized step, before the first native command. The linked step validates its own file hashes.
  */
-export function reviewOf(view: PluginsView, entry: MarketplaceView, name: string) {
+export function reviewOf(view: PluginsView, entry: MarketplaceView, name: string, files?: PluginDetail | null) {
   const listed = entry.plugins.find(plugin => plugin.name === name);
   return JSON.stringify([view.tools, entry.source, entry.name, name, listed?.version, listed?.gone, entry.stale,
-    entry.problem, entry.states[name], entry.switches?.[name]?.entry, entry.items?.[name]?.revision]);
+    entry.problem, entry.states[name], entry.switches?.[name]?.entry, entry.items?.[name]?.revision, files?.reviewRevision]);
 }
 
 /** Which placements a particular changed item reaches. Neither an unrelated sibling nor

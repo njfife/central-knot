@@ -32,7 +32,7 @@ function setup(options: { on?: boolean; every?: number } = {}) {
     load: async () => box.saved, save: async records => { box.saved = structuredClone(records); },
     changed: (view, news) => box.said.push({ view: structuredClone(view), news }),
   };
-  return { box, updates: autoUpdates(host) };
+  return { box, updates: autoUpdates(host), host };
 }
 
 test('A check runs what Update all would choose and keeps a plain note of it: the plugin, the version and the tools', async () => {
@@ -436,4 +436,17 @@ test('A delayed step made ineligible by a new exclusion is never logged as a ret
   await updates.compare();
   await updates.settled('/market', 'notes', ['codex-cli']);
   assert.equal((await updates.view()).checked?.changedSince, true);
+});
+
+test('Combined automatic update keeps completed skill reports if a later kind stops', async () => {
+  const { box, host } = setup();
+  box.due = [due('pdf', 'pi-cli', 'update-items')];
+  host.api.items = async () => ({ stopped: 'Could not read agents.', reports: [{
+    tool: 'pi-cli', outcome: 'updated', changed: true, message: 'Skill changed.', runs: [],
+    linked: [{ kind: 'skill', name: 'pdf', history: 'restore-pdf', destinations: [] }],
+  }] });
+  await autoUpdates(host).check(true);
+  const [event] = box.events;
+  assert.equal(event?.stopped, 'Could not read agents.');
+  assert.equal(event?.done[0]?.report.linked?.[0]?.history, 'restore-pdf');
 });

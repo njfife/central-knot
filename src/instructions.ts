@@ -359,7 +359,8 @@ export async function applyBase(context: ShareContext, snapshots: Snapshot[], re
     return { stopped: 'Use shared text without Central Knot section markers.', written: [], left: [] };
   const all = await destinations(context, snapshots), bound = writable(all);
   // One physical file is chosen when any tool reading it is.
-  const follows = request.all ?? (stored.list.all && bound.every(entry => request.tools.includes(entry.snapshot.harness)));
+  const defaultAll = stored.list.all || (!stored.text && !stored.list.tools.length);
+  const follows = request.all ?? (defaultAll && !!bound.length && bound.every(entry => request.tools.includes(entry.snapshot.harness)));
   const chosen = new Set(request.text.trim() ? bound.filter(entry => follows || request.tools.includes(entry.snapshot.harness)).flatMap(entry => readersOfFile(entry.snapshot.harness, entry.sameFile)) : []);
   if (Object.keys(request.seen).some(tool => !all.some(entry => entry.snapshot.harness === tool))) return baseChanged;
   const files = await reviewedFiles(bound, request.seen);
@@ -412,6 +413,7 @@ export async function applyBase(context: ShareContext, snapshots: Snapshot[], re
       const file = { tool, path, location, before: current ?? null, afterHash: sha256(next) };
       result.written.push(file);
       written?.({ ...file, readers, after: next });
+      pass?.outcome.written.push({ tool, path, readers, before: file.before, after: next, afterHash: file.afterHash });
       pass?.outcome.recipients.push(...readers);
     }
     // Taken off with nothing of its own: the base stays in the file as plain text (never emptied), and that text is remembered.
@@ -431,7 +433,6 @@ export async function applyBase(context: ShareContext, snapshots: Snapshot[], re
     if (pass.outcome.trigger === 'catch-up' && !result.written.length && result.left.length) return result;
     result.activity = pass.outcome;
     pass.outcome.left = result.left;
-    pass.outcome.written = result.written.map(({ tool, path, afterHash }) => ({ tool, path, afterHash }));
     // A retry or a later tool catching up does not supersede recovery of the shared edit.
     const previous = stored.list.last;
     const retry = pass.outcome.trigger === 'catch-up' && previous?.after === request.text;
@@ -443,7 +444,10 @@ export async function applyBase(context: ShareContext, snapshots: Snapshot[], re
       const updated = pass.outcome.recipients;
       list.last = { ...previous, recipients: [...new Set([...previous.recipients, ...updated])],
         left: previous.left.filter(entry => !updated.includes(entry.tool)) };
-    } else list.last = pass.outcome;
+    } else {
+      // History owns the per-file diffs. Keep only file identity in the recovery record.
+      list.last = { ...pass.outcome, written: result.written.map(({ tool, path, afterHash }) => ({ tool, path, afterHash })) };
+    }
   }
   try {
     await writeBaseList(context.home, list, stored.record);
@@ -577,7 +581,7 @@ export function repoBase(context: ShareContext, snapshots: () => Promise<Snapsho
       const tools = await snapshots();
       const [base, files] = await Promise.all([baseView(context), instructionsView(context, tools)]);
       const seen = Object.fromEntries(files.map(file => [file.tool, { path: file.path, hash: file.hash }]));
-      const done = await applyBase(context, tools, { text: text ?? '', expected: base.hash, tools: base.tools, seen, all: base.all && !!base.text, revision: base.revision });
+      const done = await applyBase(context, tools, { text: text ?? '', expected: base.hash, tools: base.tools, seen, all: base.all && !!text?.trim(), revision: base.revision });
       return { stopped: done.stopped, undo: done.undo };
     },
   };

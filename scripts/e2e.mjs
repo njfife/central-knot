@@ -12729,7 +12729,7 @@ async function syncEverythingFlow() {
   // The skill notes's own row, by its name and kind (release-notes, an agent, has one too).
   const takenRow = `[...document.querySelectorAll('.history-row[data-kind="on"]')].find(row => row.querySelector('.history-what strong')?.textContent === 'notes' && row.querySelector('.history-kind')?.textContent === 'Skill')`;
   same('History has Add’s entry for it, saying it was added automatically and from which tool, with Add’s Undo',
-    await a.run(`[${takenRow}.querySelector('.history-about').textContent, ${takenRow}.querySelector('.history-actions button').textContent]`), ['Found in Claude Code and added automatically to Central Knot; put in Codex.', 'Undo']);
+    await a.run(`[${takenRow}.querySelector('.history-about').textContent, ${takenRow}.querySelector('.history-actions button').textContent]`), ['Added automatically from Claude Code. Copied to Codex.', 'Undo']);
   await fitsAtMinimum(a, 'History with what Synchronize everything took in');
   await a.shot('everything-history');
   await a.run(`${takenRow}.querySelector('.history-actions button').click()`); await a.settle();
@@ -12899,7 +12899,7 @@ async function syncEverythingFlow() {
   for (let tries = 0; tries < 40 && await b.run(`document.querySelector('#sync-switch')?.getAttribute('aria-checked')`) !== 'false'; tries++) await wait(100);
   settleOld(twelve.flatMap(name => [skill(uClaude, name, text(name, `Skill ${name}.`)), join(uClaude, `${name}/SKILL.md`)]));
   await b.click('#sync-switch');
-  for (let tries = 0; tries < 80 && !(await b.all('.setting-added .setting-message', 'e.textContent')).some(line => line.startsWith('Added 12 skills from Claude Code:')); tries++) await wait(100);
+  for (let tries = 0; tries < 80 && !(await b.all('.setting-added .setting-message', 'e.querySelector(\'button[id$="-action"]\')?.textContent')).includes('Undo all 12'); tries++) await wait(100);
   let wrapped;
   await withSidebarOpen(b, ...SMALLEST, async () => {
     await setTheme(b, 'light');
@@ -14868,6 +14868,13 @@ async function pluginJourneyFlow() {
   const original = readFileSync(pi, 'utf8');
   same('Pi only, never called Claude or installed a sibling plugin', [original, existsSync(calls), jsonOrNothing(join(home, '.central-knot/plugins.json')).plugins.map(p => p.plugin)],
     [readFileSync(file, 'utf8'), false, ['issue-tracker']]);
+  await a.click('#nav-history');
+  const installEvent = '.history-row[data-activity="plugin"]';
+  await waitFor(installEvent);
+  check('Recent events names the plugin and its Pi-only selection', /issue-tracker/.test(await a.text(installEvent))
+    && /Only in Pi/.test(await a.text(installEvent)), await a.text(installEvent));
+  await a.click(installEvent + ' .event-toggle');
+  check('the plugin scope event opens its linked item', await a.exists('.history-row[data-linked]'), await a.text(installEvent));
   writeFileSync(file, original + '\nAvailable from the new copy.\n');
   await a.click('#nav-settings');
   await a.click('#check-plugin-updates');
@@ -14883,6 +14890,12 @@ async function pluginJourneyFlow() {
     && /Linked items · Pi/.test(await a.text('.installed-plugin')) && await a.exists(update + '-apply'), await a.text('.installed-plugins'));
   await shotPair(a, 'installed');
   await a.click(update + '-cancel');
+  await a.run("(() => { const input = document.querySelector('#installed-find'); input.value = 'tracker'; input.dispatchEvent(new Event('input', { bubbles: true })); })()");
+  await a.click('.installed-name');
+  await waitFor('#plugin-back');
+  for (const type of ['keyDown', 'keyUp']) await a.send('Input.dispatchKeyEvent', { type, key: process.platform === 'darwin' ? '[' : 'ArrowLeft', modifiers: process.platform === 'darwin' ? 4 : 1 });
+  await wait(250);
+  same('window Back keeps the Installed view and filter', await a.run("document.getElementById('installed-find')?.value"), 'tracker');
   await openKind(a, 'skills');
   await a.click('#' + rowPart('open', 'skills', 'triage'));
   const skill = '.plugin-skill ';
@@ -17216,7 +17229,11 @@ async function rootSkillPage() {
   // the plugin's (library.ts A PLUGIN, TAKEN BACK); its page offers Update, which brings the second back.
   const piText = () => readFileSync(join(home, '.pi/agent/skills/root-fixture/SKILL.md'), 'utf8').trim().split('\n').at(-1);
   await a.click('#nav-history');
-  const undo = `[...document.querySelectorAll('.history-row[data-kind="edit"]')].find(row => row.textContent.includes('root-fixture'))?.querySelector('.history-actions button[id^="history-"]')`;
+  const updateEvent = `[...document.querySelectorAll('.history-row[data-activity="plugin"]')].find(row => row.textContent.includes('root-fixture'))`;
+  for (let tries = 0; tries < 50 && !(await a.run(`!!${updateEvent}`)); tries++) await wait(100);
+  check('the parent plugin update is recorded above its linked change', await a.run(`!!${updateEvent}`));
+  await a.run(`${updateEvent}?.querySelector('.event-toggle')?.click()`);
+  const undo = `[...document.querySelectorAll('.history-row[data-linked][data-kind="edit"]')].find(row => row.textContent.includes('root-fixture'))?.querySelector('.history-actions button[id^="history-"]')`;
   for (let tries = 0; tries < 50 && !(await a.run(`!!${undo}`)); tries++) await wait(100);
   same('History offers the update’s Undo', await a.run(`${undo}?.textContent`), 'Undo');
   await a.run(`${undo}.click()`);
@@ -20287,8 +20304,11 @@ echo '${reply}'
       same('Checked results fit at minimum size with the sidebar expanded', await a.run(CUT_OFF), []);
     }
     writeFileSync(hold, '');
-    await a.click(act);
+    await a.click('#nav-history');
+    await see('#events-signin-action', 'Sign in');
+    await a.click('#events-signin-action');
     await see(act, 'Stop');
+    check('starting from Recent events opens the live connection and its Stop button', await a.exists('#server-linear'));
     await a.click(act);
     await see(act, 'Try again');
     await see(report, 'codex mcp login -- Linear');
@@ -27379,7 +27399,7 @@ async function libraryFlow() {
       { text: 'Turned on in Codex.', folds: 0 },
       { text: 'Brought in from github.com/team-samples/writing-skills (main): in Central Knot, Off.', folds: 0 },
       { text: 'Turned off in 3 of 6 tools; turned on in 3 of 6 tools, using each tool’s own switch.', folds: 2 },
-      { text: 'Edited in Claude Code; that became the current version, in 3 tools too.', folds: 1 },
+      { text: 'Edited in Claude Code. Updated 3 tools', folds: 1 },
     ]);
   // Fold targets are at least 24 px tall without growing single-line rows.
   const foldMetrics = await o.run(`(() => {
@@ -29294,6 +29314,8 @@ esac
   await a.run(`document.getElementById(${JSON.stringify(helperOffId)})?.closest('.session-group')?.scrollIntoView({ block: 'start' })`);
   await a.settle();
   const scrollBefore = await a.run(`document.getElementById('hooks-scroll')?.scrollTop ?? 0`);
+  // Start on the actual control, as a keyboard user would. Scripted click() alone leaves focus in More.
+  await a.run(`document.getElementById(${JSON.stringify(helperOffId)})?.focus({ preventScroll: true })`);
   await a.click(byId(helperOffId));
   for (let tries = 0; tries < 300 && (await a.run(`document.body.dataset.busy === 'true'`) || (await names('claude-cli')).includes('release-helper') || !(await a.exists('#plugins-undo'))); tries++) await wait(100);
   await a.settle();

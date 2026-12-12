@@ -53,7 +53,8 @@ function changeView() {
   document.getElementById('signin-compare')?.focus();
 }
 // Opening a pending sign-in must not hide it behind a search left from a previous visit.
-export function openPendingServers() {
+export function openPendingServers(starting = false) {
+  if (starting) comparing = false;
   const shown = rowsShownNow();
   shown.find = '';
   if (!comparing) {
@@ -310,7 +311,12 @@ export function mcpSigninPage() {
   focusShowAll = now.neededOnly && (focused === 'signin-needed-filter' ? !needed : focused === 'signin-needed-mark' && !needed?.stillToCheck);
   const toolbar = (legend?: HTMLElement | null) => h('div.signin-top', {},
     !grid ? findInput({ id: 'signin-find', label: 'Find servers', placeholder: 'Find servers', value: now.find,
-      onInput: text => { now.find = text; rerender(); } }) : null,
+      onInput: text => {
+        // A search starts a new task, including after a sign-in opened from Recent events.
+        if (text.trim() && now.neededOnly) exitNeededOnly();
+        now.find = text;
+        rerender();
+      } }) : null,
     checked.length ? h('span.signin-check-all', {},
       button({ label: 'Check all', name: 'Check all: run each tool’s own command, one after another', id: 'signin-check-all', disabled: waitsFor(), onclick: () => void checkColumns(checked, true) }),
       lineCard ? infoMark('signin-line-mark', 'what Check does', lineCard) : null) : null,

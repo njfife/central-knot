@@ -176,7 +176,7 @@ export function reviewUpdates(view: PluginsView, list: MarketPlugin[], id: strin
   const plans = list.map(pair => ({ ...pair, ops: updateOps(view, pair.entry, pair.plugin) })).filter(plan => plan.ops.length);
   if (!plans.length || !view.canWrite) return null;
   const ops = plans.flatMap(plan => plan.ops);
-  const signature = JSON.stringify(plans.map(({ entry, plugin, ops }) => [ops, reviewOf(view, entry, plugin.name)]));
+  const signature = JSON.stringify(plans.map(({ entry, plugin, ops }) => [ops, reviewOf(view, entry, plugin.name, shownDetail(pluginKey(entry.source, plugin.name)))]));
   const review = market.review, open = review?.id === id && review.visit === app.visit;
   const changed = open && signature !== review.signature;
   const cancel = () => { market.review = undefined; focus(id); };

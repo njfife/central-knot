@@ -219,3 +219,29 @@ test('An automatic item check that only found a waiting local edit adds no event
       { kind: 'skill', name: 'notes', answer: 'wait', destinations: [] },
     ] } }], 'automatic'), []);
 });
+
+test('Combined check history never attributes a duplicated CLI name to a particular server', async () => {
+  const { activityWords } = await import('../src/activityview.ts');
+  const name = 'plugin:tracker:issues';
+  const words = activityWords({ kind: 'check', tool: 'claude-cli', names: [name, name],
+    answer: { servers: { [name]: { is: 'connected' } } } });
+  assert.deepEqual(words.details, [name + ' · Ambiguous name']);
+  assert.doesNotMatch(words.text, /Connected/);
+  const checked = activityWords({ kind: 'check', tool: 'claude-cli', names: ['docs', 'linear'],
+    answer: { servers: { docs: { is: 'connected' }, linear: { is: 'needs-sign-in' } } } });
+  assert.match(checked.text, /linear · Needs sign-in/);
+  assert.equal(checked.details.length, 2);
+});
+
+test('Plugin scope events name the saved selection and keep actual per-tool results and linked recovery', async () => {
+  const { pluginActivities } = await import('../src/activity.ts');
+  const { activityWords } = await import('../src/activityview.ts');
+  const target = { source: 'team', plugin: 'kit', change: { turn: 'on' as const, scope: ['pi-cli' as const], recorded: true } };
+  const [saved] = pluginActivities([], 'manual', 'one', undefined, target);
+  assert.match(activityWords(saved).text, /Only in Pi/);
+  const [removed] = pluginActivities([{ source: 'team', marketName: 'team', plugin: 'kit', action: 'plugin-off', tool: 'claude-cli',
+    report: { tool: 'claude-cli', outcome: 'plugin-off', changed: true, message: 'Off', runs: [] } }], 'manual', 'two', undefined,
+    { source: 'team', plugin: 'kit', change: { turn: 'keep-out', tool: 'claude-cli', recorded: true } });
+  assert.match(activityWords(removed).text, /Kept out of Claude Code/);
+  assert.match(activityWords(removed).details.join(' '), /Claude Code.*Off/);
+});

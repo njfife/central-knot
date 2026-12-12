@@ -322,6 +322,7 @@ export function stopPluginSelect(): void {
 }
 
 export function showInstalled(installed: boolean) {
+  if (market.installed !== installed) noteMove();
   market.installed = installed;
   market.scope = undefined; market.review = undefined;
   market.fold = undefined; stopPluginSelect();
@@ -640,15 +641,22 @@ export const pickMarketplaceFolder = () => api().pickMarketplaceFolder();
 export const openLink = (url: string) => void api().openExternal(url);
 
 /** Use the source snapshot shown on the row, never a different read that lands during a batch. */
-function manualApi(reviewed = false): PlanApi {
+function manualApi(ops: PluginOp[], reviewed = false): PlanApi {
   // Native updates and their linked item writes share one timeline entry for each plugin in this click.
   const run = crypto.randomUUID();
   const view = market.view;
+  // Freeze the read for every step before the batch starts, even if another detail arrives mid-run.
+  const reviews = new Map<string, string>();
+  if (reviewed && view) for (const op of ops) {
+    const key = pluginKey(op.source, op.plugin);
+    if (op.action !== 'update' || reviews.has(key)) continue;
+    const entry = view.marketplaces.find(each => each.source === op.source);
+    if (entry) reviews.set(key, reviewOf(view, entry, op.plugin, shownDetail(key)));
+  }
   return {
     install: api().installPlugin, uninstall: api().uninstallPlugin, setSkill: api().setPluginSkill, setPart: api().setPluginPart,
     update: (source, name, plugin, tools, home) => {
-      const entry = view?.marketplaces.find(each => each.source === source);
-      const revision = reviewed && view && entry ? reviewOf(view, entry, plugin) : undefined;
+      const revision = reviews.get(pluginKey(source, plugin));
       return api().updatePlugin(source, name, plugin, tools, home, revision, run);
     },
     items: (source, name, plugin, tools, home) => {
@@ -665,7 +673,7 @@ export function updateSupplier(ops: PluginOp[]) {
   const key = pluginKey(first.source, first.plugin);
   return busy('Updating plugin', async () => {
     market.skillResult = undefined;
-    const { done, stopped } = await runPlan(ops, manualApi(true), home);
+    const { done, stopped } = await runPlan(ops, manualApi(ops, true), home);
     if (app.home?.home !== home) return;
     if (done.some(each => each.report.changed)) retire(first.plugin, { source: first.source });
     const verified = await readAgain();
@@ -689,7 +697,7 @@ export const applyPluginOps = (ops: PluginOp[], undo = false, from?: RunPlace, r
   const home = app.home!.home, place = from ?? placeNow();
   for (const op of ops) retire(op.plugin, { source: op.source, marketName: op.marketName });
   setProblem(undefined, place);
-  const planApi = manualApi(reviewed);
+  const planApi = manualApi(ops, reviewed);
   let result: Awaited<ReturnType<typeof runPlan>> = { done: [] };
   try {
     result = await runPlan(ops, planApi, home, step => { market.working = { source: step.source, plugin: step.plugin, tools: step.tools }; rerender(); });

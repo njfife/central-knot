@@ -112,7 +112,7 @@ async function signIn(tool: HarnessId, row: SigninRow) {
 }
 
 /** Sign in or Try again, which starts the tool's own sign-in, or Stop: a cell's sign-in button (mcpsignin.ts CellSays act). */
-export function actButton(tool: HarnessId, row: SigninRow, act: NonNullable<CellSays['act']>, id: string, prominent = false) {
+export function actButton(tool: HarnessId, row: SigninRow, act: NonNullable<CellSays['act']>, id: string, prominent = false, open?: () => void) {
   const stop = act.label === 'Stop', server = row.cells[tool]?.name ?? row.name;
   const busy = signingIn() || (state.mcpSignin.checking?.tool === 'copilot-cli' ? 'Waiting for Copilot CLI check to finish' : false);
   return button({ size: prominent ? 'small' : 'micro', variant: prominent && !stop ? 'primary' : 'outline', label: act.label,
@@ -120,7 +120,10 @@ export function actButton(tool: HarnessId, row: SigninRow, act: NonNullable<Cell
     id, disabled: stop ? false : busy,
     attrs: { title: stop ? 'Ends the sign-in. If its page in your browser closed before you finished, Stop, then Try again.'
       : act.runs ? `Runs ${act.runs}; the sign-in opens in your browser` : `Starts ${toolNames[tool]} in the background and opens the sign-in page in your browser` },
-    onclick: () => void (stop ? window.centralKnot.stopSignin(state.mcpSignin.home) : signIn(tool, row)) });
+    onclick: () => {
+      if (stop) void window.centralKnot.stopSignin(state.mcpSignin.home);
+      else { open?.(); void signIn(tool, row); }
+    } });
 }
 
 export function checkScope(checked: HarnessId[]) {
@@ -150,13 +153,13 @@ export function reloadHelp(home: HomeView, rows: SigninRow[]) {
 
 // Only an unambiguous single pending action is offered directly on the feed. Opening the
 // Connections list is always possible, even on a platform where the user must act in a session.
-export function pendingServer(home: HomeView) {
+export function pendingServer(home: HomeView, open: () => void) {
   const checks = state.mcpSignin, platform = pagePlatform(navigator.userAgent);
   const rows = signinRows(home), { checked } = signinColumns(home, rows, checks, platform);
   for (const row of rows) for (const tool of cellTools(checks, row)) {
     const offer = offersSignin(tool, home.mode === 'actual' && home.sync.access.allowed, platform, { version: snapshotVersion(home, tool), checks });
     const says = cellNow(checks, tool, row, offer, checked.includes(tool), undefined, platform);
-    if (says.need) return { name: row.name, tool, act: says.act && actButton(tool, row, says.act, 'events-signin-action', true) };
+    if (says.need) return { name: row.name, tool, act: says.act && actButton(tool, row, says.act, 'events-signin-action', true, open) };
   }
 }
 

@@ -3,7 +3,7 @@
 // shared text has a reliable origin and supplies the same checked save for recovery and catch-up.
 import { randomUUID } from 'node:crypto';
 import { stat } from 'node:fs/promises';
-import { blockText, brokenBlock, canRecoverShared, comparableBase, sameBase } from './basetext.ts';
+import { blockText, brokenBlock, canRecoverShared, comparableBase, instructionScope, readersOfFile, sameBase } from './basetext.ts';
 import { applyBase, instructionFilesNow } from './instructions.ts';
 import { isPresent } from './presence.ts';
 import { sha256, syncsHere, type ShareContext } from './share.ts';
@@ -52,22 +52,12 @@ function event(read: Reading, snapshots: Snapshot[], trigger: InstructionSync['t
   const id = randomUUID();
   return { id, at: new Date().toISOString(), trigger, before, after, origins, recipients: [], excluded, left: [],
     kind: 'instructions', action: trigger === 'undo' ? 'undo' : trigger === 'keep' ? 'shared' : 'automatic',
-    tool: source?.tool, path: source?.path, sourceHash: source?.hash, written: [], local, recoveryId: trigger === 'outside' ? id : undefined,
+    tool: source?.tool, path: source?.path, readers: source ? readersOfFile(source.tool, source.sameFile) : undefined, sourceHash: source?.hash, written: [], local, recoveryId: trigger === 'outside' ? id : undefined,
     addition: trigger === 'outside' && origins.length === 1 ? addedLine(before, after) : undefined };
 }
 
-// Derive the feed’s action from the actual binding and file state. recoverInstruction repeats the
-// checks on the current files at click time. No second copy of the instruction text goes to HomeView.
-function scopeOf(read: Reading): HomeView['instructionScope'] {
-  const { base, files } = read;
-  const chosen = targets(read);
-  const last = base.list.last;
-  const local = files.filter(f => !f.blocked && !f.base?.leftPlain && (f.base?.own ?? f.text)?.trim()).map(f => f.tool);
-  const selected = !base.list.all && base.text.trim() ? chosen.map(f => f.tool) : undefined;
-  if (!last || base.problem || last.after !== base.text || !canRecoverShared(last, chosen)) return { local, selected };
-  const origin = chosen.find(file => file.tool === last.origins[0]);
-  const keep = last.addition && last.origins.length === 1 && !origin?.sameFile.length ? origin?.tool : undefined;
-  return { local, selected, recovery: { id: last.id, keep } };
+function scopeOf({ base, files }: Reading) {
+  return instructionScope({ ...base.list, text: base.text, problem: base.problem }, files);
 }
 
 /** Observe on paused passes too, for live local file updates. Only a known block may become the new base.
@@ -102,7 +92,7 @@ export async function instructionPass(context: ShareContext, snapshots: Snapshot
   const outcome = event(read, snapshots, edits.length ? 'outside' : 'catch-up', edits.map(file => file.tool), text);
   const request = requestFor(read, chosen, text);
   const result = await applyBase(context, snapshots, request, { outcome, draft });
-  if (result.stopped) return { seen, stopped: result.stopped, status: 'blocked' };
+  if (result.stopped) return { ...current, stopped: result.stopped, status: 'blocked' };
   const final = result.activity || !result.left.length
     ? await instructionFilesNow(context, snapshots).then(next => ({ seen: signature(next), scope: scopeOf(next) }), () => ({ seen: 'unreadable' }))
     : current;

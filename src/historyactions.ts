@@ -183,7 +183,7 @@ export function librarySentence(
       const said = {
         switch: { glyph: 'circle-check', text: `Turned on${also(' in')}${reads ? `; ${reads}` : ''}.` },
         found: { glyph: 'plus', text: `Found in ${from} and taken into Central Knot${also('; put in')}.` },
-        'sync-everything': { glyph: 'plus', text: `Found in ${from} and added automatically to Central Knot${also('; put in')}.` },
+        'sync-everything': { glyph: 'plus', text: `Added automatically from ${from}.${tools() ? ` Copied to ${tools()}.` : ''}` },
         pulled: { glyph: 'git-branch', text: `Pulled from the Git repo into Central Knot${also('; put in')}.` },
       } as const;
       const { glyph, text } = said[event.cause === 'found' || event.cause === 'sync-everything' || event.cause === 'pulled' ? event.cause : 'switch'];
@@ -246,7 +246,7 @@ export function librarySentence(
       if (event.cause === 'plugin-taken') return { glyph: 'link-2', text: `Use the plugin’s: the plugin ${plugin}’s version became current${tools() ? `, in ${tools()}` : ''};`
         + ' yours is kept as a version, and each other tool with your copy keeps it as its own.' };
       if (event.cause === 'own-now') return { glyph: 'link-2-off', text: `Yours now: it was changed here, so it no longer follows ${source}, which never writes over it. It stays in the tools that had it, and its row lets it into the others. Its versions stay.` };
-      return { glyph: 'pencil-line', text: `Edited in ${from}; that became the current version${tools() ? `, in ${tools()} too` : ''}.` };
+      return { glyph: 'pencil-line', text: `Edited in ${from}.${tools() ? ` Updated ${tools()}.` : ' Saved as the current version.'}` };
     case 'switched': {
       // Clear the switch's Undo turns the tool's switch off again (`cause` 'switch'); any other that turned a switch off is
       // from before the library (Disable): the general sentence says it.

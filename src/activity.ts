@@ -11,7 +11,7 @@ import { installedCopies } from './plugins.ts';
 import { takesPlugins } from './presence.ts';
 import { sessionSettings } from './pluginitems.ts';
 import { errorCode, landingOf, sha256, type ShareContext } from './share.ts';
-import type { Activity, HarnessId, InstructionActivity, InstructionWrite, Snapshot } from './types.ts';
+import type { Activity, HarnessId, InstructionActivity, InstructionWrite, PluginChange, Snapshot } from './types.ts';
 
 type Declarations = Map<string, { path: string; event: string; text: string }>;
 type Files = Map<string, string | null>;
@@ -122,16 +122,18 @@ export function configurationObserver() {
 
 /** The asked/automatic distinction comes from the caller, never from a translated message. */
 export function pluginActivities(done: PluginDone[], trigger: 'manual' | 'automatic' | 'check', run: string = randomUUID(),
-  stopped?: string, target?: { source: string; plugin: string }): Activity[] {
+  stopped?: string, target?: { source: string; plugin: string; change?: PluginChange }): Activity[] {
+  const change = target?.change;
   const facts = done.flatMap(({ action, source, plugin, report }): Activity[] => {
     if (report.skipped) return [];
-    if (action !== 'update' && action !== 'update-items' && action !== 'install' && action !== 'install-items') return [];
+    if (!change && action !== 'update' && action !== 'update-items' && action !== 'install' && action !== 'install-items') return [];
     const { tool, outcome, changed, message, notes, previousVersion, version, linked } = report;
     const changedItem = linked?.some(item => item.history || item.destinations.some(d => ['written', 'removed', 'failed', 'held'].includes(d.outcome)));
     if (trigger === 'automatic' && !changed && !notes?.length && !changedItem && (outcome === 'updated' || outcome === 'installed')) return [];
-    return [{ kind: 'plugin', trigger, run, source, plugin,
+    return [{ kind: 'plugin', trigger, run, source, plugin, ...(change && { change }),
       reports: [{ action, tool, outcome, changed, message, notes, previousVersion, version, linked }] }];
   });
-  if (stopped && target) facts.push({ kind: 'plugin', trigger, run, source: target.source, plugin: target.plugin, reports: [], stopped });
+  if (target && (stopped || (change?.recorded && !facts.length)))
+    facts.push({ kind: 'plugin', trigger, run, ...target, reports: [], ...(stopped && { stopped }) });
   return facts;
 }

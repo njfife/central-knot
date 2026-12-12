@@ -61,8 +61,10 @@ export function fullPlace(): Place {
   }
   if (page === 'plugins') {
     const { source, marketName, tab, plugin } = market.nav;
+    if (market.installed && !plugin) return { page, installedFind: market.installedFind };
     const entry = marketName ? undefined : current()?.entry;
-    if (entry || marketName || !market.view || hasExplicitMarketTarget()) return { page, source: entry?.source ?? source, marketName, marketTab: plugin ? 'plugins' : tab, plugin };
+    if (entry || marketName || !market.view || hasExplicitMarketTarget()) return { page, source: entry?.source ?? source, marketName, marketTab: plugin ? 'plugins' : tab, plugin,
+      ...(market.installed ? { installedFind: market.installedFind } : {}) };
   }
   if (page === 'library' && libraryView === 'files' && state.home && item && filesSkillAvailable(state.home, item)) return { page, skill: item };
   return { page };
@@ -156,6 +158,7 @@ function available(p: Place): Place {
   }
   if (p.skill && !filesSkillAvailable(home, p.skill)) return { page: p.page };
   if (p.page === 'plugins' && market.view) {
+    if (p.installedFind !== undefined && !p.plugin) return p;
     if (p.marketName && market.read.state !== 'ready') return p; // Let the fresh catalog resolve the link.
     const entry = listedMarket(p);
     if (!entry || (p.plugin && !entry.plugins.some(each => each.name === p.plugin))) {
@@ -169,7 +172,14 @@ function available(p: Place): Place {
 }
 
 function goToPlace(p: Place) {
-  if (p.page === 'plugins') return browse({ source: p.source, marketName: p.marketName, tab: p.marketTab ?? 'plugins', plugin: p.plugin });
+  if (p.page === 'plugins') {
+    market.installed = p.installedFind !== undefined;
+    if (p.installedFind !== undefined) {
+      market.installedFind = p.installedFind;
+      if (!p.plugin) return browse({ plugin: undefined });
+    }
+    return browse({ source: p.source, marketName: p.marketName, tab: p.marketTab ?? 'plugins', plugin: p.plugin });
+  }
   if (p.page === 'harnesses') { goHarness(p.tool, p.tab); return; }
   if (state.page !== p.page) showPage(p.page);
   if (p.page === 'history') historyVisits.get(p)?.();

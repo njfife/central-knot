@@ -1,7 +1,7 @@
 // The shared block and its two local spans. Preview, save and automatic sync all splice the original file here.
 // Only a single intact pair of markers can identify an outside edit. Broken pairs require a deliberate repair.
 import { lineDiff } from './diff.ts';
-import type { BaseHeld, HarnessId, InstructionFile, InstructionSync } from './types.ts';
+import type { BaseHeld, BaseView, HarnessId, HomeView, InstructionFile, InstructionSync } from './types.ts';
 import { PRODUCT } from './values.ts';
 
 // The markers name the product, never a custom build's own name: every build writes and finds the same block.
@@ -166,4 +166,19 @@ export function canRecoverShared(last: InstructionSync, files: Pick<InstructionF
   return last.trigger === 'outside' && !!last.before.trim() && [...affected].every(id => files.some(file => file.tool === id))
     && files.every(file => (!affected.has(file.tool) && (file.leftOutReads || file.base?.issue === 'restored'))
       || (!file.blocked && !file.base?.issue && file.base?.state === 'same'));
+}
+
+// Derive the feed’s action from the actual binding and file state. recoverInstruction repeats the
+// checks on the current files at click time. No second copy of the instruction text goes to HomeView.
+export function instructionScope(base: Pick<BaseView, 'text' | 'problem' | 'last' | 'all'>,
+  files: Pick<InstructionFile, 'tool' | 'base' | 'text' | 'sameFile' | 'blocked' | 'leftOutReads'>[]): HomeView['instructionScope'] {
+  if (!base.text.trim()) return { local: [] };
+  const chosen = files.filter(f => f.base?.chosen);
+  const last = base.last;
+  const local = files.filter(f => !f.blocked && !f.base?.leftPlain && (f.base?.own ?? f.text)?.trim()).map(f => f.tool);
+  const selected = !base.all ? chosen.map(f => f.tool) : undefined;
+  if (!last || base.problem || last.after !== base.text || !canRecoverShared(last, chosen)) return { local, selected };
+  const origin = chosen.find(file => file.tool === last.origins[0]);
+  const keep = last.addition && last.origins.length === 1 && !origin?.sameFile.length ? origin?.tool : undefined;
+  return { local, selected, recovery: { id: last.id, keep } };
 }

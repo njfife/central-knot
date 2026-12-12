@@ -125,7 +125,7 @@ test('Switched on in a home with found items: each it may take is taken in and O
     // History: each an Add's entry, by the rule, from where it was found; said so.
     const notes = (await entriesOf(box, 'notes')).at(-1)!;
     assert.deepEqual([notes.kind, notes.cause, notes.winner?.tool], ['on', 'sync-everything', 'claude-cli']);
-    assert.equal(librarySentence(notes, libraryWords.skills, tools)?.text, 'Found in Claude Code and added automatically to Central Knot; put in Copilot CLI and Codex.');
+    assert.equal(librarySentence(notes, libraryWords.skills, tools)?.text, 'Added automatically from Claude Code. Copied to Copilot CLI and Codex.');
     assert.equal(libraryAction(notes, after.skills.library.notes, settled)?.label, 'Undo');
     // Each server's take-in has its Undo, docs's too: it gives Claude Code back its own entry, as any tool's.
     const docs = (await entriesOf(box, 'mcp:docs')).at(-1)!, files = (await entriesOf(box, 'mcp:files')).at(-1)!;

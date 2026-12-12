@@ -431,7 +431,7 @@ export async function runItems(context: ShareContext, tools: HarnessId[], entry:
   // source answers of this plugin and the corresponding destinations, retaining the library's recovery ids.
   const linkedChanges = sourced.filter(({ kind, said }) =>
     [...before, ...after].some(row => row.kind === kind && row.item.key === said.key));
-  if ('read' in ask && done.length && linkedChanges.length) {
+  if (done.length && linkedChanges.length) {
     done[0].report.linked = linkedChanges.map(({ kind, said }) => ({
       kind, name: said.name, history: said.history, answer: said.answer,
       destinations: results.filter(step => step.kind === kind).flatMap(({ result }) => result.results

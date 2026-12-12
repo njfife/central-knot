@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os';
 import { createMarketplaces, registerMarketplaces, type MarketplaceEngine, type MarketplaceHost } from '../src/marketplaces.ts';
 import { notUndone, resultLines, resultSentence, undoTitle, type PluginOp } from '../src/pluginplan.ts';
 import * as engine from '../src/plugins.ts';
-import { FROM_DIRECTORY, WAITS_TO_MOVE, boxOf, foundIn, installsIn, recordUnread, toolMark } from '../src/pluginstatus.ts';
+import { reviewOf, FROM_DIRECTORY, WAITS_TO_MOVE, boxOf, foundIn, installsIn, recordUnread, toolMark } from '../src/pluginstatus.ts';
 import { readPluginItems } from '../src/pluginitems.ts';
 import { entryOf, readPluginRecord, savePluginRecord } from '../src/pluginrecord.ts';
 import { readHistory } from '../src/history.ts';
@@ -3465,5 +3465,31 @@ test('A changed supplier invalidates Apply even when its version string stays th
     const run = await box.markets.items(box.root, 'team', 'pdf', ['pi-cli'], box.home, false, true, revision);
     assert.match(run.stopped!, /review the update again/i);
     assert.equal(await readFile(box.piSkill('pdf'), 'utf8'), original);
+  } finally { await box.cleanup(); }
+});
+
+test('Combined native-only review refuses a subsequent change to the same-version marketplace files', async () => {
+  let calls = 0;
+  const box = await switchHome({ tools: ['claude-cli'], engine: { update: async (_ctx, _catalog, _name, tool) => {
+    calls++;
+    return { tool, outcome: 'updated', message: 'Updated.', runs: [] };
+  } } });
+  try {
+    await box.markets.turn(box.root, 'pdf', 'on', undefined, box.home);
+    const offered = join(box.root, 'plugins/pdf/skills/pdf/SKILL.md');
+    const original = await readFile(offered, 'utf8');
+    await put(offered, original + '\nFirst revision\n');
+    const view = (await box.markets.pendingUpdates(box.home, true)).compared!;
+    const entry = view.marketplaces.find(e => e.source === box.root)!;
+    const files = await box.markets.detail(box.root, 'pdf');
+    assert.ok(files?.offered);
+    const reviewed = reviewOf(view, entry, 'pdf', files);
+    await put(offered, original + '\nAnother revision\n');
+    const result = await box.markets.update(box.root, 'team', 'pdf', ['claude-cli'], box.home, { reviewed });
+    assert.match(result.stopped ?? '', /review the update again/i);
+    assert.equal(calls, 0);
+    await put(offered, original + '\nFirst revision\n');
+    await box.markets.update(box.root, 'team', 'pdf', ['claude-cli'], box.home, { reviewed });
+    assert.equal(calls, 1);
   } finally { await box.cleanup(); }
 });

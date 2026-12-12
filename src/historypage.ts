@@ -445,7 +445,8 @@ function eventDetail(event: HistoryEvent) {
     ...(event.base?.list.tools ?? []), ...(event.only ? [event.only] : [])])];
   const files = a?.kind === 'instructions' ? a.written ?? [] : [];
   const written = files.filter(file => file.before === undefined || file.after === undefined).map(w => w.path);
-  const paths = a && 'path' in a ? [...new Set([a.path, ...written])] : written;
+  const paths = [...new Set([...(a && 'path' in a && a.path ? [a.path] : []), ...written])];
+  const fileList = paths.map(path => h('div.event-path', { title: path }, shownPath(path)));
   const compared = differences.get(event.id);
   const change = words?.change ?? compared;
   const recovery = state.home?.instructionScope?.recovery;
@@ -454,7 +455,6 @@ function eventDetail(event: HistoryEvent) {
     && !baseDraftTyped() && !toolDraftTyped() && !parkedAdditions().length;
   return h('div.event-detail', { id: `history-detail-${event.id}` },
     h('div.event-metadata', {}, new Date(event.at).toLocaleString()),
-    paths.map(path => path ? h('div.event-path', { title: path }, shownPath(path)) : null),
     sources && h('div', {}, 'From ' + sources),
     tools.length ? h('div', {}, 'Affected tools · ' + andList(tools.map(toolName))) : null,
     event.skipped?.map(t => h('div.tone-warning', {}, toolName(t.tool) + ' · ' + t.reason)) ?? [],
@@ -463,14 +463,15 @@ function eventDetail(event: HistoryEvent) {
     compared?.files?.length ? h('div', {}, 'Changed files · ' + andList(compared.files)) : null,
     compared && compared.before === compared.after ? h('div', {}, 'The main document text stayed the same.') : null,
     change ? eventDiff(event.id, change) : canCompare(event) ? h('div', {}, change === null ? 'A version is unavailable.' : 'Reading versions…') : null,
+    currentEdit ? recoveryButtons(recovery.id, recovery.keep, 'history-recover-' + event.id) : null,
+    open,
     files.map(({ before, after, path, tool, readers }, i) => before === undefined || after === undefined ? null
       : disclosure(`history-write-${event.id}-${i}`, andList((readers ?? [tool]).map(toolName)) + ' · ' + shownPath(path),
         eventDiff(event.id + '-' + i, { before, after }))),
     a?.kind === 'hook' && (a.before.includes('"matcher"') || a.after.includes('"matcher"'))
       ? disclosure('history-declaration-' + event.id, 'Full declarations', h('div', {},
         a.before && h('pre.event-code', {}, a.before), a.after && h('pre.event-code', {}, a.after))) : null,
-    currentEdit ? recoveryButtons(recovery.id, recovery.keep, 'history-recover-' + event.id) : null,
-    open,
+    paths.length > 1 ? disclosure('history-files-' + event.id, plural(paths.length, 'file'), h('div', {}, fileList)) : fileList,
     entry?.kind === 'mcp' && !absent.includes('mcp') ? button({ variant: 'link', size: 'small', icon: 'plug', id: `history-mcp-${event.id}`,
       label: pageNames.mcpsignin, onclick: () => showPage('mcpsignin') }) : null);
 }

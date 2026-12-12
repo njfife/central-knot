@@ -23,9 +23,9 @@ import { recordedIds } from './sourcestore.ts';
 import { holds, pluginTools, takesPlugins, type PluginTool } from './presence.ts';
 import { waysFrom } from './reload.ts';
 import { aloneId, aloneTools, itemKey, wantedIn, type ItemKind } from './library.ts';
-import type { ActionReport, BundledView, Catalog, ListedReport, DesktopApp, CatalogPlugin, HarnessId, InstallState, InstalledCopy, InstalledPlugin, MarketplaceView, PartKind, PartRef, PluginActionResult, PluginDetail, PluginScope, PluginTurn, PluginTurnResult, PluginView, PluginsView, Snapshot, SyncNotice, TakeApartConfirm, YourName } from './types.ts';
+import type { ActionReport, BundledView, Catalog, ListedReport, DesktopApp, CatalogPlugin, HarnessId, InstallState, InstalledCopy, InstalledPlugin, MarketplaceView, PartKind, PartRef, PluginActionResult, PluginChange, PluginDetail, PluginScope, PluginTurn, PluginTurnResult, PluginView, PluginsView, Snapshot, SyncNotice, TakeApartConfirm, YourName } from './types.ts';
 import { harnessIds } from './harnesses.ts';
-import { errorCode, liftFirst, syncGate, writeDurably, type ShareContext } from './share.ts';
+import { errorCode, liftFirst, sha256, syncGate, writeDurably, type ShareContext } from './share.ts';
 import type { Pending } from './pluginupdates.ts';
 import type { Listed } from './plugintext.ts';
 import { readRecord as readPartsRecord, type PartsRecord, type PluginNow } from './partsmigrate.ts';
@@ -60,8 +60,8 @@ export interface MarketplaceHost {
    * and the record of parts from before the library (partsmigrate.ts). Without it, Pi, OpenCode and Antigravity are no columns.
    */
   share?(): ShareContext;
-  /** A manual update step, in the same serialized turn. Automatic runs report through pluginupdates.ts. */
-  updated?(home: string, run: string, done: PluginDone[], stopped: string | undefined, target: { source: string; plugin: string }): Promise<void>;
+  /** A manual plugin change, in the same serialized turn. Automatic runs report through pluginupdates.ts. */
+  updated?(home: string, run: string, done: PluginDone[], stopped: string | undefined, target: { source: string; plugin: string; change?: PluginChange }): Promise<void>;
   /** Why the move of parts from before the library waits, as the last pass gave it (main.ts pass); none when it doesn't. */
   partsWait?(): string | undefined;
   /** A plugin was installed, updated or uninstalled successfully in these tools. An empty list only
@@ -561,7 +561,12 @@ export function createMarketplaces(host: MarketplaceHost, use: MarketplaceEngine
     if (!catalog?.root || !item) return null;
     if (local && item.remote && !(await access(engine.remoteCopyFolder(ctx, item.remote)).then(() => true, () => false))) return null;
     const [offered, installed] = await Promise.all([offeredDetail(ctx, catalog.root, item, includeOffered, local), installedCopies(ctx, catalog, source, item)]);
-    if (offered) return { ...offered, installed };
+    if (offered) {
+      // The optional Library projection is not the native payload. Compare the same parts on
+      // the review read and on the fresh, local read immediately before running an installer.
+      const { offeredItems: _projection, ...contents } = offered;
+      return { ...offered, installed, reviewRevision: sha256(JSON.stringify([contents, installed])) };
+    }
     // Files the marketplace can't give (an npm or pip package) may still be read from a tool that installed it.
     return Object.keys(installed).length ? { ...empty, installed } : null;
   }
@@ -743,7 +748,8 @@ export function createMarketplaces(host: MarketplaceHost, use: MarketplaceEngine
     if (options?.reviewed && !notOpen(home)) {
       const { view } = await look(false, undefined, source, undefined, false, true);
       const listed = view.marketplaces.find(entry => engine.sameSource(entry.source, source));
-      if (!listed || reviewOf(view, listed, plugin) !== options.reviewed) {
+      const files = await readDetail(source, plugin, true, false);
+      if (!listed || reviewOf(view, listed, plugin, files) !== options.reviewed) {
         return { stopped: 'The plugin changed. Review the update again.', trigger, reports: [] };
       }
     }
@@ -785,7 +791,7 @@ export function createMarketplaces(host: MarketplaceHost, use: MarketplaceEngine
    * offers today (`unreadSources`: the same, as added; `offline`: every Git marketplace did, so the next try can come sooner).
    */
   async function pendingUpdates(home: unknown, compareOnly = false): Promise<Pending> {
-    const stopped = compareOnly ? notOpen(home) : await guard(home) ?? await waitsForResume();
+    const stopped = (compareOnly ? notOpen(home) : await guard(home)) ?? await waitsForResume();
     if (stopped) return { stopped, ops: [], unread: [], unreadSources: [] };
     const { view: shown, known } = await look(true, undefined, undefined, undefined, false, compareOnly);
     if (compareOnly && !shown.canWrite) return { compared: shown, stopped: shown.reason ?? 'Preview only. Updates cannot be applied here.',
@@ -1739,7 +1745,13 @@ export function registerMarketplaces({ handle, handleNow }: { handle: Handle; ha
   handle('plugins:add-carried', async (tool, home) => { const ids = toolIds([tool]); return open() && ids.length ? markets.addCarriedTo(ids[0]!, home) : { stopped: 'That request was malformed, so nothing ran.' }; });
   // A malformed step fails for its tools, so it never stops the rest of a run (an Update all, say).
   const refused = (tools: unknown) => ({ reports: failedFor(toolIds(Array.isArray(tools) ? tools : [tools]), 'That request was malformed, so nothing ran.') });
-  handle('plugins:install', async (source, marketName, plugin, tools, home) => (open() && isText(source) && isName(marketName) && isName(plugin) ? markets.install(source, marketName, plugin, toolIds(tools), home) : refused(tools)));
+  handle('plugins:install', async (source, marketName, plugin, tools, home) => {
+    if (!open() || !isText(source) || !isName(marketName) || !isName(plugin)) return refused(tools);
+    const result = await markets.install(source, marketName, plugin, toolIds(tools), home);
+    if (typeof home === 'string' && result.reports.length) await host.updated?.(home, randomUUID(),
+      result.reports.map(report => ({ action: 'install', source, marketName, plugin, tool: report.tool, report })), result.stopped, { source, plugin });
+    return result;
+  });
   const updateStep = (action: 'update' | 'update-items') => async (source: unknown, marketName: unknown, plugin: unknown,
     tools: unknown, home: unknown, reviewed: unknown, run: unknown) => {
     const ids = onlyAllowed(tools, harnessIds);
@@ -1778,13 +1790,23 @@ export function registerMarketplaces({ handle, handleNow }: { handle: Handle; ha
     if (what === 'take-apart') return tool === 'claude-cli' && !!pick && pick.kind === 'skill' && isText(pick.key, 300) && itemKey(pick.key) === pick.key;
     return only == null || (what === 'let-in' && tool != null && !!pick && ['skill', 'agent', 'mcp'].includes(pick.kind as string) && isText(pick.key, 300) && itemKey(pick.key) === pick.key);
   };
-  handle('plugins:turn', async (source, plugin, what, tool, home, only, confirm, scope) => (open() && isText(source) && isName(plugin) && TURNS.includes(what as PluginTurn)
-    && (tool == null ? what !== 'tool-off' && what !== 'take-apart' : harnessIds.includes(tool as HarnessId)) && isOnly(what, tool, only)
-    && (what === 'take-apart' ? isTakeApartConfirm(confirm) : confirm == null)
-    && (scope == null || (what === 'on' && tool == null && (scope === 'all' || (Array.isArray(scope) && scope.length > 0
-      && scope.length <= harnessIds.length && onlyAllowed(scope, harnessIds).length === scope.length))))
-    ? markets.turn(source, plugin, what as PluginTurn, (tool ?? undefined) as HarnessId | undefined, home, (only ?? undefined) as Pick<YourName, 'kind' | 'key'> | undefined, (confirm ?? undefined) as TakeApartConfirm | undefined, (scope ?? undefined) as PluginScope | undefined)
-    : { stopped: 'That request was malformed, so nothing ran.', done: [] }));
+  async function reportTurn(source: string, plugin: string, home: unknown, change: PluginChange, result: PluginTurnResult) {
+    if (typeof home === 'string' && (result.recorded || result.done.length)) {
+      await host.updated?.(home, randomUUID(), result.done, result.stopped, { source, plugin, change: { ...change, recorded: result.recorded } });
+    }
+    return result;
+  }
+  handle('plugins:turn', async (source, plugin, what, tool, home, only, confirm, scope) => {
+    if (!(open() && isText(source) && isName(plugin) && TURNS.includes(what as PluginTurn)
+      && (tool == null ? what !== 'tool-off' && what !== 'take-apart' : harnessIds.includes(tool as HarnessId)) && isOnly(what, tool, only)
+      && (what === 'take-apart' ? isTakeApartConfirm(confirm) : confirm == null)
+      && (scope == null || (what === 'on' && tool == null && (scope === 'all' || (Array.isArray(scope) && scope.length > 0
+        && scope.length <= harnessIds.length && onlyAllowed(scope, harnessIds).length === scope.length)))))) return { stopped: 'That request was malformed, so nothing ran.', done: [] };
+    const change = { turn: what as PluginTurn, tool: (tool ?? undefined) as HarnessId | undefined, scope: (scope ?? undefined) as PluginScope | undefined };
+    const result = await markets.turn(source, plugin, change.turn, change.tool, home,
+      (only ?? undefined) as Pick<YourName, 'kind' | 'key'> | undefined, (confirm ?? undefined) as TakeApartConfirm | undefined, change.scope);
+    return reportTurn(source, plugin, home, change, result);
+  });
   const isBack = (source: string, plugin: string) => (op: unknown): op is PluginOp => {
     const step = record(op);
     if (!step || step.source !== source || step.plugin !== plugin || !isName(step.marketName) || !harnessIds.includes(step.tool as HarnessId)) return false;
@@ -1837,7 +1859,7 @@ export function registerMarketplaces({ handle, handleNow }: { handle: Handle; ha
   };
   handle('plugins:undo-turn', async (source, plugin, before, back, home) => (open() && isText(source) && isName(plugin) && (before === null || isEntry(source, plugin)(before)) && Array.isArray(back) && back.length <= 50
     && everySlot(back, isBack(source, plugin)) && !badCleanup(back as PluginOp[]) && !badToolOff(back as PluginOp[])
-    ? markets.undoTurn(source, plugin, before as PluginEntry | null, back as PluginOp[], home) : { stopped: 'That request was malformed, so nothing ran.', done: [] }));
+    ? reportTurn(source, plugin, home, { turn: 'undo' }, await markets.undoTurn(source, plugin, before as PluginEntry | null, back as PluginOp[], home)) : { stopped: 'That request was malformed, so nothing ran.', done: [] }));
   handle('plugins:take', async (source, plugin, item, tool, home) => {
     const { kind, key } = record(item) ?? {}, ids = itemTools(onlyAllowed([tool], harnessIds));
     return open() && isText(source) && isName(plugin) && ['skill', 'agent', 'mcp'].includes(kind as string) && isText(key, 300) && ids.length

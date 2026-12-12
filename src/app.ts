@@ -35,7 +35,7 @@ import { clickResults, heldWhole, keptBack } from './clickplan.ts';
 import { canUndoBatch, choiceUndoWords, entriesNow, everythingAction, everythingDone, everythingPlan, foundIn, libraryAction, libraryEntry, librarySentence, restorePlan, undoneAddedWords, whoseVersion, type BatchUndo } from './historyactions.ts';
 import { asksWhichCopy, copiesDiffer, libraryWords, placeOf, stillReadWords } from './libraryrow.ts';
 import { andList, autoAddName, changedName, countedAs, fewNames, fileName, kindNames, kindNouns, noToolsSentence, notAllThrough, orList, profileCameIntoUse, profileLeftUse, rowNames, rowNouns, saidByKind, toolList, toolName, toolNames as namedTools, toolsPhrase } from './words.ts';
-import { withOwn, withoutBase } from './basetext.ts';
+import { instructionScope, withOwn, withoutBase } from './basetext.ts';
 import { machineNames, pagePlatform, shownFromHome } from './machine.ts';
 import { closeRun, endListNews, forgetResults, leaveRun, loadPlugins, market, markReread, overRun, pluginTargetKey, resetMarket, retire, stillOnFromProfiles } from './pluginstate.ts';
 import { loadHookResults, pruneHookSources, resetHookSources } from './hooksourceview.ts';
@@ -1387,7 +1387,7 @@ export const writeOff = (stops: boolean): string | boolean => acting() ?? select
 function loadPageData(page: Page, { fresh = false, readId }: { fresh?: boolean; readId?: number } = {}): Promise<void> {
   if (page === 'history') return Promise.all([loadHistory(), loadSettings()]).then(() => undefined);
   if (page === 'settings') return loadSettings().then(() => undefined);
-  if (page === 'instructions') return loadInstructions(readId);
+  if (page === 'instructions') return loadInstructions(readId ?? state.home?.readId);
   if (page === 'hooks') return loadInstructions(readId ?? state.home?.readId, true);
   if (page === 'sessions') return loadSessions(readId);
   // Harnesses shows the selected tool's instruction file and plugins, as Instructions and Plugins read them; its Refresh reads
@@ -1963,6 +1963,13 @@ async function readInstructionsAndBase(readId?: number, hooks = false, readOnly 
           state.outcome.tool && base.last.recipients.includes(state.outcome.tool))) state.outcome = undefined;
       if (waitingOutcome?.outcome.act?.id === 'outcome-undo-base') waitingOutcome = undefined;
     }
+    if (state.home && files && base) {
+      state.home.instructionScope = instructionScope(base, files);
+      // An explicit save can resolve a conflict before the next file-watch pass.
+      if (!hooks && !base.problem && !files.some(f => f.base?.chosen && (f.blocked || f.base.issue || f.base.state === 'edited'))) {
+        state.home.instructionStatus = undefined;
+      }
+    }
     state.base = base ?? undefined;
   }
   return files;
@@ -2248,16 +2255,14 @@ export const recoverShared = (id: string, action: 'undo' | 'keep') => busy('Upda
   const at = actionPlace();
   const result = await api().recoverInstruction(at.home!, id, action);
   if (state.home?.home !== at.home) return;
-  await rereadInstructions();
+  if (at.page === 'history') {
+    setHome(await api().refresh());
+    await loadHistory();
+  } else await rereadInstructions();
   if (state.home?.home !== at.home) return;
   const what = result.left.length ? 'Some files could not be restored.' : action === 'keep' ? 'Moved the added line to its original file.' : 'Restored the earlier shared instructions.';
   tellAt(at, result.stopped ? undefined : outcomeAt(at, { text: `${what}${leftText(result)} Start a new session to use the change.` }), result.stopped);
-  if (at.page === 'history') {
-    const scope = state.home?.instructionScope;
-    if (scope?.recovery?.id === id) delete scope.recovery;
-    await loadHistory();
-    focusEnabled(['history-find']);
-  } else focusEnabled(['shared-text', 'base-text', 'base-card']);
+  focusEnabled(at.page === 'history' ? ['history-find'] : ['shared-text', 'base-text', 'base-card']);
 });
 
 const undoBaseChange = (undo: BaseUndo) => busy('Undoing…', async () => {
@@ -2388,6 +2393,7 @@ export const stopDraft = () => void api().cancelDraft();
 export const setSync = (on: boolean) => busy(on ? 'Turning Sync on…' : 'Turning Sync off…', async () => {
   const view = await api().setSync(on);
   setHome(view);
+  if (state.page === 'history') await loadHistory();
   announce(on ? 'Automatic sync on.' : 'Automatic sync off.', true);
 });
 
@@ -2452,6 +2458,7 @@ export async function syncNow(home = state.home?.home) {
     const result = await api().syncNow(home).finally(() => { menuSyncHome = undefined; });
     if (!result) return;
     setHome(result.view);
+    if (state.page === 'history') await loadHistory();
     // A new result: no click's reasons from before stay under it.
     keepOwn([]);
     tellWritten({ page, band: true, history: result.history, text: result.text, reasons: result.reasons, warn: result.warn }, result.reloads, result.did !== false);
@@ -2568,7 +2575,11 @@ function keepUnshown(was: HomeView | undefined, view: HomeView): HomeView {
     return unshown.length ? { ...view[kind], notices: [...unshown, ...now] } : view[kind];
   };
   const sessionCosts = was.sessionCosts && (!view.sessionCosts || (view.sessionCosts.seq ?? 0) < (was.sessionCosts.seq ?? 0)) ? was.sessionCosts : view.sessionCosts;
-  return { ...view, skills: kept('skills'), mcp: kept('mcp'), agents: kept('agents'), sessionCosts };
+  // A look-only response has no instruction pass, even if the last pass found a conflict.
+  const instructions = view.instructionSeen === undefined ? {
+    instructionSeen: was.instructionSeen, instructionStatus: was.instructionStatus, instructionScope: was.instructionScope,
+  } : {};
+  return { ...view, ...instructions, skills: kept('skills'), mcp: kept('mcp'), agents: kept('agents'), sessionCosts };
 }
 
 /**

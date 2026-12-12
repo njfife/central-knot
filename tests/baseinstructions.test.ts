@@ -299,7 +299,9 @@ test('Automatic edits reach other managed tools, preserve local spans, and suppo
   assert.deepEqual([change.origins, change.recipients, change.excluded, change.addition], [['claude-cli'], ['codex-cli'], ['copilot-cli'], 'Added.\n']);
   assert.equal((await baseView(box.context)).last?.id, change.id);
   assert.deepEqual([change.action, change.path, change.sourceHash, change.recoveryId], ['automatic', claude, sha256(await readFile(claude)), change.id]);
-  assert.deepEqual(change.written, [{ tool: 'codex-cli', path: codex, afterHash: sha256(await readFile(codex)) }]);
+  assert.deepEqual(change.written, [{ tool: 'codex-cli', path: codex, afterHash: sha256(await readFile(codex)),
+    readers: ['codex-cli'], before: b, after: await readFile(codex, 'utf8') }]);
+  assert.equal((await baseView(box.context)).last?.written[0].before, undefined, 'file diffs belong only in history');
   assert.deepEqual(change.local, ['claude-cli', 'codex-cli']);
   assert.equal(await readFile(claude, 'utf8'), a.replace('Rule.', 'Rule.\nAdded.'));
   assert.equal(await readFile(codex, 'utf8'), b.replace('Rule.', 'Rule.\nAdded.'));
@@ -319,13 +321,31 @@ test('Automatic edits reach other managed tools, preserve local spans, and suppo
   assert.equal((await pass(box)).outcome, undefined);
 });
 
+test('Choosing all current tools on first share follows future tools. Linked files have one diff naming every reader.', async t => {
+  const box = await sandbox();
+  t.after(box.cleanup);
+  const claude = box.file('.claude/CLAUDE.md'), codex = box.file('.codex/AGENTS.md'), local = box.file('.copilot/copilot-instructions.md');
+  await writeFile(codex, 'Local text.');
+  await symlink(codex, local);
+  await libraryGate(box.context, { start: true });
+  await box.set('One.', tools);
+  assert.equal((await baseView(box.context)).all, true);
+  await agedEdit(claude, 'One.', 'Two.');
+  const forward = (await pass(box)).outcome!;
+  assert.equal(forward.written.length, 1);
+  assert.deepEqual(new Set(forward.written[0].readers), new Set(['codex-cli', 'copilot-cli']));
+  await agedEdit(codex, 'Two.', 'Three.');
+  const back = (await pass(box)).outcome!;
+  assert.deepEqual(new Set(back.readers), new Set(['codex-cli', 'copilot-cli']));
+});
+
 test('All tools follows a later managed tool, preserves old notes, handles an excluded linked reader and does not broaden legacy lists', async t => {
   const present: HarnessId[] = ['claude-cli'];
   const box = await sandbox(present);
   t.after(box.cleanup);
   await libraryGate(box.context, { start: true });
   const codex = box.file('.codex/AGENTS.md'), claude = box.file('.claude/CLAUDE.md');
-  await box.set('One.', present);
+  await box.set('One.', present, { all: false });
   present.push('codex-cli');
   await writeFile(codex, 'Private note.\r\n');
   assert.equal((await pass(box)).outcome, undefined);

@@ -805,7 +805,7 @@ async function syncAndView(explicit = false, runPass = true): Promise<{ view: Ho
   made.pluginItems = await readPluginItems(pluginItemsContext(shared.overrides, shared.reads), managed);
   // An explicit plugin selection may exclude only future tools and have no standalone Library item.
   const pluginScope = (await readPluginRecord(shared.home)).record;
-  made.pluginScopes = pluginScope?.plugins.filter(p => p.on && p.fixed)
+  made.pluginScopes = pluginScope?.plugins.filter(p => p.on && (p.fixed || p.except.some(tool => managed.includes(tool))))
     .map(({ source, plugin, marketName, except }) => ({ source, plugin, marketName, selected: managed.filter(tool => !except.includes(tool)) }));
   // Whose own record of its plugins can't be read, as the Plugins page finds it (marketplaces.ts look): what it has isn't known.
   const records = pluginItemsContext(shared.overrides, shared.reads);
@@ -1235,6 +1235,7 @@ async function startWatching() {
   if (!current || smoke) return;
   const roots = new Set<string>(harnessIds.map(id => writeRoot(harnesses[id], current!.home, overrideFor(id))));
   roots.add(join(current.home, '.agents/skills'));
+  roots.add(join(toolConfigRoot(context(), 'copilot-cli'), 'hooks'));
   // Agents folders too (Pi's is its skills folder, above): an agent edited in one tool spreads like a skill (D-32).
   for (const id of agentTools) roots.add(agentsFolder(context(), id));
   // MCP settings files and each tool's switch file (skillswitch.ts switchPath; a server's is one or the other): their folders are

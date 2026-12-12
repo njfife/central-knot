@@ -132,8 +132,10 @@ export function eventActions(home: HomeView, needed: Needed) {
     links.push(action('events-problems', 'Review problems', () => showPage('overview')));
   }
   if (kinds.length && backgroundProblems().length) links.push(action('events-writes', 'Review sync failures', () => openKind('all')));
-  if (home.sync.syncEverything && home.sync.access.allowed && home.sync.gate.state === 'ready' && waitingForChoice(home).length) {
-    links.push(action('events-copies', 'Choose differing copies', () => { showPage('overview'); openWalkthrough(); }));
+  const waiting = home.sync.syncEverything && home.sync.access.allowed && home.sync.gate.state === 'ready' ? waitingForChoice(home) : [];
+  if (waiting.length) {
+    const label = waiting.length === 1 ? `Choose a copy of ${waiting[0].name}` : `Choose copies for ${plural(waiting.length, 'item')}`;
+    links.push(action('events-copies', label, () => { showPage('overview'); openWalkthrough(); }));
   }
   if (home.sync.arrived.length) {
     const names = home.sync.arrived.map(({ tool }) => tool);
@@ -147,7 +149,7 @@ export function eventActions(home: HomeView, needed: Needed) {
     links.push(action('events-instructions', home.instructionStatus === 'compare' ? 'Compare shared instructions' : 'Review instruction files', () => showPage('instructions')));
   }
   if (needed) {
-    const single = needed.count === 1 && pendingServer(home);
+    const single = needed.count === 1 && pendingServer(home, () => openPendingServers(true));
     const label = single ? `${single.name} · ${toolNames[single.tool]} · ${signinWords(needed)}` : `MCP · ${signinWords(needed)}`;
     links.push(action('events-signin', label, openPendingServers));
     if (single && single.act) links.push(single.act);

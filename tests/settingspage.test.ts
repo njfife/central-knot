@@ -1244,3 +1244,17 @@ test('Read plugin items for Find announcements and failure fallback name plugin 
     await loadSettings();
   }
 });
+
+test('Combined same-home look without a pass keeps the last instruction facts, and a different home does not', async () => {
+  const { setHome } = await import('../src/app.ts');
+  const prior = state.home;
+  try {
+    const scope = { selected: ['codex-cli'], local: [], recovery: { id: 'event-1' } };
+    state.home = makeHome({ instructionSeen: 'rev', instructionScope: scope, instructionStatus: 'compare' });
+    setHome(makeHome({ instructionSeen: undefined }), { reload: false });
+    assert.deepEqual(state.home?.instructionScope, scope);
+    assert.equal(state.home?.instructionStatus, 'compare');
+    setHome(makeHome({ home: '/tmp/other-fixture' }), { reload: false });
+    assert.equal(state.home?.instructionScope, undefined);
+  } finally { state.home = prior; }
+});
