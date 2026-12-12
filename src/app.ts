@@ -1875,7 +1875,7 @@ export const draftFile = (): InstructionFile | undefined => {
 function openDraft(file: InstructionFile, text: string, stage: InstructionDraft['stage'], restoring = false, takeOut = false): boolean {
   // A whole-file draft (an earlier version, a block taken out) starts from the whole file; an edit, from the tool's own text.
   const from = restoring ? file.text : ownText(file);
-  const next = nextDraft(state.instructionEdit, { tool: file.tool, from: { home: state.home!.home, path: file.path, text: from }, text, hash: file.hash, stage, restoring, takeOut });
+  const next = nextDraft(state.instructionEdit, { tool: file.tool, from: { home: state.home!.home, path: file.path, location: file.location, text: from }, text, hash: file.hash, stage, restoring, takeOut });
   if (next.refused) announce('Your unsaved instructions draft is still open. Save, copy or discard it first.');
   else { forgetHarnessInsUi(); state.baseEdit = undefined; }
   state.instructionEdit = next.draft;
@@ -1893,13 +1893,15 @@ const settleDraft = () => {
   if (harnessInsUi.review === 'draft' && (!file || !toolDraftTyped())) harnessInsUi.review = undefined;
   if (!edit || toolDraftTyped()) return;
   if (!file) { state.instructionEdit = undefined; return; }
-  if (edit.restoring || file.hash === edit.hash) return;
+  if (edit.restoring || (file.hash === edit.hash && file.location === edit.from.location && file.path === edit.from.path)) return;
   const text = ownText(file);
-  Object.assign(edit, { from: { ...edit.from, path: file.path, text }, text, hash: file.hash });
+  Object.assign(edit, { from: { ...edit.from, path: file.path, location: file.location, text }, text, hash: file.hash });
 };
 
 const additionKey = (home: string, tool: HarnessId) => home + '/' + tool;
 export const parkedAdditions = () => [...state.additions.values()].filter(draft => draft.from.home === state.home?.home);
+
+const parkedFor = (file: InstructionFile) => parkedAdditions().find(draft => [file.tool, ...file.sameFile].includes(draft.tool));
 
 /** Switch the primary editor. A background read never supplies the starting hash of a parked draft. */
 export function switchAddition(file?: InstructionFile) {
@@ -1911,14 +1913,14 @@ export function switchAddition(file?: InstructionFile) {
   }
   state.instructionEdit = undefined;
   if (file) {
-    const key = additionKey(home, file.tool), text = ownText(file);
-    state.instructionEdit = state.additions.get(key) ?? {
-      tool: file.tool, from: { home, path: file.path, text }, hash: file.hash, text, stage: 'edit', addition: true,
+    const parked = parkedFor(file), text = ownText(file);
+    state.instructionEdit = parked ?? {
+      tool: file.tool, from: { home, path: file.path, location: file.location, text }, hash: file.hash, text, stage: 'edit', addition: true,
     };
-    state.additions.delete(key);
+    if (parked) state.additions.delete(additionKey(home, parked.tool));
   }
   rerender();
-  focusEditor(file ? `ins-text-${file.tool}` : ['shared-text', 'base-text', 'base-save'], 'base-head');
+  focusEditor(file ? `ins-text-${state.instructionEdit!.tool}` : ['shared-text', 'base-text', 'base-save'], 'base-head');
 }
 
 /** Reads each tool's instruction file into its slot; `readOnly` (the hooks page) skips base recovery and the base read. */
@@ -1941,9 +1943,13 @@ async function readInstructionsAndBase(readId?: number, hooks = false, readOnly 
   if (hooks && files) await loadHookResults(files);
   if (home !== state.home?.home || gen !== state.instructions.gen) return null;
   if (!readOnly) {
+    if (base?.problem) {
+      if (state.outcome?.act?.id === 'outcome-undo-base' || state.outcome?.act?.id === 'outcome-undo-instruction') state.outcome = undefined;
+    }
     // A newer automatic write invalidates the previous save's Undo, even when the window stayed open.
     if (state.base?.revision !== base?.revision && base?.last) {
-      if (state.outcome?.act?.id === 'outcome-undo-base') state.outcome = undefined;
+      if (state.outcome?.act?.id === 'outcome-undo-base' || (state.outcome?.act?.id === 'outcome-undo-instruction' &&
+          state.outcome.tool && base.last.recipients.includes(state.outcome.tool))) state.outcome = undefined;
       if (waitingOutcome?.outcome.act?.id === 'outcome-undo-base') waitingOutcome = undefined;
     }
     state.base = base ?? undefined;
@@ -1958,18 +1964,18 @@ export const saveInstructionText = (file: InstructionFile, own: string) => busy(
   // puts the whole file back as it was, base block included; a version put back has its base copy judged again (main process).
   const edit = state.instructionEdit;
   const text = file.base && !edit?.restoring ? withOwn(file.text, own) : own;
-  const result = await api().saveInstruction(file.tool, text, edit?.hash ?? file.hash, at.home!, !!edit?.restoring && !edit.takeOut, edit?.from.path ?? file.path);
+  const result = await api().saveInstruction(file.tool, text, edit?.hash ?? file.hash, at.home!, !!edit?.restoring && !edit.takeOut, edit?.from.path ?? file.path, edit?.from.location ?? file.location);
   if (state.home?.home !== at.home) { focusEnabled([]); return; }
   await rereadInstructions();
   if (state.home?.home !== at.home) { focusEnabled([]); return; }
   const here = atPlace(at), name = fileName(file.path);
   if (result.stopped) {
     const now = state.instructions.data?.find(entry => entry.tool === file.tool);
-    const conflict = !!state.instructionEdit && !!now && (now.hash !== state.instructionEdit.hash || now.path !== state.instructionEdit.from.path);
+    const conflict = !!state.instructionEdit && !!now && (now.hash !== state.instructionEdit.hash || now.path !== state.instructionEdit.from.path || now.location !== state.instructionEdit.from.location);
     const stayInReview = conflict || otherTab || !!state.instructionEdit?.restoring;
     // Changed outside: the draft stays, now checked against the file as it is, and the review compares with that.
     if (conflict) {
-      Object.assign(state.instructionEdit!, { hash: now.hash, from: { ...state.instructionEdit!.from, path: now.path }, stage: 'review', conflict: true });
+      Object.assign(state.instructionEdit!, { hash: now.hash, from: { ...state.instructionEdit!.from, path: now.path, location: now.location }, stage: 'review', conflict: true });
       // Taking the block out applies to the file as it is now, so its own text changed outside is kept.
       if (state.instructionEdit!.takeOut) state.instructionEdit!.text = withoutBase(now.text);
     } else if (state.instructionEdit && !stayInReview) state.instructionEdit.stage = 'edit';
@@ -1997,7 +2003,7 @@ export const saveInstructionText = (file: InstructionFile, own: string) => busy(
 const undoInstruction = (file: InstructionFile, before: string) => busy('Undoing the save…', async () => {
   const at = actionPlace(), otherTab = at.page === 'harnesses' && at.tool !== file.tool;
   // Like putting back a version: the base copy it held is judged again against the base texts Central Knot kept.
-  const result = await api().saveInstruction(file.tool, before, file.hash, at.home!, true, file.path);
+  const result = await api().saveInstruction(file.tool, before, file.hash, at.home!, true, file.path, file.location);
   if (state.home?.home !== at.home) { focusEnabled([]); return; }
   await rereadInstructions();
   if (state.home?.home !== at.home) { focusEnabled([]); return; }
@@ -2038,7 +2044,7 @@ export function focusEditor(ids: string | readonly string[], headId: string, car
 /** Opens one file in the editor, the caret at `caret` when a click on its text opened it; any earlier result band belongs to
  *  the last task, not this one. */
 export function startInstructionEdit(file: InstructionFile, caret?: number) {
-  if (state.additions.has(additionKey(state.home!.home, file.tool))) { switchAddition(file); return; }
+  if (parkedFor(file)) { switchAddition(file); return; }
   if (askAboutOpenDraft()) return;
   // A save on another card keeps its Undo there; any other result belongs to the last task.
   if (!(state.outcome?.kind === 'saved' && state.outcome.tool !== file.tool)) state.outcome = undefined;
@@ -2114,7 +2120,7 @@ function askAboutBaseDraft(): boolean {
 }
 
 /** This home only shows its files: saving is off (writeAccess refuses it: preview only, or held by another build). */
-export const savingOff = () => !!state.home && !state.home.sync.access.allowed;
+export const savingOff = () => (!!state.home && !state.home.sync.access.allowed) || state.instructions.state === 'failed' || !!state.base?.problem;
 
 /** Reviews taking a base block out of a tool's file (a tool no longer on the list); saving it is an ordinary checked save. */
 export function startTakeOut(file: InstructionFile) {
@@ -2177,7 +2183,7 @@ function resyncDraft(edit: BaseEdit, why: string, ownBefore: string | undefined)
   // Started from a tool's own text and not changed since: it follows that text as it is now (a line added outside is kept).
   const file = tool && fileOf(tool);
   if (kind === 'own' && file && edit.text === ownBefore) edit.text = ownText(file);
-  if (state.base && (kind === 'putBack' || kind === 'update')) Object.assign(edit, { text: state.base.text, tools: state.base.tools });
+  if (state.base && (kind === 'putBack' || kind === 'update')) Object.assign(edit, { text: state.base.text, tools: state.base.tools, all: state.base.all });
   if (kind === 'copy') {
     const held = tool && fileOf(tool)?.base;
     if (held?.state === 'edited' && held.copy?.trim()) edit.text = held.copy;
@@ -2193,14 +2199,14 @@ const baseRestIds = (at: ActionPlace) => (at.page === 'harnesses' && at.tool ? [
  * Saves the base and its tools, then updates every chosen file (INS-03, INS-04). `done` says what was asked for, in the result.
  * Undo puts the base, its tools and every file it wrote back as they were.
  */
-export const applyBaseChange = (request: Omit<BaseApply, 'expected'>, done: (written: string) => string) => busy('Saving the base instructions…', async () => {
+export const applyBaseChange = (request: Omit<BaseApply, 'expected'>, done: (written: string) => string, comparison?: BaseView) => busy('Saving shared instructions…', async () => {
   const at = actionPlace();
   const source = state.baseEdit?.source;
   const ownFile = source?.kind === 'own' && source.tool ? fileOf(source.tool) : undefined;
   const ownBefore = ownFile ? ownText(ownFile) : undefined;
   const all = state.baseEdit?.all ?? state.base?.all;
   // A comparison explicitly shows the new base alongside the draft. Other saves still check the opening version.
-  const opened = request.retainDraft !== undefined ? state.base : state.baseEdit ?? state.base;
+  const opened = comparison ?? state.baseEdit ?? state.base;
   const revision = opened?.revision ?? state.base?.revision;
   const result = await api().applyBase({ ...(revision !== undefined ? { revision, all } : {}), ...request, expected: opened?.hash ?? '' }, at.home!);
   if (state.home?.home !== at.home) { focusEnabled([]); return; }
@@ -2232,15 +2238,16 @@ export const recoverShared = (id: string, action: 'undo' | 'keep') => busy('Upda
   const result = await api().recoverInstruction(at.home!, id, action);
   if (state.home?.home !== at.home) return;
   await rereadInstructions();
+  if (state.home?.home !== at.home) return;
   const what = result.left.length ? 'Some files could not be restored.' : action === 'keep' ? 'Moved the added line to its original file.' : 'Restored the earlier shared instructions.';
   tellAt(at, result.stopped ? undefined : outcomeAt(at, { text: `${what}${leftText(result)} Start a new session to use the change.` }), result.stopped);
-  focusEnabled(['base-text', 'base-card']);
+  focusEnabled(['shared-text', 'base-text', 'base-card']);
 });
 
 const undoBaseChange = (undo: BaseUndo) => busy('Undoing…', async () => {
   const at = actionPlace();
   // Said for what this undo puts back: the base only if the save changed it (Put back and Update change files alone).
-  const baseMoves = undo.text !== state.base?.text || undo.list.tools.join() !== state.base?.tools.join();
+  const baseMoves = undo.text !== state.base?.text || !!undo.list.all !== !!state.base?.all || undo.list.tools.join() !== state.base?.tools.join();
   const result = await api().undoBase(undo, at.home!);
   if (state.home?.home !== at.home) { focusEnabled([]); return; }
   await rereadInstructions();

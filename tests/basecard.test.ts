@@ -1931,3 +1931,35 @@ test('read-only acts preserve a waiting instruction result and its Undo, while m
     setRenderer(() => {});
   }
 });
+
+test('All tools reviews include later readers, and a comparison is read-only until resolved', () => {
+  const files = [makeFile('claude-cli', 'same'), makeFile('codex-cli', 'missing')];
+  setupBase(files);
+  app.base!.all = true;
+  app.base!.tools = ['claude-cli'];
+  rendered = baseCard(files) as unknown as FakeNode;
+  assert.ok(findById(rendered, 'base-update'));
+  app.baseEdit = { stage: 'review', tools: ['claude-cli'], all: true, hash: 'base-h', text: 'Earlier.', source: { kind: 'version' } };
+  rendered = baseCard(files) as unknown as FakeNode;
+  assert.ok(findById(rendered, 'base-plan-codex-cli'));
+  app.baseEdit = undefined;
+  files[1] = makeFile('codex-cli', 'edited');
+  rendered = baseCard(files) as unknown as FakeNode;
+  assert.ok(findById(rendered, 'shared-compare'));
+  assert.ok('readonly' in findById(rendered, 'shared-text')!.attrs);
+});
+
+test('Only in parks one draft for a linked file, whichever reader reopens it', async () => {
+  const { switchAddition, startInstructionEdit } = await import('../src/app.ts');
+  const files = [makeFile('claude-cli', 'same', { sameFile: ['codex-cli'] }), makeFile('codex-cli', 'same', { sameFile: ['claude-cli'] })];
+  setupBase(files);
+  try {
+    switchAddition(files[0]);
+    app.instructionEdit!.text = 'Kept for both.';
+    switchAddition();
+    assert.equal(app.additions.size, 1);
+    startInstructionEdit(files[1]);
+    assert.equal(app.instructionEdit?.text, 'Kept for both.');
+    assert.equal(app.additions.size, 0);
+  } finally { app.additions.clear(); app.instructionEdit = undefined; }
+});

@@ -7196,9 +7196,9 @@ async function practiceFlow() {
   check('a click lands the caret inside the shared editor at the intended word', caret[0] === 'shared-text' && caret[1] >= 12 && caret[1] <= 23, caret);
   check('the shared editor offers saving and preview', await a.exists('#shared-save') && await a.exists('#shared-preview'));
   await mouse(a, 'mousePressed', cursor, 1);
-  await a.run(`document.querySelector('#shared-text').dataset.before = 'the redraw'; window.dispatchEvent(new Event('focus'))`);
+  const [redrawn] = await redrawUnder(a, baseText);
   await mouse(a, 'mouseReleased', cursor, 0);
-  same('a redraw between press and release preserves the shared editor’s caret', [await a.run(`!document.querySelector('#shared-text').dataset.before`), ...await caretAt(a)],
+  same('a redraw between press and release preserves the shared editor’s caret', [redrawn, ...await caretAt(a)],
     [true, ...caret]);
   let underPress;
   // …on the same page in the same home only: a press on the base's text, then This Mac's home opened before the release, its base
@@ -14088,6 +14088,7 @@ async function sharedInstructionsFlow() {
     const shared = 'Keep changes small.\n';
     await type('shared-text', shared);
     await a.click('#shared-preview');
+    await pictures('preview');
     check('Preview names both local files and writes nothing', (await a.text('.shared-preview-box')).includes('Codex only.') && read(claude) === 'Claude only.\r\n');
     await a.click('#ins-only'); await a.click('#ins-only-claude-cli');
     await type('ins-text-claude-cli', 'Claude only.\nMy local draft.\n');
@@ -14105,9 +14106,11 @@ async function sharedInstructionsFlow() {
     const outside = shared + 'Run the formatter.\n';
     writeFileSync(claude, first.replace(shared, outside) + 'Tail.\r\n');
     check('ordinary disk edit arrives in Codex and open UI without Refresh', await until(async () => read(codex) === second.replace(shared, outside) && await shown() === outside));
+    check('the old save’s Undo left with that version', !(await a.exists('#outcome-undo-base')));
     await a.click('#shared-latest summary');
     check('the recorded change names the exact line', (await a.text('#shared-auto-diff')).includes('Run the formatter.'));
     await pictures('outside');
+    check('the expanded event stays open through redraws', await a.run("document.getElementById('shared-latest').open"));
     await a.click('#shared-undo');
     same('Undo removes only the outside shared edit, keeping local tail', [read(claude), read(codex)], [first + 'Tail.\r\n', second]);
     writeFileSync(claude, read(claude).replace(shared, outside));
@@ -14124,10 +14127,13 @@ async function sharedInstructionsFlow() {
       [first + 'Tail.\r\nRun the formatter.\nAfter.\r\n', first + 'Tail.\r\nRun the formatter.\nAfter.\r\n']);
     await type('shared-text', 'My unsaved version.\n');
     writeFileSync(claude, read(claude).replace(shared, 'From Claude.\n'));
+    check('the single outside edit waits for my draft', await until(() => a.exists('#shared-compare')));
+    await wait(DEBOUNCE_MS + 100);
+    same('the unsaved version and the destination are untouched', [await shown(), read(codex)], ['My unsaved version.\n', second]);
     writeFileSync(codex, second.replace(shared, 'From Codex.\n'));
-    check('competing edits appear while typing', await until(() => a.exists('#shared-compare')));
+    check('the second edit reaches the open comparison', await until(() => a.exists('#base-diff-codex-cli')));
     await a.click('#shared-compare');
-    await until(() => a.exists('#shared-choice-3'));
+    check('all versions are independently selectable', await a.exists('#shared-choice-3'));
     await pictures('compare');
     await a.click('#shared-compare');
     same('Decide later keeps all three versions', [await shown(), read(codex).includes('From Codex.'), read(claude).includes('From Claude.')],
@@ -14136,6 +14142,30 @@ async function sharedInstructionsFlow() {
     same('resolution reaches both copies and retains the losing draft as a version',
       [await shown(), read(codex).includes('From Claude.'), await a.run("window.centralKnot.instructionBase().then(b=>b.versions.some(v=>v.firstLine==='My unsaved version.'))")],
       ['From Claude.\n', true, true]);
+    const pi = join(home, '.pi/agent/AGENTS.md');
+    mkdirSync(dirname(pi), { recursive: true });
+    writeFileSync(pi, 'Pi only.\n');
+    await a.click('#header-refresh');
+    check('All tools reaches a tool added later and never spreads its own notes', await until(() => readNow(pi).includes('From Claude.'))
+      && read(pi).startsWith('Pi only.\n') && !read(codex).includes('Pi only.'));
+    await a.click('#sync-switch');
+    writeFileSync(codex, read(codex).replace('From Claude.', 'Paused.'));
+    check('an outside edit is visible while paused', await until(() => a.exists('#shared-compare')));
+    same('paused does not propagate', [await shown(), read(pi).includes('Paused.')], ['From Claude.\n', false]);
+    const once = await a.run(`window.centralKnot.syncNow(${JSON.stringify(home)}).then(({ did, text, warn }) => ({ did, text, warn }))`);
+    check('Sync once reports the actual instruction writes', once.did && !once.warn && once.text.includes('Updated shared instructions') && read(pi).includes('Paused.'), once);
+    writeFileSync(codex, read(codex).replace('Paused.', 'Resumed.'));
+    await a.click('#sync-switch');
+    check('resuming catches up without a second click', await until(async () => readNow(pi).includes('Resumed.') && await shown() === 'Resumed.\n'));
+    // A read failure invalidates actions but retains typed work. A later clean read makes it editable again.
+    const listPath = join(home, '.central-knot/instructions/base-tools.json'), list = read(listPath);
+    await type('shared-text', 'Keep my work.');
+    writeFileSync(listPath, '{');
+    check('a damaged record cannot leave a stale save enabled', await until(() => a.exists('.reread-failed'))
+      && await shown() === 'Keep my work.' && await a.exists('#shared-save:disabled'));
+    check('a damaged tool list still shows actual tool files', (await a.text('#instructions-scroll')).includes('Claude only.'));
+    writeFileSync(listPath, list);
+    check('the repaired record restores the pending draft', await until(() => a.exists('#shared-save:enabled')) && await shown() === 'Keep my work.');
     same('automatic instructions raised no page errors', a.pageErrors, []);
   } finally { await a.quit(); }
 }
@@ -18896,7 +18926,7 @@ async function ownPartsFlow() {
   same('Show opens a part’s whole text in place, as quoted text, and Hide is the one word to close it', await opened('claude-cli', '.claude/notes/style.md'), ['Hide', 'true', 'content mono', 20, null]);
   same('with no second way to fold it', await a.all(`${part('claude-cli', '.claude/notes/style.md')} .btn`, 'e.textContent'), ['Hide']);
   await a.click(`${part('claude-cli', '.claude/notes/style.md')} pre`);
-  check('a part’s text opens no editor: it is not changed here', !(await a.exists('textarea')), await a.all('textarea', 'e.id'));
+  same('a part opens no editor and leaves the initial shared editor untouched', await a.all('textarea', '[e.id, e.value]'), [['shared-text', '']]);
   await a.click(press('claude-cli', '.claude/notes/style.md'));
   same('Hide folds it: its text is gone and its press says Show', await opened('claude-cli', '.claude/notes/style.md'), ['Show', 'false', null, 0, null]);
   // A scoped file opens too: its sub-heading says when it is read.

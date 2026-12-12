@@ -19,6 +19,19 @@ import { hooksFold, runUnder } from './hookspage.ts';
 export { lineDiff } from './diff.ts';
 
 
+const openFiles = new Set<string>();
+function fileDisclosure(file: InstructionFile, text: string, title: 'Preview file' | 'Full file', startOpen = false) {
+  const key = JSON.stringify([state.home?.home, file.path, title]);
+  return h(title === 'Full file' ? 'details.shared-file' : 'details.shared-preview', {
+    open: openFiles.has(key) || startOpen,
+    ontoggle: (event: Event) => {
+      if ((event.currentTarget as HTMLDetailsElement).open) openFiles.add(key);
+      else openFiles.delete(key);
+    },
+  }, h('summary', { id: title === 'Full file' ? `ins-full-${file.tool}` : undefined }, title),
+  h('pre.ins-preview', { tabindex: '0', 'aria-label': `${toolNames[file.tool]} full file` }, text));
+}
+
 /** Leaves a tool's review: back to its editor (focus in the text), or, for an earlier version, closed (focus on its Edit). */
 function leaveReview(tool: string) {
   const edit = state.instructionEdit;
@@ -103,7 +116,7 @@ function editor(file: InstructionFile, inlineFor?: HarnessId): Stage {
         edit.conflict ? h('p.ins-note.ins-warn', {}, icon('triangle-alert', 13, 'tone-warning'), h('span', {}, `${name} changed outside Central Knot. Your draft is kept; this review now compares it with the file as it is now.`)) : null,
         legend(`${name} now`, edit.restoring && !edit.takeOut ? 'the earlier version' : 'after saving'),
         diffView(`ins-changes-${file.tool}`, diff, !!edit.fullDiff, () => { edit.fullDiff = true; rerender(); }),
-        h('details.shared-preview', {}, h('summary', {}, 'Preview file'), h('pre.ins-preview', { tabindex: '0' }, next))),
+        fileDisclosure(file, next, 'Preview file', !!edit.addition)),
       ...(inlineFor || edit.addition ? [] : [baseStrip(file, 'Finish or cancel this edit first.')])],
     };
   }
@@ -133,13 +146,16 @@ function editor(file: InstructionFile, inlineFor?: HarnessId): Stage {
   if (!original) area.classList.add('ins-text-new');
   const actions = edit.confirmDiscard
     ? h('div.ins-actions', {}, discardConfirm(name, { discard: `ins-discard-${file.tool}`, keep: `ins-keep-${file.tool}` }, 'Keep editing',
-      { run: () => { state.instructionEdit = undefined; }, focus: `ins-edit-${file.tool}` }, { run: () => { edit.confirmDiscard = false; }, focus: `ins-text-${file.tool}` }))
+      { run: () => { state.instructionEdit = undefined; }, focus: edit.addition ? 'ins-only' : `ins-edit-${file.tool}` }, { run: () => { edit.confirmDiscard = false; }, focus: `ins-text-${file.tool}` }))
     : h('div.ins-actions', {},
       edit.addition && state.page === 'instructions' ? button({ variant: 'primary', id: 'addition-save',
         label: `Save only in ${toolList([file.tool, ...file.sameFile])}`, disabled: !!acting() || !!file.blocked || savingOff() || !draftUnsaved(),
-        onclick: () => void saveInstructionText(file, edit.text) }) : null,
+        onclick: () => {
+          if (!edit.text.trim() && !file.base?.copy?.trim()) { edit.stage = 'review'; rerender(); focusFirst(`ins-save-${file.tool}`); }
+          else void saveInstructionText(file, edit.text);
+        } }) : null,
       button({ variant: edit.addition ? 'link' : 'primary', size: 'small', label: edit.addition ? 'Preview file' : file.exists ? 'Review changes' : 'Review new file', id: `ins-review-${file.tool}`, disabled: !!acting() || !draftUnsaved(), onclick: () => { edit.stage = 'review'; rerender(); document.getElementById(`ins-save-${file.tool}`)?.focus(); } }),
-      button({ variant: 'ghost', size: 'small', label: 'Cancel', id: `ins-cancel-${file.tool}`, disabled: !!acting(), onclick: () => { const ask = draftUnsaved(); if (ask) edit.confirmDiscard = true; else state.instructionEdit = undefined; rerender(); document.getElementById(ask ? `ins-keep-${file.tool}` : `ins-edit-${file.tool}`)?.focus(); } }),
+      button({ variant: 'ghost', size: 'small', label: 'Cancel', id: `ins-cancel-${file.tool}`, disabled: !!acting(), onclick: () => { const ask = draftUnsaved(); if (ask) edit.confirmDiscard = true; else state.instructionEdit = undefined; rerender(); document.getElementById(ask ? `ins-keep-${file.tool}` : edit.addition ? 'ins-only' : `ins-edit-${file.tool}`)?.focus(); } }),
       h('span.ins-locked', { id: `ins-hint-${file.tool}` }, draftUnsaved() ? keys() : file.exists ? 'Make a change to review it.' : 'Write something to review it.'));
   return { actions, body: [h('div.ins-editor', {},
     file.exists ? null : h('p.ins-empty', {}, `New file: saving creates ${name} here.`),
@@ -307,8 +323,7 @@ export function instructionCard(file: InstructionFile, { titled = true, blocking
       stage.actions),
     fold.body,
     stage.body,
-    file.exists && !editing ? h('details.shared-file', {}, h('summary', { id: `ins-full-${file.tool}` }, 'Full file'),
-      h('pre.ins-preview', { tabindex: '0', 'aria-label': `${toolNames[file.tool]} full file` }, file.text)) : null,
+    file.exists && !editing ? fileDisclosure(file, file.text, 'Full file') : null,
     otherFiles(file),
     versionsList(file.versions, { id: version => `ins-load-${file.tool}-${version}`, disabled: !!acting() || readOnly || !!file.blocked || otherDirty || (editing && draftUnsaved()),
       why: editing ? 'Finish or cancel this edit first.' : lockedWhy, run: version => void loadInstructionVersion(file, version) }));
@@ -373,11 +388,11 @@ function additionPicker(files: InstructionFile[], active?: InstructionFile) {
   const select = (file: InstructionFile) => { picking = false; switchAddition(file); };
   return h('div.shared-options', {},
     button({ id: 'ins-only', label: active ? `Only in ${toolList([active.tool, ...active.sameFile])}…` : 'Only in…',
-      variant: active ? 'secondary' : 'ghost', size: 'small', disabled: !canPick, attrs: { 'aria-expanded': String(picking) },
+      variant: active ? 'secondary' : 'ghost', size: 'small', disabled: !canPick, attrs: { 'aria-expanded': String(picking), 'aria-pressed': String(!!active) },
       onclick: () => { picking = !picking; rerender(); focusFirst('ins-only'); } }),
     drafts.map(draft => {
       const file = files.find(file => file.tool === draft.tool);
-      return file ? button({ variant: 'link', size: 'small', label: `Resume draft · ${toolNames[draft.tool]}`, disabled: !canPick, onclick: () => select(file) })
+      return file ? button({ variant: 'link', size: 'small', label: `Resume draft · ${toolList([file.tool, ...file.sameFile])}`, disabled: !canPick, onclick: () => select(file) })
         : h('details', {}, h('summary', {}, `${toolNames[draft.tool]} draft`), h('pre.ins-preview', {}, draft.text),
           button({ label: 'Discard draft', onclick: () => { state.additions.delete(draft.from.home + '/' + draft.tool); rerender(); } }));
     }),
@@ -388,7 +403,7 @@ function additionPicker(files: InstructionFile[], active?: InstructionFile) {
 
 function additionEditor(file: InstructionFile) {
   const stage = editor(file);
-  return h('article.card.ins-card.base-card', { id: 'base-card', tabindex: '-1',
+  return h('article.card.ins-card.base-card', { id: 'base-card', tabindex: '-1', 'aria-label': toolList([file.tool, ...file.sameFile]) + ' additions',
     onkeydown: state.instructionEdit?.stage === 'edit' ? escapeTo(`ins-cancel-${file.tool}`, `ins-keep-${file.tool}`) : undefined },
     h('header.ins-head', { id: 'base-head' }, h('div.ins-title', {}, brandMark(file.tool, 18),
       h('h2.tool-title', {}, toolList([file.tool, ...file.sameFile]) + ' additions'), pathText(shownPath(file.path), file.path))),
@@ -449,6 +464,6 @@ export function instructionBands(withOrphan = true): HTMLElement | null {
   const access = state.home?.sync.access;
   const preview = access && !access.allowed ? h('div.band', { role: 'status' }, icon('lock', 14, 'tone-warning'), h('span.band-text', {}, 'Preview only: you can read these files here, but saving is off in this home.')) : null;
   const orphan = withOrphan ? orphanDraft() : null;
-  const reread = rereadBand(state.instructions);
+  const reread = state.base?.problem ? h('div.band.reread-failed', { role: 'status' }, state.base.problem) : rereadBand(state.instructions);
   return done || run || preview || orphan || reread ? h('div.bands', {}, reread, orphan, done, run, preview) : null;
 }

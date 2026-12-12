@@ -1,12 +1,13 @@
 // The shared block and its two local spans. Preview, save and automatic sync all splice the original file here.
 // Only a single intact pair of markers can identify an outside edit. Broken pairs require a deliberate repair.
 import { lineDiff } from './diff.ts';
-import type { BaseHeld, HarnessId } from './types.ts';
+import type { BaseHeld, HarnessId, InstructionFile, InstructionSync } from './types.ts';
 import { PRODUCT } from './values.ts';
 
 // The markers name the product, never a custom build's own name: every build writes and finds the same block.
 const START = `<!-- ${PRODUCT} base instructions: start (shared by your tools; edit them in ${PRODUCT}) -->`;
 const END = `<!-- ${PRODUCT} base instructions: end -->`;
+const markerPrefix = `<!-- ${PRODUCT} base instructions:`;
 const isMarker = (line: string, which: 'start' | 'end') => line.trimStart().startsWith(`<!-- ${PRODUCT} base instructions: ${which}`);
 
 /** Base text as a block holds it: ending in a line break. */
@@ -17,12 +18,21 @@ interface Located { before: string; start: string; copy: string; end: string; af
 
 /** An edit must have one complete pair, in order, with no partial, nested or repeated marker. */
 export function brokenBlock(text: string): boolean {
-  const marks = text.split('\n').filter(line => line.trimStart().startsWith(`<!-- ${PRODUCT} base instructions:`)).map(line => line.trim());
+  const marks = text.split('\n').filter(line => line.trimStart().startsWith(markerPrefix)).map(line => line.trim());
   return !!marks.length && !(marks.length === 2 && (marks[0] === START || marks[0] === `<!-- ${PRODUCT} base instructions: start -->`) && marks[1] === END);
 }
 
 /** For an explicitly reviewed repair only. Preserve all uncertain text as local, removing just marker lines. */
-export const repairBlock = (text: string) => text.split('\n').filter(line => !isMarker(line, 'start') && !isMarker(line, 'end')).join('\n');
+function repairBlock(text: string) {
+  return text.split('\n').flatMap(line => {
+    const trimmed = line.trimStart();
+    if (!trimmed.startsWith(markerPrefix)) return [line];
+    const close = trimmed.indexOf('-->');
+    // Keep anything appended to a marker. If a marker was truncated, keep any uncertain prose as local text.
+    const rest = close >= 0 ? trimmed.slice(close + 3) : trimmed.slice(markerPrefix.length);
+    return rest.trim() && (close >= 0 || !['start', 'end'].some(word => word.startsWith(rest.trim()))) ? [rest] : [];
+  }).join('\n');
+}
 
 /** Finds the block. A start marker with no end marker runs to the end of the file, so its text is never taken for the tool's own. */
 function locate(text: string): Located | undefined {
@@ -68,16 +78,18 @@ export function withBase(text: string, base: string): string {
 function boundary(before: string, after: string, own: string): number {
   if (!after) return own.length;
   if (!before || own.startsWith(before)) return before.length;
-  if (own.endsWith(after)) return own.length - after.length;
+  if (own === after || own.endsWith('\n' + after)) return own.length - after.length;
+  // With edits on both sides, keep the old line boundary between the nearest surviving lines.
   const count = before.split('\n').length - 1;
-  let old = 0, now = 0;
+  let old = 0, now = 0, lower = 0;
   for (const line of lineDiff(before + after, own)) {
     if (line.kind === 'same' && old >= count) break;
     if (line.kind !== 'added') old++;
-    if (line.kind !== 'removed') now += line.text.length + 1;
-    if (old > count) break;
+    if (line.kind !== 'removed') now++;
+    if (line.kind === 'same') lower = now;
   }
-  return Math.min(now, own.length);
+  const split = Math.min(now, Math.max(lower, count));
+  return Math.min(own.split('\n').slice(0, split).reduce((size, line) => size + line.length + 1, 0), own.length);
 }
 
 /** Replace local text, preserving the exact shared block, its position and existing separator. */
@@ -112,6 +124,7 @@ export function fileWithBase(text: string, base: string, { chosen, held, action 
   if (brokenBlock(text)) {
     if (action !== 'putBack') return { left: 'edited' };
     text = repairBlock(text);
+    if (brokenBlock(text) || splitBase(text).copy !== undefined) return { left: 'edited' };
   }
   const { copy } = splitBase(text);
   if (held?.state === 'edited' && !sameBase(copy, base) && action !== 'putBack') return { left: 'edited' };
@@ -144,4 +157,13 @@ export function baseAction(readers: HarnessId[], { adopt, overwrite }: { adopt?:
 export function linesNotCarried(before: string, base: string, own: string): string[] {
   const carried = new Set(`${base}\n${own}`.split('\n').map(line => line.trim()));
   return before.split('\n').map(line => line.trim()).filter(line => line && !/^#{1,6}\s/.test(line) && !carried.has(line));
+}
+
+/** The shared change can be recovered while every affected reader still has it. A deliberately restored or
+ * linked-out file outside the actual write set stays untouched. The renderer and the checked pass use the same rule. */
+export function canRecoverShared(last: InstructionSync, files: Pick<InstructionFile, 'tool' | 'base' | 'blocked' | 'leftOutReads'>[]) {
+  const affected = new Set([...last.origins, ...last.recipients]);
+  return last.trigger === 'outside' && !!last.before.trim() && [...affected].every(id => files.some(file => file.tool === id))
+    && files.every(file => (!affected.has(file.tool) && (file.leftOutReads || file.base?.issue === 'restored'))
+      || (!file.blocked && !file.base?.issue && file.base?.state === 'same'));
 }

@@ -16,7 +16,7 @@ import { isPresent } from './presence.ts';
 import { onlyAllowed } from './values.ts';
 import { sessionSettings } from './pluginitems.ts';
 import { instructionParts } from './instructionparts.ts';
-import type { BaseApply, BaseHeld, BaseList, BaseResult, BaseUndo, BaseView, HarnessId, InstructionFile, InstructionSave, InstructionSync, Snapshot } from './types.ts';
+import type { BaseApply, BaseHeld, BaseList, BaseResult, BaseUndo, BaseView, BaseWritten, HarnessId, InstructionFile, InstructionSave, InstructionSync, Snapshot } from './types.ts';
 
 // A failed read must never become a missing destination or a fallback from an unreadable override.
 // Decode without dropping the BOM. Check for short/concurrent reads and dangling links before trusting absence.
@@ -47,6 +47,7 @@ const versionsFolder = (home: string, shelf: Shelf) => join(storeDirectory(home)
 /** The base instructions are one Markdown file in Central Knot's store; which tools get them is kept beside it. */
 const basePath = (home: string) => join(storeDirectory(home), 'instructions', 'base.md');
 const baseListPath = (home: string) => join(storeDirectory(home), 'instructions', 'base-tools.json');
+export const sharedInstructionFiles = (home: string) => [basePath(home), baseListPath(home)];
 /** The hash of a base copy as a block holds it, so a copy and the base text it came from compare equal. */
 const copyHash = (copy: string) => sha256(comparableBase(copy));
 /** A file's hash for checks: '' when there is no file. */
@@ -80,7 +81,7 @@ async function bind(tool: HarnessId, root: string, home: string): Promise<{ path
       // Sent in a new session by 1.19.5 and 2.2.5 alike. With no AGENTS.md here, 1.19.5 sends Claude Code's CLAUDE.md
       // instead and 2.2.5 sends neither (both measured with a stand-in model, 2026-11-10).
       const path = join(root, 'AGENTS.md');
-      const fallsBack = await checkedText(path) === undefined && await checkedText(join(home, '.claude/CLAUDE.md')) !== undefined;
+      const fallsBack = await checkedText(path) === undefined && await stat(join(home, '.claude/CLAUDE.md')).then(info => info.isFile(), () => false);
       return { path, readers: 'OpenCode reads this in every session, in the CLI and the desktop app.',
         notes: fallsBack ? ['There is no AGENTS.md here yet, so OpenCode 1.x reads Claude Code’s CLAUDE.md instead (OpenCode 2.x reads neither). Once this file exists, OpenCode 1.x reads it and no longer that one.'] : [] };
     }
@@ -129,15 +130,20 @@ const writeBaseList = (home: string, list: BaseList, seen: string | undefined) =
 /** Read both halves of the base. Keep the exact observed list for a checked write and UI revision. */
 async function readBase(home: string, recover = false) {
   if (recover) await recoverParked(dirname(basePath(home)));
-  const raw = await checkedText(basePath(home)), record = await checkedText(baseListPath(home));
-  return { raw, text: raw ?? '', record, revision: hashOf(record), list: parseList(record) };
+  let raw, record, problem: string | undefined;
+  let list = parseList(undefined);
+  try { raw = await checkedText(basePath(home)); }
+  catch { problem = 'Could not read base.md. Instruction files are read-only until it can be read.'; }
+  try { record = await checkedText(baseListPath(home)); list = parseList(record); }
+  catch { problem = 'Could not read base-tools.json. Instruction files are read-only until the tool list can be read.'; }
+  return { raw, text: raw ?? '', record, revision: hashOf(record), list, problem };
 }
 type StoredBase = Awaited<ReturnType<typeof readBase>>;
 
 /** The base instructions, which tools get them, and earlier versions of the base. `drafters`: the tools that can write a draft of them here. */
 export async function baseView(context: ShareContext, drafters: HarnessId[] = []): Promise<BaseView> {
   const base = await readBase(context.home);
-  return { revision: base.revision, all: base.list.all || (!base.text && !base.list.tools.length), last: base.list.last,
+  return { problem: base.problem, revision: base.revision, all: base.list.all || (!base.text && !base.list.tools.length), last: base.list.last,
     path: basePath(context.home), text: base.text, hash: hashOf(base.raw), tools: base.list.tools, versions: describe(await shelf(context.home, 'base'), base.text), drafters };
 }
 
@@ -147,12 +153,14 @@ function baseState(text: string, readers: HarnessId[], base: StoredBase, locatio
   // Records are kept for every reader of a file alike; a file is chosen when any of its readers is on the list.
   const [tool] = readers;
   const { own, copy } = splitBase(text);
-  const written = readers.map(id => base.list.written[id]).find(Boolean);
+  const histories = new Set(readers.map(id => base.list.written[id]).filter(Boolean));
+  const written = histories.size === 1 ? [...histories][0] : undefined;
   const state = copy === undefined ? 'missing' : sameBase(copy, base.text) ? 'same' : written === copyHash(copy) ? 'older' : 'edited';
   const chosen = !!(base.list.all || readers.some(reader => base.list.tools.includes(reader))) && !!base.text.trim();
   const rebound = readers.some(id => base.list.locations?.[id] && base.list.locations[id] !== location);
   const issue = brokenBlock(text) ? 'markers' : !chosen ? undefined
-    : rebound && state !== 'same' ? (state === 'missing' ? 'missing' : 'unknown')
+    : rebound || histories.size > 1 ? (state === 'missing' ? 'missing' : 'unknown')
+    : state === 'edited' && !readers.some(id => base.list.locations?.[id]) ? 'unknown'
     : readers.some(id => base.list.restored?.[id] === (copy === undefined ? '' : copyHash(copy))) ? 'restored'
     : state === 'missing' && (written || !base.list.all) ? 'missing'
     : state !== 'edited' ? undefined : !written || !copy?.trim() ? 'unknown'
@@ -166,6 +174,8 @@ function baseIfInvolved(state: BaseHeld) {
   return state.chosen || state.copy !== undefined || state.leftPlain ? state : undefined;
 }
 
+const binding = (root: string, target: string, readers: HarnessId[]) => sha256(JSON.stringify([relative(root, target), [...readers].sort()]));
+
 /**
  * Each file of a tool Central Knot manages here (share.ts managedNow), bound: a tool not installed has no file and a folder is
  * never made for it, and a tool left out (its Manage switch off) has none here. `sameFile`: the other managed tools that read
@@ -177,13 +187,21 @@ async function destinations(context: ShareContext, snapshots: Snapshot[]) {
   const bound = await Promise.all(snapshots.filter(isPresent).map(async snapshot => {
     try { return { snapshot, ...await bind(snapshot.harness, snapshot.root, context.home), blocked: undefined }; }
     catch (error) {
-      return { snapshot, path: join(snapshot.root, instructionFiles[snapshot.harness][0]), readers: '', notes: [] as string[], blocked: plainError(error) };
+      return { snapshot, path: join(snapshot.root, instructionFiles[snapshot.harness][0]), readers: '', notes: [] as string[], blocked: `Could not determine the instruction file for ${toolName(snapshot.harness)}.` };
     }
   }));
+  const root = await landingOf(context.home) ?? context.home;
   const landings = await Promise.all(bound.map(entry => landingOf(entry.path)));
   const readersWith = (index: number) => bound.filter((other, at) => at !== index && landings[at] && landings[at] === landings[index]).map(other => other.snapshot.harness);
-  return bound.flatMap((entry, index) => (managed.includes(entry.snapshot.harness)
-    ? [{ ...entry, location: landings[index] && sha256(relative(context.home, landings[index]!)), blocked: entry.blocked ?? (!landings[index] ? 'The file location is unknown.' : undefined), sameFile: readersWith(index).filter(tool => managed.includes(tool)), leftOutReads: readersWith(index).find(tool => !managed.includes(tool)) }] : []));
+  return bound.flatMap((entry, index) => {
+    const tool = entry.snapshot.harness;
+    if (!managed.includes(tool)) return [];
+    const others = readersWith(index), landing = landings[index];
+    // Same bytes can now be another file or be read by more tools than the editor named.
+    const location = landing && binding(root, landing, [tool, ...others]);
+    return [{ ...entry, location, blocked: entry.blocked ?? (!location ? 'The file location is unknown.' : undefined),
+      sameFile: others.filter(id => managed.includes(id)), leftOutReads: others.find(id => !managed.includes(id)) }];
+  });
 }
 type Destination = Awaited<ReturnType<typeof destinations>>[number];
 /** The files a save may write: not one a tool left out reads too. */
@@ -197,9 +215,9 @@ export async function instructionFilesNow(context: ShareContext, snapshots: Snap
   const bound = await destinations(context, snapshots);
   const files = await Promise.all(bound.map(async entry => {
     const { snapshot, path, sameFile, leftOutReads } = entry;
-    let blocked = entry.blocked ?? (leftOutReads && linkedOut(path, leftOutReads)), text;
+    let blocked = base.problem ?? entry.blocked ?? (leftOutReads && linkedOut(path, leftOutReads)), text;
     try { if (!entry.blocked) text = await checkedText(path); }
-    catch (error) { blocked = plainError(error); }
+    catch { blocked = `Could not read ${basename(path)} as a complete UTF-8 file.`; }
     const tool = snapshot.harness;
     const held = baseState(text ?? '', readersOfFile(tool, sameFile), base, entry.location);
     return { ...entry, tool, blocked, exists: text !== undefined, text: text ?? '', hash: hashOf(text), base: baseIfInvolved(held) };
@@ -211,11 +229,11 @@ export async function instructionFilesNow(context: ShareContext, snapshots: Snap
 export async function instructionsView(context: ShareContext, snapshots: Snapshot[], withParts = false, recover = true): Promise<InstructionFile[]> {
   const files: InstructionFile[] = [];
   const read = await instructionFilesNow(context, snapshots, recover && (await writeAccess(context)).allowed);
-  for (const { snapshot, tool, path, text, hash, exists, readers, notes, sameFile, blocked, leftOutReads, base } of read.files) {
+  for (const { snapshot, tool, path, text, hash, exists, readers, notes, sameFile, blocked, leftOutReads, location, base } of read.files) {
     if (sameFile.length) notes.push(`This is the same file as ${toolList(sameFile)} reads (a link), so they get the same base instructions.`);
     if (leftOutReads) notes.push(`This is the same file as ${toolName(leftOutReads)} reads (a link), and ${toolName(leftOutReads)} is left out of Central Knot here, so it can’t be saved from here.`);
     else if (blocked) notes.push(blocked);
-    files.push({ tool, path, exists, text, hash, readers, notes, blocked, nextStep: 'Start a new session to use the change.',
+    files.push({ tool, path, exists, text, hash, readers, notes, blocked, location, leftOutReads, nextStep: 'Start a new session to use the change.',
       versions: describe(await shelf(context.home, tool), text), base, sameFile,
       ...(withParts ? { parts: await instructionParts(context, tool, snapshot.root, path, text) } : {}),
       ...await sessionSettings(tool, snapshot.root, context.home) });
@@ -231,9 +249,12 @@ export async function instructionsView(context: ShareContext, snapshots: Snapsho
 /** Saves one tool's file: only if it still holds what was opened, keeping the text it replaces first. `restoring`: an earlier
  *  version put back (or a save undone; a take-out passes false); when its base copy is a base text Central Knot kept, base-tools.json records it as that tool's copy, so it
  *  reads as an older base rather than an edit made there. */
-export async function saveInstruction(context: ShareContext, snapshots: Snapshot[], tool: HarnessId, text: string, expected: string, restoring = false, openedPath?: string): Promise<InstructionSave> {
+export async function saveInstruction(context: ShareContext, snapshots: Snapshot[], tool: HarnessId, text: string, expected: string,
+  restoring = false, written?: (file: BaseWritten) => void, openedPath?: string, location?: string): Promise<InstructionSave> {
   const access = await writeAccess(context);
   if (!access.allowed) return { stopped: access.reason };
+  const { problem: unreadable } = await readBase(context.home);
+  if (unreadable) return { stopped: unreadable };
   // Only a tool managed in this home: a save never recreates the folder of a tool that has gone, nor writes in one left out.
   const snapshot = snapshots.find(entry => entry.harness === tool);
   if (!snapshot || !isPresent(snapshot)) return { stopped: 'That tool is not in this home.' };
@@ -244,7 +265,7 @@ export async function saveInstruction(context: ShareContext, snapshots: Snapshot
   if (shared) return { stopped: `${linkedOut(path, shared)}, so nothing was saved.` };
   let current;
   try { current = await checkedText(path); } catch (error) { return { stopped: plainError(error) }; }
-  if ((openedPath && path !== openedPath) || hashOf(current) !== expected) return { stopped: 'The file changed since you opened it, so nothing was saved. Read it again and redo the edit.' };
+  if ((openedPath && path !== openedPath) || (location && location !== target.location) || hashOf(current) !== expected) return { stopped: 'The file changed since you opened it, so nothing was saved. Read it again and redo the edit.' };
   if (current === text) return { saved: false };
   try { await keepAndWrite(context.home, tool, path, text, current); }
   catch (error) {
@@ -252,6 +273,7 @@ export async function saveInstruction(context: ShareContext, snapshots: Snapshot
   }
   const copy = splitBase(text).copy;
   const problem = restoring ? await recordRestoredCopy(context, snapshots, tool, copy) : undefined;
+  written?.({ tool, path, before: current ?? null, afterHash: sha256(text) });
   return { saved: true, problem };
 }
 
@@ -262,6 +284,7 @@ export async function saveInstruction(context: ShareContext, snapshots: Snapshot
  */
 async function recordRestoredCopy(context: ShareContext, snapshots: Snapshot[], tool: HarnessId, copy: string | undefined): Promise<string | undefined> {
   const base = await readBase(context.home);
+  if (base.problem) return base.problem;
   const destination = (await destinations(context, snapshots)).find(entry => entry.snapshot.harness === tool);
   const readers = readersOfFile(tool, destination?.sameFile ?? []);
   if (!readers.some(reader => base.list.tools.includes(reader))) return undefined;
@@ -277,9 +300,14 @@ async function recordRestoredCopy(context: ShareContext, snapshots: Snapshot[], 
 }
 
 /** Keeps a file's text as an earlier version on its shelf. */
-async function keep(home: string, shelf: Shelf, current: string) {
+async function keep(home: string, shelf: Shelf, current: string, retry = false) {
   const folder = versionsFolder(home, shelf);
   await mkdir(folder, { recursive: true });
+  // An unwritable file may wait for many polls. One byte-identical backup covers every retry.
+  if (retry) {
+    const latest = (await readdir(folder)).filter(name => name.endsWith('.md')).sort().at(-1);
+    if (latest && await readText(join(folder, latest)) === current) return;
+  }
   // Two writes in one millisecond (a base apply) still get their own names.
   for (let at = Date.now(); ; at++) {
     try { await writeFile(join(folder, `${at}-${sha256(current).slice(0, 12)}.md`), current, { flag: 'wx' }); return; }
@@ -287,8 +315,8 @@ async function keep(home: string, shelf: Shelf, current: string) {
   }
 }
 /** Keeps the text a write replaces as an earlier version, then writes only if the file still holds it. */
-async function keepAndWrite(home: string, shelf: Shelf, path: string, text: string, current: string | undefined) {
-  if (current !== undefined) await keep(home, shelf, current);
+async function keepAndWrite(home: string, shelf: Shelf, path: string, text: string, current: string | undefined, retry = false) {
+  if (current !== undefined) await keep(home, shelf, current, retry);
   await mkdir(dirname(path), { recursive: true });
   await writeFileChecked(path, text, current);
 }
@@ -324,10 +352,11 @@ export async function applyBase(context: ShareContext, snapshots: Snapshot[], re
   if (!access.allowed) return { stopped: access.reason, written: [], left: [] };
   const baseChanged = { stopped: 'The base instructions changed outside Central Knot since the review, so nothing was saved.', changed: true, written: [], left: [] };
   const stored = await readBase(context.home, true);
+  if (stored.problem) return { stopped: stored.problem, written: [], left: [] };
   if (hashOf(stored.raw) !== request.expected || (request.revision !== undefined && request.revision !== stored.revision)) return baseChanged;
   if ((await readRecord(context.home)).problem) return { ...baseChanged, stopped: 'The tool settings could not be read.' };
   if (brokenBlock(request.text) || splitBase(request.text).copy !== undefined)
-    return { ...baseChanged, stopped: 'Use shared text without Central Knot section markers.' };
+    return { stopped: 'Use shared text without Central Knot section markers.', written: [], left: [] };
   const all = await destinations(context, snapshots), bound = writable(all);
   // One physical file is chosen when any tool reading it is.
   const follows = request.all ?? (stored.list.all && bound.every(entry => request.tools.includes(entry.snapshot.harness)));
@@ -335,8 +364,9 @@ export async function applyBase(context: ShareContext, snapshots: Snapshot[], re
   if (Object.keys(request.seen).some(tool => !all.some(entry => entry.snapshot.harness === tool))) return baseChanged;
   const files = await reviewedFiles(bound, request.seen);
   if ('changed' in files) return { stopped: `${basename(files.changed)} changed since the review, so nothing was saved.`, changed: true, written: [], left: [] };
-  if (pass && (pass.draft() || all.some(entry => entry.blocked || (chosen.has(entry.snapshot.harness) && !request.seen[entry.snapshot.harness]))))
-    return baseChanged;
+  if (pass && (pass.draft() || all.some(({ snapshot, blocked }) => (follows || request.tools.includes(snapshot.harness))
+      && (blocked || !request.seen[snapshot.harness])))) return baseChanged;
+  if (follows && request.revision !== undefined && bound.some(entry => !request.tools.includes(entry.snapshot.harness))) return baseChanged;
   if (request.retainDraft && request.retainDraft !== stored.text && request.retainDraft !== request.text)
     await keep(context.home, 'base', request.retainDraft);
   let baseNow: string | undefined;
@@ -371,7 +401,7 @@ export async function applyBase(context: ShareContext, snapshots: Snapshot[], re
     const unchanged = current === undefined ? !next : next === current;
     if (!unchanged) {
       // A failed write keeps the tool's records, so a retry still knows what Central Knot wrote and left there.
-      try { await keepAndWrite(context.home, tool, path, next, current); }
+      try { await keepAndWrite(context.home, tool, path, next, current, pass?.outcome.trigger === 'catch-up'); }
       catch (error) {
         // A failed keep-local must never be retried as an ordinary block replacement, erasing the added line.
         if (pass?.outcome.trigger === 'keep' && pass.outcome.origins.includes(tool) && held.copy !== undefined)
@@ -379,7 +409,7 @@ export async function applyBase(context: ShareContext, snapshots: Snapshot[], re
         result.left.push({ tool, why: changedMeanwhile(error) ? 'edited' : 'failed' });
         continue;
       }
-      result.written.push({ tool, path, before: current ?? null, afterHash: sha256(next) });
+      result.written.push({ tool, path, location, before: current ?? null, afterHash: sha256(next) });
       pass?.outcome.recipients.push(...readers);
     }
     // Taken off with nothing of its own: the base stays in the file as plain text (never emptied), and that text is remembered.
@@ -395,22 +425,32 @@ export async function applyBase(context: ShareContext, snapshots: Snapshot[], re
   result.undo!.files = result.written;
   // The files are written either way; a list that could not be saved is said, and Undo still puts the files back.
   if (pass) {
+    // A failed retry that wrote nothing must not advance the list revision or dismiss a manual Undo.
+    if (pass.outcome.trigger === 'catch-up' && !result.written.length && result.left.length) return result;
     result.activity = pass.outcome;
     pass.outcome.left = result.left;
+    pass.outcome.written = result.written.map(({ tool, path, afterHash }) => ({ tool, path, afterHash }));
     // A retry or a later tool catching up does not supersede recovery of the shared edit.
     const previous = stored.list.last;
     const retry = pass.outcome.trigger === 'catch-up' && previous?.after === request.text;
-    list.last = retry ? previous : pass.outcome;
-    if (retry && !result.written.length && listText(list) === stored.record) {
+    if (pass.outcome.trigger === 'catch-up' && !result.written.length && !result.left.length) {
+      // Binding an already matching pre-upgrade file is bookkeeping, never an event.
+      list.last = previous;
       result.activity = undefined;
-      return result;
-    }
+    } else if (retry) {
+      const updated = pass.outcome.recipients;
+      list.last = { ...previous, recipients: [...new Set([...previous.recipients, ...updated])],
+        left: previous.left.filter(entry => !updated.includes(entry.tool)) };
+    } else list.last = pass.outcome;
   }
   try {
     await writeBaseList(context.home, list, stored.record);
     result.undo!.revision = sha256(listText(list));
   }
-  catch (error) { result.problem = `The list of tools that get the base could not be saved: ${plainError(error)} The files above were written.`; }
+  catch (error) {
+    result.problem = `The list of tools that get the base could not be saved: ${plainError(error)} The files above were written.`;
+    if (result.activity) { result.activity.problem = result.problem; delete result.activity.recoveryId; }
+  }
   return result;
 }
 
@@ -460,7 +500,8 @@ export async function undoBase(context: ShareContext, snapshots: Snapshot[], und
   if (!access.allowed) return { stopped: access.reason, written: [], left: [] };
   // The base edited since (in Central Knot or in base.md itself) stays: an Undo never overwrites newer work.
   const baseChanged = { stopped: 'The base instructions changed after that save, so nothing was undone. Earlier versions of the base and of each file are still kept.', written: [], left: [] };
-  const { raw, list: now, record, revision } = await readBase(context.home, true);
+  const { raw, list: now, record, revision, problem } = await readBase(context.home, true);
+  if (problem) return { stopped: problem, written: [], left: [] };
   if (hashOf(raw) !== undo.baseHash || (undo.revision && undo.revision !== revision) || (await readRecord(context.home)).problem) return baseChanged;
   try { await storeBaseText(context.home, undo.text, raw); } catch (error) { return storeFailure(error, baseChanged); }
   const all = await destinations(context, snapshots), bound = writable(all);
@@ -472,6 +513,14 @@ export async function undoBase(context: ShareContext, snapshots: Snapshot[], und
     const snapshot = snapshots.find(entry => entry.harness === file.tool);
     const path = file.path;
     if (!snapshot || relative(snapshot.root, path).startsWith('..')) { result.left.push({ tool: file.tool, why: 'failed' }); continue; }
+    if (file.location) {
+      const target = bound.find(entry => entry.snapshot.harness === file.tool);
+      // An override may have appeared. Verify the original file independently in that case.
+      const landing = await landingOf(path);
+      const location = target?.path === path ? target.location
+        : landing && binding(await landingOf(context.home) ?? context.home, landing, [file.tool]);
+      if (location !== file.location) { result.left.push({ tool: file.tool, why: 'edited' }); continue; }
+    }
     const current = await checkedText(path).catch(() => undefined);
     if (current === undefined || sha256(current) !== file.afterHash) { result.left.push({ tool: file.tool, why: 'edited' }); continue; }
     try {
@@ -514,7 +563,11 @@ export async function instructionVersion(context: ShareContext, tool: Shelf, id:
  */
 export function repoBase(context: ShareContext, snapshots: () => Promise<Snapshot[]>) {
   return {
-    read: async () => (await readBase(context.home)).raw,
+    read: async () => {
+      const base = await readBase(context.home);
+      if (base.problem) throw new Error(base.problem);
+      return base.raw;
+    },
     apply: async (text: string | undefined) => {
       const tools = await snapshots();
       const [base, files] = await Promise.all([baseView(context), instructionsView(context, tools)]);

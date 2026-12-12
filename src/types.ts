@@ -291,7 +291,7 @@ export interface DesktopApi {
   openExternal(url: string): Promise<void>;
   /** `restoring`: an earlier version put back (or a save undone): its base copy is judged again, counting as one Central Knot
    *  wrote only when it matches a base text Central Knot kept; otherwise it stays protected as an edit. */
-  saveInstruction(tool: HarnessId, text: string, expected: string, home: string, restoring?: boolean, path?: string): Promise<InstructionSave>;
+  saveInstruction(tool: HarnessId, text: string, expected: string, home: string, restoring?: boolean, path?: string, location?: string): Promise<InstructionSave>;
   instructionVersion(tool: HarnessId | 'base', id: string): Promise<string | undefined>;
   /** The base instructions and the tools that get them (INS-03). */
   instructionBase(): Promise<BaseView | null>;
@@ -1419,6 +1419,9 @@ export interface InstructionFile {
   text: string;
   /** Of the text opened, so a save writes only over what was seen. '' when there is no file yet. */
   hash: string;
+  /** Fingerprint of the physical file and readers, checked at save time. */
+  location?: string;
+  leftOutReads?: HarnessId;
   /** An unreadable file or a link also read by an unmanaged tool cannot be written. */
   blocked?: string;
   /** Who reads this file. */
@@ -1480,6 +1483,7 @@ export interface InstructionSave { stopped?: string; saved?: boolean; problem?: 
 
 /** The base instructions: one text Central Knot keeps in every chosen tool's file, after that tool's own text. */
 export interface BaseView {
+  problem?: string;
   /** A new shared editor starts with all present and future managed tools. Older lists are fixed. */
   all?: boolean;
   revision?: string;
@@ -1517,7 +1521,7 @@ export interface BaseResult { stopped?: string; /** Stopped because the base or 
   activity?: InstructionSync;
   undo?: BaseUndo }
 /** One file written: where, the text before (null: the write created it) and the hash of the text after. */
-export interface BaseWritten { tool: HarnessId; path: string; before: string | null; afterHash: string }
+export interface BaseWritten { tool: HarnessId; path: string; location?: string; before: string | null; afterHash: string }
 /**
  * What Central Knot keeps beside base.md: which tools get the base; for each, the hash of the base copy it last wrote into that
  * tool's file (a copy matching it but not the base is just older; anything else was edited there); and, for each tool taken off
@@ -1536,6 +1540,16 @@ export interface BaseList {
  * Recent events can retain earlier outcomes, but an older id can never recover over a subsequent change. */
 export interface InstructionSync {
   id: string;
+  /** Compatible with the configuration observer. The origin was observed, written contains only confirmed writes. */
+  kind: 'instructions';
+  action: 'automatic' | 'undo' | 'shared';
+  tool?: HarnessId;
+  path?: string;
+  sourceHash?: string;
+  written: Pick<BaseWritten, 'tool' | 'path' | 'afterHash'>[];
+  local: HarnessId[];
+  recoveryId?: string;
+  problem?: string;
   at: string;
   trigger: 'outside' | 'catch-up' | 'undo' | 'keep';
   before: string;

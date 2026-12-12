@@ -15,6 +15,7 @@
 // Sync once reports just its own passes (syncOnceReport), with each kind's results still apart.
 // The other three one-time migrations run as each library is opened (skillstore.ts, serverstore.ts, agentstore.ts
 // openLibrary): only in memory for a reader such as the pages' views, and written by the first pass that may write.
+import type { InstructionPass } from './instructionpass.ts';
 import { groupBy, noticeNames, plural, tookInCount } from './model.ts';
 import { rowNames, toolList, toolName } from './words.ts';
 import { libraryWords, sentences } from './libraryrow.ts';
@@ -149,9 +150,17 @@ export const takenInReloads = (passes: NonNullable<HomePass['synced']>[]): Reloa
  * For each tool its last result decides whether a refusal still stands. A deleted-by-hand notice says what turned Off
  * when no copy result already describes the removal. What was done goes in the sentence, folded past three items; each
  * refusal in a tool is a reason of its own, never folded. */
-export function syncOnceReport(passes: NonNullable<HomePass['synced']>[], stopped?: string) {
+export function syncOnceReport(passes: NonNullable<HomePass['synced']>[], stopped?: string, instructions: InstructionPass[] = []) {
   const completed: { text: string; taken: boolean; refused: boolean }[] = [], refused: Reason[] = [], problems = new Set(passes.flatMap(pass => pass.crashes.map(crash => crash.message)));
   if (stopped) problems.add(stopped);
+  for (const { outcome } of instructions) if (outcome) {
+    const where = outcome.recipients.length ? ` in ${toolList(outcome.recipients)}` : '';
+    completed.push({ text: `Updated shared instructions${where}.`, taken: false, refused: !!outcome.left.length });
+  }
+  const notes = instructions.at(-1);
+  if (notes?.settling) problems.add('Shared instructions are still being saved.');
+  if (notes?.status === 'compare') problems.add('Shared instructions need a comparison.');
+  if (notes?.status === 'blocked') problems.add(notes.stopped ?? 'Some instruction files could not be synced.');
   const kinds = (['skills', 'mcp', 'agents'] as const).map(kind => {
     const key = kind === 'mcp' ? 'servers' : kind;
     const runs = passes.flatMap(pass => pass[key] ?? []);

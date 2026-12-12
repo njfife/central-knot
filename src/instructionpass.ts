@@ -3,7 +3,7 @@
 // shared text has a reliable origin and supplies the same checked save for recovery and catch-up.
 import { randomUUID } from 'node:crypto';
 import { stat } from 'node:fs/promises';
-import { blockText, brokenBlock, comparableBase, sameBase } from './basetext.ts';
+import { blockText, brokenBlock, canRecoverShared, comparableBase, sameBase } from './basetext.ts';
 import { applyBase, instructionFilesNow } from './instructions.ts';
 import { isPresent } from './presence.ts';
 import { sha256, syncsHere, type ShareContext } from './share.ts';
@@ -46,7 +46,12 @@ function requestFor({ base }: Reading, chosen: File[], text: string): BaseApply 
 function event(read: Reading, snapshots: Snapshot[], trigger: InstructionSync['trigger'], origins: HarnessId[], after: string): InstructionSync {
   const before = read.base.text;
   const excluded = snapshots.filter(isPresent).map(s => s.harness).filter(id => !targets(read).some(file => file.tool === id));
-  return { id: randomUUID(), at: new Date().toISOString(), trigger, before, after, origins, recipients: [], excluded, left: [],
+  const source = read.files.find(file => file.tool === origins[0]);
+  const local = targets(read).filter(file => file.base?.own.trim() && !file.base.leftPlain).map(file => file.tool);
+  const id = randomUUID();
+  return { id, at: new Date().toISOString(), trigger, before, after, origins, recipients: [], excluded, left: [],
+    kind: 'instructions', action: trigger === 'undo' ? 'undo' : trigger === 'keep' ? 'shared' : 'automatic',
+    tool: source?.tool, path: source?.path, sourceHash: source?.hash, written: [], local, recoveryId: trigger === 'outside' ? id : undefined,
     addition: trigger === 'outside' && origins.length === 1 ? addedLine(before, after) : undefined };
 }
 
@@ -54,9 +59,11 @@ function event(read: Reading, snapshots: Snapshot[], trigger: InstructionSync['t
  * An intact but unrelated block (e.g. a new override) must be compared before any reconstruction. */
 export async function instructionPass(context: ShareContext, snapshots: Snapshot[], active: boolean, draft: () => boolean): Promise<InstructionPass> {
   const read = await instructionFilesNow(context, snapshots);
-  const { base, files } = read;
-  const seen = sha256(JSON.stringify([context.home, base.revision, base.text,
+  const { base } = read;
+  const signature = ({ base, files }: Reading) => sha256(JSON.stringify([context.home, base.revision, base.text, base.problem,
     files.map(file => [file.tool, file.path, file.location, file.hash, file.blocked, file.sameFile])]));
+  const seen = signature(read);
+  if (base.problem) return { seen, status: 'blocked', stopped: base.problem };
   if (!active || !base.text.trim()) return { seen };
   const chosen = targets(read);
   if (!chosen.length) return { seen };
@@ -66,7 +73,8 @@ export async function instructionPass(context: ShareContext, snapshots: Snapshot
   const copies = new Set(edits.map(file => comparableBase(file.base!.copy!)));
   if (copies.size > 1 || eligible.some(needsChoice) || (edits.length && draft())) return { seen, status: 'compare' };
   if (draft()) return { seen };
-  const waiting = eligible.some(file => !file.base?.issue && (file.base?.state === 'older'
+  const waiting = eligible.some(file => !file.base?.issue && ((file.base?.state === 'same' && !base.list.locations?.[file.tool])
+    || file.base?.state === 'older'
     || (file.base?.state === 'missing' && base.list.all) || (base.list.all && !base.list.tools.includes(file.tool))));
   if (!edits.length && !waiting) return { seen };
   if (!await syncsHere(context)) return { seen };
@@ -80,7 +88,9 @@ export async function instructionPass(context: ShareContext, snapshots: Snapshot
   const request = requestFor(read, chosen, text);
   const result = await applyBase(context, snapshots, request, { outcome, draft });
   if (result.stopped) return { seen, stopped: result.stopped, status: 'blocked' };
-  return { seen, outcome: result.activity, stopped: result.problem, status: result.problem || result.left.length ? 'blocked' : 'updated' };
+  const final = result.activity || !result.left.length ? await instructionFilesNow(context, snapshots).then(signature, () => 'unreadable') : seen;
+  if (!result.activity && !result.problem && !result.left.length) return { seen: final };
+  return { seen: final, outcome: result.activity, stopped: result.problem, status: result.problem || result.left.length ? 'blocked' : 'updated' };
 }
 
 /** Recover only the current shared change. A later shared edit, draft, lost origin or changed link invalidates the action.
@@ -88,12 +98,11 @@ export async function instructionPass(context: ShareContext, snapshots: Snapshot
 export async function recoverInstruction(context: ShareContext, snapshots: Snapshot[], id: string, action: 'undo' | 'keep',
   draft: () => boolean): Promise<BaseResult> {
   const stopped = { stopped: 'Shared instructions changed or are unavailable. Compare the current files first.', written: [], left: [] };
-  if (draft() || !await syncsHere(context)) return stopped;
+  if (draft()) return { ...stopped, stopped: 'Save or discard the open instruction drafts before recovery.' };
+  if (!await syncsHere(context)) return stopped;
   const read = await instructionFilesNow(context, snapshots);
   const last = read.base.list.last, chosen = targets(read);
-  if (!last || last.id !== id || last.trigger !== 'outside' || last.after !== read.base.text || !last.before.trim()
-    || chosen.some(file => file.blocked || file.base?.issue || file.base?.state !== 'same')
-    || ![...last.origins, ...last.recipients].every(id => chosen.some(file => file.tool === id))) return stopped;
+  if (read.base.problem || !last || last.id !== id || last.after !== read.base.text || !canRecoverShared(last, chosen)) return stopped;
   const request = requestFor(read, chosen, last.before);
   if (action === 'keep') {
     const source = chosen.find(file => file.tool === last.origins[0]);

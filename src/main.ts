@@ -41,7 +41,7 @@ import { agentToolFile, agentVersion, agentsView, applyAgents, restoreAgent } fr
 import { agentsFolder } from './agentfiles.ts';
 import { isClearedSwitch, libraryEntry } from './historyactions.ts';
 import { instructionPass, recoverInstruction, type InstructionPass } from './instructionpass.ts';
-import { applyBase, instructionFiles, baseView, instructionsView, instructionVersion, repoBase, saveInstruction, undoBase } from './instructions.ts';
+import { applyBase, instructionFiles, sharedInstructionFiles, baseView, instructionsView, instructionVersion, repoBase, saveInstruction, undoBase } from './instructions.ts';
 import { clearDraftFolders, draftSources, draftTools, promptNow, writeDraft } from './draftbase.ts';
 import { registerMarketplaces } from './marketplaces.ts';
 import { connectRepo, disconnectRepo, pullRepo, pushRepo, repoItemFile, repoView, undoPulledBase, undoSettingsChange } from './gitrepo.ts';
@@ -594,8 +594,9 @@ async function syncOnce(home: unknown) {
       const stopped = !access.allowed ? access.reason : 'reason' in gate ? gate.reason : undefined;
       const synced = passes.flatMap(pass => pass.synced ?? []);
       const runChanged = (run: { writes: number; notices?: unknown[] } | undefined) => !!run && (run.writes > 0 || !!run.notices?.length);
-      const did = synced.some(pass => runChanged(pass.skills) || runChanged(pass.servers) || runChanged(pass.agents));
-      return { view, did, ...syncOnceReport(synced, stopped) };
+      const instructions = passes.flatMap(pass => pass.instructions ?? []);
+      const did = instructions.some(pass => !!pass.outcome) || synced.some(pass => runChanged(pass.skills) || runChanged(pass.servers) || runChanged(pass.agents));
+      return { view, did, ...syncOnceReport(synced, stopped, instructions) };
     });
   } finally { syncOnceRunning = false; refreshTray(); }
 }
@@ -698,7 +699,10 @@ async function pass(snapshots: Snapshot[], explicit = false, forView = false): P
   const before = await toolsSeenBefore(shared, managed);
   const { synced, seen, seenFailed, profilesFailed, partsFailed, partsWait, untouched } = await homePass(shared, managed, syncOn || explicit, pluginNow);
   const instructions = await instructionPass(shared, snapshots, !!synced, instructionDraftActive)
-    .catch((error: unknown) => { logFailure('instruction sync', error); return undefined; });
+    .catch((error: unknown): InstructionPass => {
+      logFailure('instruction sync', error);
+      return { seen: 'unreadable', status: 'blocked', stopped: plainError(error) };
+    });
   // Integration point for Recent events: instructions.outcome is available once per operation, inside this turn.
   if (before) await keepToolsSeen(await observe(shared, before, managed, since, synced));
   partsWaiting = partsWait;
@@ -1227,12 +1231,14 @@ async function startWatching() {
   const settings = [...new Set([...mcpTools.map(id => mcpFile(shared, id)), ...harnessIds.map(id => switchPath(shared, id))])];
   const records = pluginTools.flatMap(tool => pluginRecordFiles(shared, tool)).filter(file => !settings.includes(file));
   const notes = harnessIds.flatMap(tool => instructionFiles[tool].map(name => join(toolConfigRoot(shared, tool), name)));
-  const files = [...settings, ...records, ...notes], quiet = [noSwitch, ...records, ...notes];
+  const controls = sharedInstructionFiles(shared.home);
+  const files = [...settings, ...records, ...notes, ...controls], quiet = [noSwitch, ...records, ...notes, ...controls];
   for (const folder of new Set(files.map(file => dirname(file)))) {
     const names = new Set(files.filter(file => dirname(file) === folder).map(file => basename(file)));
     try { watchers.push(watch(folder, { persistent: false }, (_event, name) => { if (!name || names.has(name)) nudge(!name || !quiet.includes(join(folder, name))); })); } catch {
       // Not there: polling covers it, and a plugin record's folder is watched for.
       if (records.some(file => dirname(file) === folder)) watchFor(folder);
+      if (controls.some(file => dirname(file) === folder)) { watchFor(folder); watchFor(dirname(folder)); }
     }
   }
   for (const root of roots) {
@@ -1461,9 +1467,12 @@ function createWindow(show: boolean) {
       });
     } else leaveDock();
   });
-  window.on('closed', () => { log('window closed'); leaveDock(); });
+  window.on('closed', () => { instructionDraftHomes.clear(); log('window closed'); leaveDock(); });
   window.webContents.on('did-start-loading', () => { instructionDraftHomes.clear(); });
-  window.webContents.on('render-process-gone', (_event, details) => log(`page process gone: ${details.reason}`));
+  window.webContents.on('render-process-gone', (_event, details) => {
+    instructionDraftHomes.clear();
+    log(`page process gone: ${details.reason}`);
+  });
   windowShown = show;
   window.webContents.on('did-finish-load', () => { log('page loaded'); if (windowShown) send('window:shown'); });
   // Coming back to the window is when a change made in the system's own settings (Login Items, Startup apps) shows: the menus
@@ -1813,8 +1822,8 @@ app.whenReady().then(async () => {
     return (await agentToolFile(shared, await managedNow(shared, await readFor(handoff.id)), home, key, tool)) ?? null;
   });
   handle('instructions:view', async (readId, readOnly) => (current && (readOnly !== true || handoff.home === current.home) ? instructionsView(context(), await readFor(readId as number | undefined, readOnly === true), true, readOnly !== true) : null));
-  handle('instructions:save', async (tool, text, expected, home, restoring, path) => (home === current?.home && isTool(tool) && typeof text === 'string' && typeof expected === 'string'
-    ? saveInstruction(context(), await read(), tool, text, expected, restoring === true, typeof path === 'string' ? path : undefined)
+  handle('instructions:save', async (tool, text, expected, home, restoring, path, location) => (home === current?.home && isTool(tool) && typeof text === 'string' && typeof expected === 'string'
+    ? saveInstruction(context(), await read(), tool, text, expected, restoring === true, undefined, typeof path === 'string' ? path : undefined, typeof location === 'string' ? location : undefined)
     : { stopped: notOpenHome }));
   handle('instructions:version', async (tool, id) => (current && (tool === 'base' || isTool(tool)) && typeof id === 'string' ? instructionVersion(context(), tool, id) : undefined));
   // The tools that can write a draft are this computer's own, whichever home is on screen: the draft is written from the text

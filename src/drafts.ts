@@ -10,7 +10,7 @@ import type { HarnessId } from './types.ts';
  */
 export interface InstructionDraft {
   tool: HarnessId;
-  from: { home: string; path: string; text: string };
+  from: { home: string; path: string; text: string; location?: string };
   text: string;
   hash: string;
   stage: 'edit' | 'review';
