@@ -120,21 +120,20 @@ function writeFact(sync: SyncView): { glyph: IconName; text: string; short?: str
 function syncSwitch(home: HomeView) {
   // The accessible name always matches Settings, including the narrow header with a notice.
   const label = h('span.sync-label', {}, 'Automatic sync');
-  // With no tool managed there is nothing to sync: the switch is shown, not offered.
-  if (!home.sync.managed.length) {
-    return h('span.status-item.sync-switch.sync-paused', { id: 'sync-switch', role: 'switch', 'aria-checked': 'false', 'aria-disabled': 'true', title: `${noToolManagedSentence(home)} So there is nothing to sync.` },
-      label, h('span.sync-track.idle', { 'aria-hidden': 'true' }, h('span.sync-knob')), h('span.sync-state', {}, 'Nothing to sync'));
-  }
-  if (!home.sync.access.allowed) {
-    return h('span.status-item.sync-switch.sync-paused', { id: 'sync-switch', role: 'switch', 'aria-checked': 'false', 'aria-disabled': 'true', title: home.sync.access.reason ?? 'Preview only: nothing is written here' },
-      label, h('span.sync-track.idle', { 'aria-hidden': 'true' }, h('span.sync-knob')), h('span.sync-state', {}, 'Paused'));
+  if (!home.sync.managed.length || !home.sync.access.allowed) {
+    const empty = !home.sync.managed.length;
+    const title = empty ? `${noToolManagedSentence(home)} So there is nothing to sync.` : home.sync.access.reason ?? 'Preview only: nothing is written here';
+    return h('span.status-item.sync-switch.sync-paused', {
+      id: 'sync-switch', role: 'switch', 'aria-checked': 'false', 'aria-disabled': 'true', 'aria-label': 'Automatic sync', 'aria-description': title, title,
+    }, label, h('span.sync-track.idle', { 'aria-hidden': 'true' }, h('span.sync-knob')), h('span.sync-state', {}, empty ? 'Nothing to sync' : 'Paused'));
   }
   const gate = home.sync.gate;
   const paused = home.syncOn && (gate.state === 'stopped' || gate.state === 'needs-resume') ? gate.reason : undefined;
   const idle = home.syncOn && !anythingOn();
+  const starts = home.sync.syncEverything ? 'something turns up in a tool' : 'you turn something on';
   const diff = `The ‘${autoAddName}’ setting controls whether new items found in tools are added.`;
   const title = paused ? `Automatic sync is on but paused. ${paused} Click to turn Automatic sync off.`
-    : idle ? `Automatic sync is on: starts once ${home.sync.syncEverything ? 'something turns up in a tool' : 'you turn something on'}, keeping items in Central Knot in step across tools. ${diff} Click to turn Automatic sync off.`
+    : idle ? `Automatic sync is on: starts once ${starts}, keeping items in Central Knot in step across tools. ${diff} Click to turn Automatic sync off.`
     : home.syncOn ? `Automatic sync is on: keeps items already in Central Knot in step across tools on its own. ${diff} Click to turn Automatic sync off.`
     : `Automatic sync is off: edits to items in Central Knot wait until you turn it on or use Sync once. ${diff} Click to turn Automatic sync on.`;
   return h(`button.status-item.sync-switch${paused ? '.sync-blocked' : ''}`, {
@@ -148,9 +147,7 @@ function renderStatus() {
   const home = state.home;
   const write = home && writeFact(home.sync);
   region('status-facts').replaceChildren(
-    home
-      ? homeChooser(home)
-      : h('span.status-item.status-home', {}, icon('eye', 14), state.busy ? 'Reading…' : 'No home read'),
+    homeChooser(home),
     write ? h(`span.status-item${write.tone ? `.${write.tone}` : ''}`, { title: write.text }, icon(write.glyph, 14),
       h('span.status-clip.fact-long', {}, write.text), write.short ? h('span.status-clip.fact-short', {}, write.short) : null) : '',
     // The profile in use is always in sight, after the home and where it writes, and one click away from switching.

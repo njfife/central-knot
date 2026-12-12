@@ -25,7 +25,8 @@ import { detectionLine, goHarness, kindNotUsed, kindUnreadText, partsOf, plugins
 import { anyOn, kindSource } from './itemrow.ts';
 import { asksWhichCopy, inLibrary, waitsForSync } from './libraryrow.ts';
 import { OVERVIEW_MANAGE, askManage, closeQuestion, manageLocked, manageOverviewFile, manageQuestion, manageTool, pairOverviewFile, resumeWords } from './managecard.ts';
-import { OPENCODE_SHARED_NOTE, firstReadingRuns, kindGlyph, libraryCopyQuestion, openCodeReadsFromClaude, openKind, outcomeBand, problemNodes, problemsBesideStop, resumeBand, showInFolder, unusedCount, usageOnShow, usageSums } from './matrix.ts';
+import { OPENCODE_SHARED_NOTE, firstReadingRuns, kindGlyph, libraryCopyQuestion, openCodeReadsFromClaude, openKind,
+  outcomeBand, problemNodes, problemsBesideStop, resumeBand, showInFolder, unusedCount, usageOnShow, usageSums } from './matrix.ts';
 import { dayAndTime, dayWords, plural } from './model.ts';
 import { noToolsLead, notRead, previewReason } from './pages.ts';
 import { rowCount } from './pluginrows.ts';
@@ -455,7 +456,8 @@ function toolsTable(home: HomeView, file: ReturnType<typeof manageOverviewFile>,
   });
   if (home.home !== otherAppsHome) { otherAppsHome = home.home; otherAppsOpen = false; }
   const modeMark = home.mode !== 'actual' ? h('span.tools-note-mode', { 'data-info-block': true }, home.mode === 'fixture' ? 'Practice copy' : 'A folder',
-    infoMark('tools-mode-info', home.mode === 'fixture' ? 'Practice copy' : 'Folder home', `Installed apps aren’t checked here. Switch to ${realHomeName} in the home menu to see their versions.`)) : null;
+    infoMark('tools-mode-info', home.mode === 'fixture' ? 'Practice copy' : 'Folder home',
+      `Installed apps aren’t checked here. Switch to ${realHomeName} in the home menu to see their versions.`)) : null;
   const apps = home.otherApps ?? [];
   const otherApps = apps.length ? fold({ id: 'other-apps', toggleId: 'other-apps-toggle', open: otherAppsOpen,
     label: `Also on ${thisMachine}: ${apps.map(app => app.name).join(', ')}`, onToggle: open => { otherAppsOpen = open; rerender(); } },

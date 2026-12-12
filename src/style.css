@@ -188,6 +188,7 @@ ul { list-style: none; }
 
 #nav { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: thin; padding: 6px 10px 8px; display: flex; flex-direction: column; gap: 20px; }
 #primary-pages, #tool-links, #utilities, .tool-shortcuts { display: grid; grid-template-columns: minmax(0, 1fr); gap: 3px; }
+#tool-links:empty, #utilities:empty, #primary-pages:empty { display: none; }
 #utilities, #tool-links { border-top: 1px solid var(--shell-rule); padding-top: 12px; }
 #utilities { margin-top: auto; }
 .nav-row, .home-row, .tool-link {
@@ -240,13 +241,14 @@ ul { list-style: none; }
 .scope-note, .scope-item span { color: var(--shell-secondary); font-size: 12px; line-height: 17px; }
 .scope-note { padding: 2px 8px 8px; }
 .scope-toggle { color: var(--shell-secondary); font-size: 12.5px; white-space: nowrap; }
+.scope-short { display: none; }
 .scope-stack { display: flex; }
 .scope-stack:not(:empty) { margin-right: 3px; }
 .scope-stack svg { background: var(--surface); border: 1px solid var(--control-line); border-radius: 50%; padding: 2px; width: 23px; height: 23px; margin-right: -3px; }
 .scope-rule:hover, .scope-item:hover, .scope-toggle:hover, button.status-home:hover { color: var(--shell-blue); background: var(--shell-current); }
 :is(.scope-rule, .scope-item, .scope-toggle, button.status-home, .event-action):focus-visible { outline: 2px solid var(--focus); outline-offset: -1px; }
 .event-actions {
-  display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; color: var(--warning); margin: 10px 16px 6px; padding: 4px 12px;
+  flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; color: var(--warning); margin: 10px 16px 6px; padding: 4px 12px;
   background: color-mix(in srgb, currentColor 7%, var(--surface)); border: 1px solid color-mix(in srgb, currentColor 28%, transparent); border-radius: 9px;
 }
 .event-action { color: var(--ink); font-size: 12.5px; }
@@ -288,12 +290,12 @@ ul { list-style: none; }
 .rail #more-pages { left: var(--rail-width); }
 .rail .wordmark, .rail :is(#primary-pages, #tool-links, #utilities, #sidebar-end) :is(.nav-label, .nav-count, .more-chevron, .tool-label) { display: none; }
 .rail :is(#primary-pages, #tool-links, #utilities, #sidebar-end) :is(.nav-row, .tool-link) { position: relative; justify-content: center; padding: 0; }
-.rail .nav-unseen { position: absolute; top: 5px; left: calc(50% + 4px); margin: 0; }
+.rail :is(#primary-pages, #utilities) .nav-unseen { position: absolute; top: 5px; left: calc(50% + 4px); margin: 0; }
 .rail #nav-mcpsignin .nav-count-warn {
   display: flex; align-items: center; justify-content: center; position: absolute; top: 2px; right: 0; min-width: 13px; height: 13px;
   padding: 0 2px; font-size: 8.5px; line-height: 1; background: var(--shell-paper); border-color: color-mix(in oklab, var(--warning) 60%, transparent); pointer-events: none;
 }
-@media (max-height: 755px) {
+@media (max-height: 770px) {
   #nav { gap: 12px; }
   #utilities, #tool-links { padding-top: 7px; }
   .brand { height: 54px; }
@@ -438,8 +440,9 @@ ul { list-style: none; }
 }
 /* Compact the same controls for the notice preview and its open card, keeping the Notices button still. */
 @container content (width < 990px) {
-  .scope-stack, .header-bar:has(.notices-control) .scope-label { display: none; }
-  .header-bar:has(.notices-control) .scope-toggle { min-width: 32px; justify-content: center; }
+  .scope-stack { display: none; }
+  .header-bar:has(.notices-control) .scope-label { display: none; }
+  .header-bar:has(.notices-control) .scope-short { display: inline; }
   .header-end { gap: 4px; }
   .page-title { font-size: 18px; }
 }
@@ -450,11 +453,9 @@ ul { list-style: none; }
   #scope-panel { right: 46px; }
   .header-bar:has(.notices-control) .sync-label { display: none; }
 }
-@container content (width < 695px) {
-  .header-bar:has(.notices-control) .sync-state { display: none; }
-}
 @container content (width < 600px) {
   .scope-label, .header-bar .sync-label { display: none; }
+  .scope-short { display: inline; }
 }
 
 #status { container: status / inline-size; height: 28px; flex: none; display: flex; align-items: center; gap: 26px; padding: 0 16px 0 24px; background: var(--chrome); border-top: 1px solid var(--line); color: var(--ink-soft); font-size: 12px; line-height: 16px; white-space: nowrap; }

@@ -2395,7 +2395,7 @@ async function manageFlow() {
   same('Cancel lets Codex’s open copy go: asked again, the question opens with no panel', await a.exists('#file-panel-harnesses'), false);
   await a.click('#manage-codex-cli-confirm');
   same('turned on again, the band names what the pass did there, in the question’s words', await a.text('.band-done .band-text'),
-    'Central Knot manages Codex now: Codex’s copy of standup is saved as a version (History can restore it), and Central Knot’s is written over it. Each change there is in History.');
+    'Central Knot manages Codex now: Codex’s copy of standup is saved as a version (History can restore it), and Central Knot’s is written over it. Each change there is in Recent events.');
   await shotAt(a, 'result-860-light', SMALLEST, 'light');
   same('turning it on put Central Knot’s version back over the hand edit: Codex holds what it held before', codex(), before);
   check('and Codex returns to its managed Skills tab', await a.exists('#harness-tab-skills[aria-selected="true"]') && !(await a.exists('#harness-codex-cli.harness-seg-out')));
@@ -2800,7 +2800,7 @@ async function manageFlow() {
   await waitHistory(wt, () => wt.exists('.band-done'));
   const histMcp = [await wt.text('.band-done .band-text'), await wt.exists('.band-done .tone-warning'), await wt.text('.band-done .band-reason'), readFileSync(truthToml, 'utf8') === brokenToml];
   check('malformed config.toml with an owed server warns in History’s band-reason with no History note',
-    (histMcp[0] ?? '').startsWith('Central Knot manages Codex now. relay wasn’t changed.') && !(histMcp[0] ?? '').includes('Each change there is in History.') && histMcp[1] === true && /config\.toml could not be read as TOML/.test(histMcp[2] ?? '') && histMcp[3] === true, histMcp);
+    (histMcp[0] ?? '').startsWith('Central Knot manages Codex now. relay wasn’t changed.') && !(histMcp[0] ?? '').includes('Each change there is in Recent events.') && histMcp[1] === true && /config\.toml could not be read as TOML/.test(histMcp[2] ?? '') && histMcp[3] === true, histMcp);
   writeFileSync(truthToml, '');
   await wt.click('#header-refresh');
   await waitHistory(wt, () => readNow(truthToml).includes('relay-server'));
@@ -2825,7 +2825,7 @@ async function manageFlow() {
   await waitHistory(wt, () => wt.exists('#header .band-done'));
   const stoppedKind = [await wt.text('#header .band-done .band-text'), await wt.exists('#header .band-done .tone-warning'), await wt.text('#header .problem-text'), existsSync(join(truthSkills, 'todo/SKILL.md'))];
   check('a kind stopped on its own record while another kind writes keeps the write, History note, warning and kind-scoped Central Knot record reason',
-    (stoppedKind[0] ?? '').includes('Central Knot manages Codex now: Central Knot’s todo is written there.') && (stoppedKind[0] ?? '').includes('Each change there is in History.') && stoppedKind[1] === true
+    (stoppedKind[0] ?? '').includes('Central Knot manages Codex now: Central Knot’s todo is written there.') && (stoppedKind[0] ?? '').includes('Each change there is in Recent events.') && stoppedKind[1] === true
       && /Central Knot’s agents record is damaged\. No agents were changed\./.test(stoppedKind[2] ?? '') && !(stoppedKind[2] ?? '').includes('Nothing was written or deleted.') && stoppedKind[3] === true, stoppedKind);
   writeFileSync(agentsRecordPath, savedAgents);
   await wt.click('#header-refresh');
@@ -2895,7 +2895,7 @@ async function manageFlow() {
       await waitHistory(wt, () => wt.exists('.band-done'));
       const histLocked = [await wt.text('.band-done .band-text'), await wt.exists('.band-done .tone-warning'), await wt.text('.band-done .band-reason'), existsSync(join(truthSkills, 'standup/SKILL.md'))];
       check('read-only skills folder Manage result warns in History’s band-reason with no History note',
-        (histLocked[0] ?? '').startsWith('Central Knot manages Codex now. standup wasn’t changed.') && !(histLocked[0] ?? '').includes('Each change there is in History.') && histLocked[1] === true && (histLocked[2] ?? '').includes(truthSkills) && histLocked[3] === false, histLocked);
+        (histLocked[0] ?? '').startsWith('Central Knot manages Codex now. standup wasn’t changed.') && !(histLocked[0] ?? '').includes('Each change there is in Recent events.') && histLocked[1] === true && (histLocked[2] ?? '').includes(truthSkills) && histLocked[3] === false, histLocked);
       await wt.click('.band-done .row-file-btn');
       await waitHistory(wt, () => wt.exists('#file-panel-history'));
       check('History Manage result band file mark opens standup’s text in one click',
@@ -2955,7 +2955,7 @@ async function manageFlow() {
       const mixRes = [await wt.text('#header .band-done .band-text'), await wt.exists('#header .band-done .tone-warning'), await wt.text('#header .problem-text'), await wt.all('#header .band-done .band-text strong.item-name', 'e.textContent'), existsSync(join(truthHome, '.codex/agents/notes.toml'))];
       check('mixed Manage result puts unchanged items in their own bolded sentence after the write and keeps History note',
         (mixRes[0] ?? '').startsWith('Central Knot manages Codex now: Central Knot’s version written there for 1 item. notes (skill) and standup weren’t changed.')
-          && (mixRes[0] ?? '').includes('Each change there is in History.') && mixRes[1] === true && (mixRes[2] ?? '').includes(truthSkills)
+          && (mixRes[0] ?? '').includes('Each change there is in Recent events.') && mixRes[1] === true && (mixRes[2] ?? '').includes(truthSkills)
           && mixRes[3].includes('notes (skill)') && mixRes[3].includes('standup') && mixRes[4] === true, mixRes);
       await shotAt(wt, 'manage-result-mixed-1316-dark', [1316, 819], 'dark');
       await shotAt(wt, 'manage-result-mixed-860-light', SMALLEST, 'light');
@@ -3071,6 +3071,7 @@ async function arrivalFlow() {
   // A first setup: three tools, nothing said; Add takes the three items in and puts them in all three.
   let a = await launch(data, released, home, onlyHere);
   same('a first setup says no tool came under management', await lines(a), []);
+  await a.click('#setup-no');
   for (const [kind, key] of [['skills', 'notes'], ['mcp', 'docs'], ['agents', 'reviewer']]) { await openKind(a, kind); await a.click(`#${rowPart('add', kind, key)}`); }
   await a.quit();
   // A home the settings keep no tools for (the last release kept none) is seeded from its records, silently.
@@ -3085,6 +3086,9 @@ async function arrivalFlow() {
   // OpenCode installed while the app was closed: said at the first pass, each copy in History, one entry's action taking its copy out.
   install(true);
   a = await launch(data, released, home, onlyHere);
+  same('a new tool is visible on launch in an established home', [await a.text('#page-title'), await a.text('#events-arrivals')], ['Recent events', 'Now managing OpenCode']);
+  await a.click('#events-arrivals');
+  same('the arrival action reveals the new tool with its leave-out button', await a.run('document.activeElement.id'), 'overview-arrived-opencode-cli-leave');
   same('OpenCode installed while the app was closed: the Overview says Central Knot manages it now, and how many items were copied there (notes is in Claude Code’s folder, which OpenCode reads)',
     await lines(a), ['overview-arrived-opencode-cli: Central Knot now manages OpenCode. Copied 2 items. Leave OpenCode out']);
   await fitsAtMinimum(a, 'the Overview with a tool that came under management');
@@ -8835,7 +8839,7 @@ async function repoBaseFlow() {
   await second.click('#repo-pull');
   await until(() => baseText('second') === 'Be concise.\n');
   check('Pull of two items preserves multi-item Undo directions in History',
-    (await second.text('.band-done') ?? '').includes('Undo any of the 2 in History.'), await second.text('.band-done'));
+    (await second.text('.band-done') ?? '').includes('Undo any of the 2 in Recent events.'), await second.text('.band-done'));
 
   same('the first home deletes the base and pushes', [await setBase(first, ''), await push(first)], ['saved', 'pushed']);
   const deleting = await rowSays(second, 'Removed');
@@ -9214,8 +9218,8 @@ async function sourcesFlow() {
   await a.click('#nav-sources');
   await a.click(`#source-check-${id}`);
   check('Check now brings the change in, and the band says it was updated and where it went, with outline Undo, History link and reload advice', /deslop was updated from its source, now in all 3 tools\./.test(await a.text('.band-done .band-text') ?? '')
-    && !(await a.text('.band-done .band-text') ?? '').includes('See each change, or undo it, in History.')
-    && (await a.text('#outcome-note-history'))?.trim() === 'History'
+    && !/See each change, or undo it, in (?:History|Recent events)\./.test(await a.text('.band-done .band-text') ?? '')
+    && (await a.text('#outcome-note-history'))?.trim() === 'Recent events'
     && await a.run(`document.querySelector('#outcome-undo')?.classList.contains('outline')`) === true
     && await a.exists('.band-done #outcome-copy-copilot-cli') && await until(() => Object.values(roots).every(root => readNow(join(home, root, 'deslop/SKILL.md')).includes('gently'))), await a.text('.band-done'));
 
@@ -10347,7 +10351,7 @@ async function shellFlow() {
   await keyboard();
   same('a secondary page opens from More and leaves it closed', [await a.text('#page-title'), await a.exists('#more-pages:popover-open')], ['Instruction hooks', false]);
   await a.click('#scope-toggle');
-  same('the scope picker names what is kept out and where', await a.text('#exception-skills-triage span'), 'skill · Left out of Codex');
+  same('the scope picker names what is kept out and where', await a.text('#exception-skills-triage span'), 'Skill · in 2 of 3 tools · kept out of Codex');
   await a.click('#exception-skills-triage');
   same('the exception opens its actual skill', await a.all('.ov-row[aria-expanded="true"]', 'e.dataset.key'), ['skills-triage']);
   await a.click('#library-kind-agents');
@@ -10373,6 +10377,16 @@ async function shellFlow() {
   await a.click('#events-copies');
   same('the user sees both choices, with no write on open', [await a.exists('#walkthrough .compare-block'),
     ...folders.map(folder => readNow(join(folder, 'SKILL.md')))], [true, original, other]);
+  await a.click('#nav-library');
+  const edit = join(home, '.claude/skills/triage/SKILL.md');
+  writeFileSync(edit, text('triage', 'Triage the queue.'));
+  utimesSync(edit, earlier, earlier);
+  await a.click('#header-refresh');
+  for (let tries = 0; tries < 100 && !(await a.exists('#notices')); tries++) await wait(100);
+  same('narrow notices retain a readable scope control and sync state', [await a.exists('#notices'),
+    await a.run("document.getElementById('scope-toggle').innerText.trim()"), await a.run("document.getElementById('sync-switch').innerText.trim()"),
+    ...await a.run(CUT_OFF)], [true, 'Tools', 'On']);
+  await a.shot('notice-860');
   same('no page errors in the window or menus', a.pageErrors, []);
   await a.quit();
 }
@@ -10478,6 +10492,11 @@ async function fewToolsFlow() {
   same('a home with no tools shows only the pages that hold no kind', await pages(), ['history', 'harnesses', 'overview', 'settings', 'sources', 'sessions', 'repo']);
   same('its Overview says no tools were found, once, with another home to choose', [await a.text('.overview-lead'), await a.exists('#overview-choose-home')], ['No tools were found in this home.', true]);
   check('its status bar says only that the home opened', /^Opened [^.]+\.$/.test(await a.run(`document.querySelector('#announcement').dataset.text`) ?? ''), await a.run(`document.querySelector('#announcement').dataset.text`));
+  await a.click('#scope-toggle');
+  same('no tools has a named, disabled sync switch and no misleading setup prompt',
+    [await a.run("document.getElementById('sync-switch').ariaLabel"), await a.text('#scope-panel .scope-note'), await a.text('#scope-rule')],
+    ['Automatic sync', 'No tools were found in this home.', 'Open Overview']);
+  await a.press('Escape');
   same('with nothing to sync, the switch is shown, not offered', await a.run(`[document.querySelector('#sync-switch').getAttribute('aria-disabled'), document.querySelector('#sync-switch .sync-state').textContent]`), ['true', 'Nothing to sync']);
   await fitsAtMinimum(a, 'a home with no tools');
   await a.click('#nav-harnesses');
@@ -12582,12 +12601,14 @@ async function syncEverythingFlow() {
   // The read after that pass reaches the page: the sidebar's dot names both skills' notices, neither shown yet.
   const unseenOnLibrary = () => a.run(`document.querySelector('#nav-library .nav-unseen')?.title ?? ''`);
   for (let tries = 0; tries < 300 && !/fresh/.test(await unseenOnLibrary()); tries++) await wait(100);
-  same('a notice no page has shown stays until shown: the sidebar’s Library names both passes’ notices, of every kind', await unseenOnLibrary(), '3 automatic changes: notes, fresh, files');
+  same('unseen changes are named on their routes, skills on Skills and the server on More → All Library items',
+    [await unseenOnLibrary(), await a.run("document.querySelector('#more-toggle .nav-unseen')?.title")],
+    ['2 automatic changes: notes, fresh', '1 automatic change: files']);
   const libCountOnSettings = Number((await a.text('#nav-library .nav-count'))?.trim());
   const libCountWord = `${libCountOnSettings} ${libCountOnSettings === 1 ? 'skill' : 'skills'}`;
   same('Library sidebar row title and aria-label name the count and unseen automatic changes together',
     await a.run(`(() => { const r = document.getElementById('nav-library'); return [r?.title, r?.getAttribute('aria-label'), r?.querySelector('.nav-count')?.title]; })()`),
-    [`Skills: ${libCountWord} · 3 automatic changes: notes, fresh, files`, `Skills: ${libCountWord} · 3 automatic changes: notes, fresh, files`, libCountWord]);
+    [`Skills: ${libCountWord} · 2 automatic changes: notes, fresh`, `Skills: ${libCountWord} · 2 automatic changes: notes, fresh`, libCountWord]);
   await a.shot('everything-on');
   // Added lines on Settings: each held item's name gets a file mark; at 860 one press opens its text under that line, a second mark moves it, Escape closes it, nothing cut off.
   const setTheme = (page, value) => page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value }] });
@@ -13684,7 +13705,7 @@ async function firstSetupFlow() {
     [await a.run(`document.querySelector('#announcement').dataset.text`), await a.all(`${ruleRow} .history-actions button`), await a.all(`${ruleRow} .history-done`),
       await a.run(`(() => { const o = document.querySelector('[data-outcome]'); return o ? [o.querySelector('.band-text')?.textContent, [...o.querySelectorAll('.band-actions button')].map(b => [b.id, b.textContent]), !!o.querySelector('#outcome-dismiss'), !!o.querySelector('#outcome-copy-claude-cli')] : null; })()`)],
     ['The ‘Add found items automatically’ setting is back on. Restored 2 items; the switch-on’s Undo takes them back. Restart Claude Code (claude --continue keeps the chat). Codex picks it up at the next turn; if not, start a new chat.', ['Undo'], ['Restored'],
-      ['The ‘Add found items automatically’ setting is back on. Restored 2 items; the switch-on’s Undo takes them back.', [['outcome-history', 'Undo in History']], true, true]]);
+      ['The ‘Add found items automatically’ setting is back on. Restored 2 items; the switch-on’s Undo takes them back.', [['outcome-history', 'Undo in Recent events']], true, true]]);
   same('no page errors, first setup', a.pageErrors, []);
   await a.quit();
 
@@ -24929,10 +24950,11 @@ async function libraryFlow() {
   const reviewAgent = join(A.home, '.claude/agents/review.md');
   writeFileSync(reviewAgent, agentText('review', 'You review code, gently.'));
   utimesSync(reviewAgent, ago(0.0002), ago(0.0002));
-  check('the pass tells the page of the agent’s edit', await until(() => a.exists('#nav-library .nav-unseen'), 30000), await a.text('#announcement'));
-  same('on Skills, the sidebar’s Library has its dot and the Agents segment is marked; the status bar says it', [await a.exists('#library-kind-agents .kind-seg-news'), await a.exists('#library-kind-skills .kind-seg-news'), await a.run(`(said => /review/.test(said.dataset.text ?? '') && !said.classList.contains('visually-hidden'))(document.querySelector('#announcement'))`)], [true, false, true]);
+  check('the pass tells the page of the agent’s edit', await until(() => a.exists('#more-toggle .nav-unseen'), 30000), await a.text('#announcement'));
+  same('an agent notice is not attributed to Skills', await a.exists('#nav-library .nav-unseen'), false);
+  same('on Skills the Agents segment is marked and the status bar says it', [await a.exists('#library-kind-agents .kind-seg-news'), await a.exists('#library-kind-skills .kind-seg-news'), await a.run(`(said => /review/.test(said.dataset.text ?? '') && !said.classList.contains('visually-hidden'))(document.querySelector('#announcement'))`)], [true, false, true]);
   await a.click('#library-kind-all');
-  check('on All, the agent’s notice is in the header, naming its kind beside its name, and the dot goes', /review/.test(await noticeInLines(a) ?? '') && (await a.text('#header .header-notice .row-kind')) === 'agent' && !(await a.exists('#nav-library .nav-unseen')), [await noticeInLines(a), await a.exists('#nav-library .nav-unseen')]);
+  check('on All, the agent’s notice is in the header, naming its kind beside its name, and the dot goes', /review/.test(await noticeInLines(a) ?? '') && (await a.text('#header .header-notice .row-kind')) === 'agent' && !(await a.exists('#more-toggle .nav-unseen')), [await noticeInLines(a), await a.exists('#nav-library .nav-unseen')]);
   // A notice's name is a link to its row, which shows it whatever Find says.
   await find(a, 'zzz');
   await openNotices(a);
@@ -25126,6 +25148,7 @@ async function libraryFlow() {
   await c.run(`document.querySelector('#table-skills-claude-cli').scrollTop = 30`);
   const tabBefore = await tabTop();
   await c.click(`#${rowPart('diff', 'skills', 'review')}`);
+  same('a tool’s skill file has a Skills heading with Agents remembered for Back', await c.text('.page-title'), 'Skills');
   same('Files opened from Claude Code’s Skills tab: review, its back naming the tool', [await c.text('#skill-detail h2'), await c.text('#files-back .btn-label'), await c.run(`document.querySelector('#files-back').getAttribute('aria-label')`)],
     ['review', 'Claude Code', 'Back to Claude Code’s skills']);
   await c.click('#files-back');
@@ -25341,6 +25364,9 @@ async function libraryFlow() {
       const list = document.querySelector('.scroll.matrix')?.getBoundingClientRect();
       return btn && list ? { btn: [Math.round(btn.left), Math.round(btn.top), Math.round(btn.width), Math.round(btn.height)], listTop: Math.round(list.top) } : null;
     })()`);
+    const compactStatus = await tb.run(`['#scope-toggle', '#sync-switch .sync-state'].every(selector =>
+      document.querySelector(selector)?.innerText.trim().length > 0)`);
+    check(`scope and sync status remain visible beside the notice at ${label}`, compactStatus);
     await openNotices(tb);
     const after = await tb.run(`(() => {
       const btn = document.getElementById('notices')?.getBoundingClientRect();
@@ -25560,10 +25586,11 @@ async function libraryFlow() {
   // the Library lists skills before agents.
   await tb.click('#nav-overview');
   writeFileSync(checker, agentText('checker', 'You check, edited.'));
-  check('the agent edited away: the dot names it', await until(async () => /checker/.test(await dotSays() ?? ''), 30000), await dotSays());
+  const otherDot = () => tb.run(`document.querySelector('#more-toggle .nav-unseen')?.title ?? ''`);
+  check('the agent edited away: the All Library items dot names it', await until(async () => /checker/.test(await otherDot()), 30000), await otherDot());
   edit('kappa');
-  check('then kappa: the dot names it too', await until(async () => /kappa/.test(await dotSays() ?? ''), 30000), await dotSays());
-  await openKind(tb, 'all');
+  check('then kappa: the Skills dot names it', await until(async () => /kappa/.test(await dotSays() ?? ''), 30000), await dotSays());
+  await tb.click('#all-items');
   same('back on All, kappa’s notice, the last to arrive, has the lines and the card’s first place', [/kappa was edited/.test(await noticeInLines(tb) ?? ''), (await openNotices(tb), (await inCard())[0])], [true, 'kappa']);
   await closeNotices(tb);
   await letNoticesGo(tb);
@@ -25635,7 +25662,7 @@ async function libraryFlow() {
   await refusedTurnOn(`#notices-card .sync-notice [id^="notice-restore-"]`);
   await cardPictures('refused-in-card');
   await closeNotices(tb);
-  same('…a refusal’s result in the header offers History, not an Undo in it', await tb.text('#header [data-outcome] #outcome-history'), 'History');
+  same('…a refusal’s result in the header offers Recent events without promising Undo', await tb.text('#header [data-outcome] #outcome-history'), 'Recent events');
   // In the Files view of the list's first skill, Turn it on of another skill's notice says what it did in its place all the same.
   const filesOf = await tb.run(`document.querySelector('.ov-row[data-key^="skills-"]')?.dataset.key.slice('skills-'.length)`);
   await tb.click(`#${rowPart('open', 'skills', filesOf)}`); await tb.click(`#${rowPart('file', 'skills', filesOf)}`); await tb.click(`#${rowPart('files', 'skills', filesOf)}`);
@@ -32715,7 +32742,7 @@ async function profilePluginsFlow() {
   same('worked example 4: refused Undo says its reason in the header’s result with History, leaving the off-switch off',
     [await b.text('.band-done .band-text'), await b.exists('.band-done svg.tone-warning'), await b.text('.band-done #outcome-history'),
       JSON.parse(readNow(oldCopilotSettings)).disabledMcpServers, JSON.parse(readNow(oldCopilotMcp)).mcpServers.issues?.command],
-    [refusalReason, true, 'History', undefined, 'hand']);
+    [refusalReason, true, 'Recent events', undefined, 'hand']);
   for (const theme of ['light', 'dark']) {
     await b.run(`window.centralKnot.setAppearance(${JSON.stringify(theme)})`);
     for (const [width, height] of [[860, 528], [1316, 819]]) {
