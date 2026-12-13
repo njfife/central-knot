@@ -38315,8 +38315,13 @@ function tabSweep(a, home, market, data) {
   /** The selector of the first control on `tool`'s line whose id starts with `start` (and ends with `end`). */
   const line = async (tool, start, end = '') => {
     const find = `(${lineOf(tool)})?.querySelector('[id^="${start}-"]${end ? `[id$="${end}"]` : ''}')`;
-    await until(() => a.run(`!!${find}`));
-    const found = await a.run(`${find}?.id ?? null`);
+    // A plugin detail refresh can redraw this line between browser calls. Capture the id in the
+    // same read that finds the control, so a temporary loading state keeps waiting.
+    let found;
+    await until(async () => {
+      found = await a.run(`${find}?.id ?? null`);
+      return !!found;
+    });
     if (!found) throw new Error(`No ${start}…${end} on ${tool}’s line: ${JSON.stringify(await a.run(`(line => line && [line.textContent, [...line.querySelectorAll('[id]')].map(el => el.id)])(${lineOf(tool)})`))}`);
     return byId(found);
   };
