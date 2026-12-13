@@ -5947,8 +5947,12 @@ async function practiceFlow() {
     { name: 'case-docs', enabled: true, serverName: 'Docs', command: 'plugin-docs-upper' },
     { name: 'later-docs', enabled: true, serverName: 'docs', command: 'plugin-docs-later' },
   ]);
-  await openHistory(a, '#nav-history', () => a.run(`[...document.querySelectorAll('li.history-row[data-kind="switched"]:not(.history-undone)')].some(r => r.textContent.includes('docs'))`));
-  await a.click('li.history-row[data-kind="switched"]:not(.history-undone) .history-actions button');
+  // The feed may still display the earlier clear and its Undo until this visit's read arrives.
+  const clearDocs = await a.run(`window.centralKnot.history().then(({ events }) =>
+    events.findLast(e => e.kind === 'switched' && e.of === 'mcp' && e.item === 'docs' && !e.undoneBy && e.cause !== 'switch')?.id)`);
+  const undoDocs = `#history-row-${clearDocs}:not(.history-undone) .history-actions button:enabled`;
+  await openHistory(a, '#nav-history', () => a.exists(undoDocs));
+  await a.click(undoDocs);
   const histUndoBand = (await a.text('.band-done')) ?? '';
   same('History Undo puts exact docs back while preserving Docs, mid-flight unrelated settings edit and server definitions',
     [jsonOrNothing(copilotMcpSwitch)?.disabledMcpServers, jsonOrNothing(copilotMcpSwitch)?.keepNote, mcpFiles.map(readNow)],
@@ -6999,7 +7003,8 @@ async function practiceFlow() {
             await a.settle();
           }
           await openPf(longRowId, 'Step 1 of the release checklist.');
-          await wait(80);
+          // The panel is revealed on the next animation frame, which can be delayed in a covered window.
+          check('the profile preview finished scrolling', await stillList(a, 'profile-scroll', { queued: true }));
           const longBox = await a.run(`(() => {
             const split = document.getElementById('profile-scroll').getBoundingClientRect(), boxEl = document.querySelector('.file-open-box'), box = boxEl.getBoundingClientRect();
             const row = document.querySelector('.pf-row.file-anchored'), head = document.querySelector('.pf-section')?.getBoundingClientRect(), next = row?.nextElementSibling?.getBoundingClientRect();

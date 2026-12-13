@@ -10,7 +10,7 @@ Download the Mac disk image (Apple silicon), `Central-Knot-<version>-mac-arm64.d
 
 ### Moving from Central Knot Beta to 1.0
 
-In Beta, choose **Release available**. If it hasn't appeared yet, open **Settings → Updates → Check now**. You can move directly from either published beta to the stable release.
+In Beta, choose **Release available** (**Update available** in 0.7.0 beta 1). If it hasn't appeared yet, open **Settings → Updates → Check now**. You can move directly from either published beta to the stable release.
 
 - **Mac** • Quit Beta. Drag **Central Knot** from the disk image into Applications. Open it there and choose **Replace Central Knot Beta** if prompted. Your Library, history and tool selections stay in the same home. Later stable versions update in place.
 - **Linux** • Turn off **Start at sign-in** in Beta and quit it before opening the new AppImage. Choose **Resume** to reconnect your existing home. A fresh installation keeps Automatic sync, plugin updates, plugin text and history retention from the matching local beta. Turn **Start at sign-in** back on in Settings if you want it. Run one copy at a time.
