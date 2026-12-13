@@ -28,7 +28,7 @@ const emptyBands = () => {
   const preview = access && !access.allowed ? h('div.band', { role: 'status' }, icon('lock', 14, 'tone-warning'), h('span.band-text', {}, `Preview only: ${previewReason(access.reason)}. You can look around; nothing is written.`)) : null;
   return done || preview ? h('div.bands', {}, done, preview) : null;
 };
-/** Opens another home: a folder chosen now (the Practice copy and this computer's home are in the sidebar too). */
+/** Opens another home: a folder chosen now (the Practice copy and this computer's home are in the home menu too). */
 const chooseHomeButton = (id: string) => button({ variant: 'outline', icon: 'folder-open', label: 'Choose another home…', id, disabled: acting(), onclick: () => void loadHome('custom') });
 
 /**

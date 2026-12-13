@@ -474,6 +474,17 @@ test('a plugin’s skill, agent or server names its plugin instead of current ve
   await new Promise(resolve => setTimeout(resolve));
   assert.deepEqual(allOf(drawRow('skills', 'kit@team/triage').panel, el => el.classList.contains('file-open-now')).map(textOf), ['kit']);
   shown.mark!.click();
+  // A plugin version doesn't establish which entry a particular tool got.
+  state.home = withPlugins('/tmp/filepanel-plugin-mcp-same', ['2.0.0', '2.0.0']);
+  shown = drawRow('mcp', 'kit@team/issues');
+  shown.mark!.click();
+  await new Promise(resolve => setTimeout(resolve));
+  const entries = findNode(drawRow('mcp', 'kit@team/issues').panel, el => el.tag === 'select') as (FakeNode & { onchange?: (e: unknown) => void }) | undefined;
+  assert.deepEqual(allOf(entries, el => el.tag === 'option').map(textOf), ['Claude Code’s copy · 2.0.0', 'Codex’s copy · 2.0.0']);
+  entries!.onchange?.({ target: { value: '1' } });
+  await new Promise(resolve => setTimeout(resolve));
+  assert.match(textOf(findNode(drawRow('mcp', 'kit@team/issues').panel, el => el.tag === 'pre')), /kit-codex/);
+  drawRow('mcp', 'kit@team/issues').mark!.click();
   // Plugin server with differing versions (skills.tools lacks Codex): copies come from mcp.tools, Entry to show chooser, kit in head; empty read shows unread note.
   state.home = withPlugins('/tmp/filepanel-plugin-mcp', ['2.0.0', '1.0.0']);
   shown = drawRow('mcp', 'kit@team/issues');

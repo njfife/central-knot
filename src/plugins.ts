@@ -1401,7 +1401,15 @@ export async function update(context: PluginContext, catalog: Catalog, plugin: s
   // that reinstalls would turn those servers back on, so the ones that were off are turned off again.
   const copyNow = async () => (await installedCopies({ ...context, reads: new Map() }, tool)).find(copy => copy.plugin === plugin && copy.marketplace === catalog.name);
   const serversOff = tool === 'codex-cli' ? (await copyNow())?.serversOff ?? [] : [];
+  const before = await installState(context, tool, catalog.name, plugin);
   const report = await updateKeptOff(context, catalog, plugin, tool, differs, options);
+  const observed = await installState({ ...context, reads: new Map() }, tool, catalog.name, plugin);
+  report.previousVersion = before.state === 'installed' ? before.version : undefined;
+  report.offeredVersion = catalog.plugins.find(item => item.name === plugin)?.version;
+  report.version = observed.state === 'installed' ? observed.version : undefined;
+  if (report.outcome === 'updated' && observed.state !== 'installed') {
+    return { ...report, outcome: 'not-known', message: 'Couldn’t verify the updated copy in ' + toolNames[tool] + '.' };
+  }
   if (!serversOff.length || !report.runs.length) return report;
   const after = await copyNow();
   const lost = serversOff.filter(server => after?.contents?.mcpServers.some(candidate => candidate.name === server) && !after.serversOff?.includes(server));
@@ -1418,7 +1426,8 @@ async function updateKeptOff(context: PluginContext, catalog: Catalog, plugin: s
   const name = toolNames[tool];
   const id = `${plugin}@${catalog.name}`;
   const wasOff = await wholeOff(context, tool, id);
-  const report = await ownUpdate(context, catalog, plugin, tool, differs, { reinstall, stillOff: wasOff });
+  const before = await installState(context, tool, catalog.name, plugin);
+  const report = await ownUpdate(context, catalog, plugin, tool, differs, { reinstall, stillOff: wasOff }, before);
   if (!wasOff || !report.runs.length || (await installState(context, tool, catalog.name, plugin)).state !== 'installed' || (await wholeOff(context, tool, id))) return report;
   const switched = await switchWhole(context, tool, id);
   if (switched) report.runs.push(switched);
@@ -1427,9 +1436,8 @@ async function updateKeptOff(context: PluginContext, catalog: Catalog, plugin: s
 }
 
 /** The update itself (see update): when `stillOff`, says it stays off instead of how to reload. */
-async function ownUpdate(context: PluginContext, catalog: Catalog, plugin: string, tool: PluginTool, differs: (() => Promise<boolean>) | undefined, { reinstall, stillOff }: { reinstall: boolean; stillOff: boolean }): Promise<ActionReport> {
+async function ownUpdate(context: PluginContext, catalog: Catalog, plugin: string, tool: PluginTool, differs: (() => Promise<boolean>) | undefined, { reinstall, stillOff }: { reinstall: boolean; stillOff: boolean }, before: InstallState): Promise<ActionReport> {
   const name = toolNames[tool];
-  const before = await installState(context, tool, catalog.name, plugin);
   if (before.state !== 'installed') return { tool, outcome: 'failed', message: `It isn’t installed in ${name} now.`, runs: [] };
   const offered = catalog.plugins.find(item => item.name === plugin)?.version;
   const current = (version?: string) => !!version && !!offered && compareVersions(version, offered) >= 0;

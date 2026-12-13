@@ -1,14 +1,12 @@
-// Base instructions (INS-03, INS-04): one text, written once, that Central Knot keeps in each chosen tool's own instruction file,
-// in a marked block after that tool's own instructions. A tool's own text is never rewritten. A copy edited in a tool's file is
-// shown, never overwritten by itself: the person uses it as the base or puts the base back. Every save shows each file's change first.
-// Its text opens for editing on a click, as a tool's card does (editparts.ts previewBlock), and its actions sit in its head (editing
-// and reviewing too), as on the tools' cards; while the Draft panel is open the head has none, and the panel's Start, Cancel or
-// Stop are at the panel's foot.
+// Shared editor and advanced actions. sharededitor.ts owns everyday saves, conflicts and recovery.
+// This file keeps the tool-specific proposals, versions, recipient list and generated drafts with their review.
 // One of the person's own tools can write the first draft (INS-06): it sorts every tool's instructions into the base and what
 // stays only in each tool's file, and the draft is reviewed and saved like any other base change, each file's own text included.
 // Its panel (draftPanel) opens under the base's text and says, before anything runs, which tool runs, on which model, and the
 // whole prompt it is sent; the text above stays as it is while the tool writes.
-import { acting, applyBaseChange, baseDraftStale, baseDraftTyped, baseSaveDoesSomething, blockingOtherDraft, closeDraftPick, draftFile, draftStale, draftable,
+import { comparison, latestSync, sharedEditor, sharedTargets } from './sharededitor.ts';
+import { keepLineBreaks } from './drafts.ts';
+import { acting, reportInstructionDraft, applyBaseChange, baseDraftStale, baseDraftTyped, baseSaveDoesSomething, blockingOtherDraft, closeDraftPick, draftFile, draftStale, draftable,
   focusEditor, focusFirst, harnessInsUi, harnessTabShown, loadBaseVersion, openDraftPick, ownText, rerender, savingOff, showPage, shownPath, startBaseEdit,
   startDraft, startTakeOut, state, stopDraft, toolDraftTyped, type BaseEdit, type DraftPick } from './app.ts';
 import { baseAction, draftedOwn, fileWithBase, linesNotCarried, readersOfFile, sameBase, splitBase } from './basetext.ts';
@@ -80,7 +78,7 @@ function closeOrBack(edit: BaseEdit, inPlaceTool?: HarnessId) {
   }
   const closes = !!inPlaceTool || startedInReview(edit);
   // Back from "Stop sharing": the ticks as they were before it.
-  if (edit.ticksBeforeStop) Object.assign(edit, { tools: edit.ticksBeforeStop, ticksBeforeStop: undefined });
+  if (edit.ticksBeforeStop) Object.assign(edit, { tools: edit.ticksBeforeStop, all: edit.allBeforeStop, ticksBeforeStop: undefined });
   if (inPlaceTool) harnessInsUi.review = undefined;
   if (closes) state.baseEdit = undefined; else Object.assign(edit, { stage: 'edit', conflict: undefined, confirmDiscard: false });
   rerender();
@@ -88,7 +86,7 @@ function closeOrBack(edit: BaseEdit, inPlaceTool?: HarnessId) {
   const from = kind === 'copy' ? `base-usecopy-${edit.source!.tool}` : kind === 'putBack' ? `base-restore-${edit.source!.tool}`
     : kind === 'update' ? (inPlaceTool ? `ins-base-go-${inPlaceTool}` : 'base-update') : 'base-edit';
   if (inPlaceTool) focusFirst(from, `ins-base-go-${inPlaceTool}`, `ins-edit-${inPlaceTool}`, 'harness-tab-instructions');
-  else document.getElementById(closes ? from : 'base-text')?.focus();
+  else document.getElementById(closes ? from : edit.quick ? 'shared-text' : 'base-text')?.focus();
 }
 
 /** The adopt / put-back part of the save request this draft makes (the review previews with the same request). */
@@ -103,12 +101,13 @@ const toolCount = (list: InstructionFile[]) => new Set(list.flatMap(readers)).si
 
 /** What saving the draft does to one destination's file: the new text, and a sentence saying so. Undefined: not involved. */
 function planFor(file: InstructionFile, edit: BaseEdit): { next: string; says: string; /** In a tool's draft: the own text the file keeps, shown under its row. */ keeps?: string } | undefined {
-  const chosen = readers(file).some(tool => edit.tools.includes(tool)) && !!edit.text.trim();
+  const chosen = !!(edit.all || readers(file).some(tool => edit.tools.includes(tool))) && !!edit.text.trim();
   // Involved when it gets the base now, or (not chosen) when it got it before or still holds a block it can lose; a missing file
   // is never created to take a block out.
   const canLoseBlock = file.exists && (file.base?.chosen || file.base?.copy !== undefined);
   if (!chosen && !canLoseBlock) return undefined;
   const name = fileName(file.path);
+  if (file.blocked) return { next: file.text, says: file.blocked };
   const { own, copy } = splitBase(file.text);
   const action = baseAction(readers(file), requestOf(edit));
   // A draft a tool wrote also says what stays only in this file: that becomes its own text.
@@ -149,7 +148,8 @@ function editView(files: InstructionFile[], edit: BaseEdit): Stage {
     placeholder: 'Write what every tool should know, in Markdown. For example:\n# How I like to work\n- Explain changes before making them',
     oninput: (event: Event) => {
       const target = event.target as HTMLTextAreaElement;
-      edit.text = target.value;
+      edit.text = keepLineBreaks(state.base?.text ?? '', target.value);
+      reportInstructionDraft();
       // Typing answers an open discard question with "keep editing": it goes, and the caret stays where it was (dom.ts keepSelection).
       if (edit.confirmDiscard) { edit.confirmDiscard = false; rerender(); return; }
       // Said as you type, without redrawing the editor.
@@ -171,9 +171,16 @@ function editView(files: InstructionFile[], edit: BaseEdit): Stage {
     draftedBy(edit) ? h('h3.base-subhead', {}, 'The base, for every tool') : null,
     area,
     draftedOwnEditors(files, edit),
-    h('fieldset.base-tools', {}, h('legend', {}, 'Tools that get the base, after their own instructions'),
-      files.filter(file => isFirstReader(file, files)).map(file => checkbox({ id: `base-tool-${file.tool}`, checked: edit.tools.includes(file.tool), disabled: !!acting(), onchange: checked => {
+    h('fieldset.base-tools', {}, h('legend', {}, 'Shared instructions go to'),
+      checkbox({ id: 'base-all', checked: !!edit.all, disabled: !!acting(), onchange: checked => {
+        edit.all = checked;
+        edit.confirmDiscard = false;
+        if (checked) edit.tools = [...new Set([...edit.tools, ...files.map(file => file.tool)])];
+        rerender();
+      } }, 'All tools, including future tools'),
+      files.filter(file => isFirstReader(file, files)).map(file => checkbox({ id: `base-tool-${file.tool}`, checked: !!edit.all || edit.tools.includes(file.tool), disabled: !!acting(), onchange: checked => {
         // One file read by several tools is ticked or unticked for all of them.
+        edit.all = false;
         const group = readers(file);
         // Listed tools not found in this home right now stay listed.
         const absent = edit.tools.filter(tool => !files.some(entry => entry.tool === tool));
@@ -193,7 +200,7 @@ function editView(files: InstructionFile[], edit: BaseEdit): Stage {
         } }),
         h('span.ins-locked', { id: 'base-hint' }, hint()),
         state.base?.tools.length && !draftedBy(edit) ? button({ variant: 'link', size: 'micro', label: 'Stop sharing with every tool…', id: 'base-stop', disabled: !!acting(), attrs: { title: 'Review what stopping does to each tool’s file; each tool’s own instructions stay' },
-          onclick: () => { Object.assign(edit, { ticksBeforeStop: edit.tools, tools: [], stage: 'review', confirmDiscard: false }); rerender(); document.getElementById('base-save')?.focus(); } }) : null);
+          onclick: () => { Object.assign(edit, { ticksBeforeStop: edit.tools, allBeforeStop: edit.all, all: false, tools: [], stage: 'review', confirmDiscard: false }); rerender(); document.getElementById('base-save')?.focus(); } }) : null);
   return { actions, body: [body] };
 }
 
@@ -244,7 +251,7 @@ function reviewWords(files: InstructionFile[], edit: BaseEdit, writes: Instructi
   if (kind === 'copy') return { title: `Using ${from}’s edited copy as the base instructions: ${counts}.`, save,
     done: (written: string) => `${owner}’s copy is now the base.${written ? ` ${written} updated.` : ''}` };
   if (draftedBy(edit)) return { title: `${draftedBy(edit)}’s draft. Check it, then save.`, save, done: saved('Base instructions saved') };
-  if (!edit.tools.length && state.base?.tools.length) return { title: 'Stop sharing the base with every tool. Each file below says what stays in it; the base is kept here for later.',
+  if (!edit.all && !edit.tools.length && state.base?.tools.length) return { title: 'Stop sharing the base with every tool. Each file below says what stays in it; the base is kept here for later.',
     save, done: (written: string) => `Stopped sharing the base instructions${written ? `; ${written} no longer ${written.includes(' and ') ? 'get' : 'gets'} them` : ''}. The base is kept here for later.` };
   const title = !before.trim() ? `${inPlace ? '' : 'Review the base instructions: '}${plural(lineCount(edit.text), 'line')}.`
     : edit.text === before ? `${inPlace ? 'The' : 'Review: the'} base instructions stay the same; the tools that get them change.`
@@ -269,7 +276,7 @@ function baseLock(files: InstructionFile[]) {
 
 /** Update review draft and hover shared by the review view and both Update openers. */
 const updateHover = 'Review the changes to these files';
-const updateDraft = (): BaseEdit | undefined => (state.base ? { text: state.base.text, hash: state.base.hash, tools: state.base.tools, stage: 'review', source: { kind: 'update' } } : undefined);
+const updateDraft = (): BaseEdit | undefined => (state.base ? { text: state.base.text, hash: state.base.hash, all: state.base.all, tools: state.base.tools, stage: 'review', source: { kind: 'update' } } : undefined);
 /** Destination plans a review shows and writes, shared by reviewView and Update openers. */
 function reviewPlans(files: InstructionFile[], edit: BaseEdit) {
   const kind = edit.source?.kind;
@@ -321,8 +328,9 @@ function reviewView(files: InstructionFile[], edit: BaseEdit, inPlaceTool?: Harn
       : h('div.ins-actions', {},
         button({ variant: 'primary', size: 'small', label: save, id: 'base-save', disabled: saveDisabled, attrs: lockAttrsFor(saveWhy), onclick: () => {
           // Exactly the files listed above, as they were when listed: anything else changed since stops the save.
-          const seen = Object.fromEntries(plans.map(({ file }) => [file.tool, { path: file.path, hash: file.hash }]));
-          void applyBaseChange({ text: edit.text, tools: edit.text.trim() ? edit.tools : [], seen, ...requestOf(edit), ...(draftedBy(edit) ? { own: edit.own } : {}) }, done);
+          const seen = Object.fromEntries(plans.map(({ file }) => [file.tool, { path: file.path, hash: file.hash, ...(file.location ? { location: file.location } : {}) }]));
+          const tools = edit.all ? [...new Set([...edit.tools, ...files.map(file => file.tool)])] : edit.tools;
+          void applyBaseChange({ text: edit.text, ...(edit.all !== undefined ? { all: edit.all } : {}), tools: edit.text.trim() ? tools : [], seen, ...requestOf(edit), ...(draftedBy(edit) ? { own: edit.own } : {}) }, done);
         } }),
         button({ variant: 'ghost', size: 'small', label: backLabel, id: 'base-back', disabled: !!acting(),
           onclick: () => closeOrBack(edit, inPlaceTool) }),
@@ -391,7 +399,7 @@ function editedChoice(file: InstructionFile, locked: boolean, lockAttrs: Record<
     open ? diffView(`base-copy-changes-${file.tool}`, lineDiff(state.base.text, base.copy ?? ''), true, () => {}, `${name}’s copy compared with the base`) : null,
     h('div.ins-actions', {},
       // An emptied copy can't be the base (an empty base shares nothing): only replacing it with the base is offered.
-      base.copy?.trim() ? button({ variant: 'outline', size: 'small', label: `Make ${owner}’s copy the base…`, id: `base-usecopy-${file.tool}`, disabled: locked,
+      base.copy?.trim() && base.issue !== 'markers' ? button({ variant: 'outline', size: 'small', label: `Make ${owner}’s copy the base…`, id: `base-usecopy-${file.tool}`, disabled: locked,
         attrs: lockAttrs ?? { title: `Review making ${owner}’s copy the base for every tool. Shows the change first, keeps the replaced text under Earlier versions, and can be undone.` },
         onclick: () => startBaseEdit({ text: base.copy ?? '', tools: state.base!.tools, stage: 'review', source: { kind: 'copy', tool: file.tool } }) }) : null,
       button({ variant: 'outline', size: 'small', label: `Replace ${owner}’s copy with the base…`, id: `base-restore-${file.tool}`, disabled: locked,
@@ -404,9 +412,11 @@ function toolRow(file: InstructionFile, locked: boolean, lockAttrs: Record<strin
   const base = file.base!;
   const name = fileName(file.path);
   const owner = readerNames(file);
-  const status = base.state === 'same' ? h('span.base-state', {}, icon('check', 13, 'tone-success'), 'Matches the base')
+  const status = file.blocked || base.issue === 'markers' || base.issue === 'unknown' && base.state === 'same'
+    ? h('span.base-state.base-edited', {}, file.blocked ? 'Unavailable' : 'Check this section')
+    : base.state === 'same' ? h('span.base-state', {}, icon('check', 13, 'tone-success'), 'Matches the base')
     : base.state === 'edited' ? h('span.base-state.base-edited', {}, icon('triangle-alert', 13, 'tone-warning'), `Edited in ${name}`)
-    : h('span.base-state', {}, icon('circle-dashed', 13, 'tone-muted'), base.state === 'older' ? 'Has an older version' : file.exists ? 'Not in the file yet' : 'No file yet');
+    : h('span.base-state', {}, icon('circle-dashed', 13, 'tone-muted'), base.state === 'older' ? 'Has an older version' : file.exists ? 'Shared text missing' : 'No file yet');
   return h('li.base-tool', {},
     h('div.base-tool-line', {}, readers(file).map(tool => brandMark(tool, 14)), h('strong', {}, owner), h('span.base-file', {}, name), status),
     base.state !== 'edited' ? null : editedChoice(file, locked, lockAttrs));
@@ -424,21 +434,23 @@ export function baseWaiting(files: InstructionFile[]): string {
   return [edited.length ? plural(edited.length, 'edited copy', 'edited copies') : '', behind.length ? `${plural(behind.length, 'file')} to update` : ''].filter(Boolean).join(' · ');
 }
 
-/** The card below the tools: write the base once; each chosen tool's file gets it after its own instructions. */
+/** Shared text first. The existing advanced review stays available from Choose tools. */
 export function baseCard(files: InstructionFile[]) {
   const base = state.base;
   if (!base) return null;
-  const edit = state.baseEdit;
+  const edit = state.baseEdit?.quick && state.baseEdit.stage === 'edit' ? undefined : state.baseEdit;
+  const pick = edit ? undefined : state.draftPick;
+  const compare = !pick && !edit ? comparison(files, base) : null;
   // What was opened in one review (a file's changes, lines a draft didn't carry) starts closed in the next.
   if (!edit) clearReviewShown();
   const { why: lockedWhy, locked, attrs: lockAttrs } = baseLock(files);
   const { chosen, edited } = baseStatus(files);
   const updates = updateWrites(files);
   const chosenTools = toolCount(chosen);
-  const matching = chosen.filter(file => file.base!.state === 'same');
+  const matching = chosen.filter(file => file.base!.state === 'same' && !file.blocked && !file.base!.issue);
   const matchingTools = toolCount(matching);
   const matchLabel = matchingTools === 1 ? '1 tool matches the base' : `${matchingTools} tools match the base`;
-  const needing = chosen.filter(file => file.base!.state !== 'same');
+  const needing = chosen.filter(file => !matching.includes(file));
   const others = files.filter(file => !file.base?.chosen);
   const hasBase = !!base.text.trim();
   // A file still holding a block (left there edited) can't start the base: its block would stay beside the moved text.
@@ -452,20 +464,20 @@ export function baseCard(files: InstructionFile[]) {
     : !hasBase ? {
       actions: h('div.ins-actions.base-start', {},
         draftButton(),
-        button({ variant: 'outline', size: 'small', label: 'Write base instructions', id: 'base-write', disabled: locked, attrs: lockAttrs, onclick: () => startBaseEdit({ text: '', tools: files.map(file => file.tool) }) }),
+        button({ variant: 'outline', size: 'small', label: 'Choose tools', id: 'base-write', disabled: locked, attrs: lockAttrs, onclick: () => startBaseEdit({ text: '', tools: files.map(file => file.tool) }) }),
         starts.length ? h('span.base-starts', {}, h('span.base-explain', {}, 'or start from:'), starts.map(file => button({ variant: 'outline', size: 'small', label: starts.some(other => other !== file && fileName(other.path) === fileName(file.path)) ? `${toolNames[file.tool]}’s ${fileName(file.path)}` : fileName(file.path), id: `base-from-${file.tool}`, disabled: locked, attrs: lockAttrs ?? { title: `${toolNames[file.tool]}’s instructions move into the base, and the tools you choose get them too` },
           onclick: () => startBaseEdit({ text: ownText(file), tools: files.map(entry => entry.tool), source: { kind: 'own', tool: file.tool } }) }))) : null,
         lockedWhy ? h('span.ins-locked', {}, lockedWhy) : null),
       body: [],
     } : {
       actions: h('div.ins-actions', {},
-        button({ variant: 'outline', size: 'small', label: 'Edit text or tools', id: 'base-edit', disabled: locked, attrs: lockAttrs, onclick: () => startBaseEdit({ text: base.text, tools: base.tools }) }),
+        button({ variant: 'outline', size: 'small', label: 'Choose tools', id: 'base-edit', disabled: locked, attrs: lockAttrs, onclick: () => startBaseEdit({ text: base.text, tools: sharedTargets(files, base) }) }),
         updates.length ? button({ variant: 'outline', size: 'small', label: `Update ${updates.length === 1 ? fileName(updates[0].path) : `${updates.length} files`}…`, id: 'base-update',
           disabled: locked, attrs: lockAttrs ?? { title: updateHover }, onclick: () => startBaseEdit(updateDraft()!) }) : null,
         draftButton(),
         lockedWhy ? h('span.ins-locked', {}, lockedWhy) : null),
       body: [
-        chosen.length ? null : h('p.ins-readers', {}, 'Kept here, but no tool gets them. Choose tools with Edit text or tools.'),
+        chosen.length ? null : h('p.ins-readers', {}, 'Kept here only.'),
         // Wide windows put the tools beside the text; narrow ones stack them.
         h('div.base-columns', {},
           h('div.base-column', {},
@@ -484,24 +496,26 @@ export function baseCard(files: InstructionFile[]) {
                 icon('chevron-right', 12, 'base-matching-chevron')),
               h('ul.plain-list.base-tool-list', {}, matching.map(file => toolRow(file, locked, lockAttrs)))) : null,
             others.length && chosen.length ? h('p.ins-empty', {}, `Not added to ${toolList(others.map(file => file.tool))}.`) : null),
-          h('div.base-column', {},
+          pick || savingOff() ? h('div.base-column', {},
             edited.length ? h('p.base-subhead', {}, 'The base instructions') : null,
             // A click or Enter on the text opens it as Edit text or tools does, under the same lock.
-            previewBlock(base.text, 'base', 'Base instructions', 'base-more', { start: caret => startBaseEdit({ text: base.text, tools: base.tools }, caret), locked: lockedWhy ?? acting() }))),
+            previewBlock(base.text, 'base', 'Base instructions', 'base-more', { start: caret => startBaseEdit({ text: base.text, tools: sharedTargets(files, base) }, caret), locked: lockedWhy ?? acting() })) : null),
       ],
     };
   // While a draft is set up or written, its panel takes the actions' place, under the text, which stays as it is.
-  const pick = edit ? undefined : state.draftPick;
   const head = h('header.ins-head', { id: 'base-head' },
-    h('div.ins-title', {}, icon('layers', 18, 'tone-muted'), h('h2.tool-title', {}, 'Base instructions'),
-      infoMark('base-info', 'Base instructions', 'Written once, added to each tool you choose, below its own text.'),
+    h('div.ins-title', {}, icon('layers', 18, 'tone-muted'), h('h2.tool-title', {}, 'Shared instructions'),
+      infoMark('base-info', 'Shared instructions', 'One marked section per file. Local text stays in place.'),
       hasBase || edit ? pathText(shownPath(base.path), base.path) : null,
       !edit && hasBase ? h(`span.ins-missing${edited.length ? '.base-pill-warn' : ''}`, {}, (chosenTools ? `In ${plural(chosenTools, 'tool')}` : 'In no tool') + (edited.length ? ` · ${plural(edited.length, 'edited copy', 'edited copies')}` : '')) : null),
     pick ? null : stage.actions);
   const versions = edit || pick ? null : versionsList(base.versions, { id: version => `base-load-${version}`, disabled: locked, why: lockedWhy, run: version => void loadBaseVersion(version) });
   // Esc anywhere in the card while its editor is open (the text, a tool box, a button in its head) is Cancel.
-  return h('article.card.ins-card.base-card', { id: 'base-card', tabindex: '-1', 'aria-label': 'Base instructions', onkeydown: edit?.stage === 'edit' ? escapeTo('base-cancel', 'base-keep') : undefined },
-    head, ...stage.body, pick ? draftPanel(pick) : null, versions);
+  return h('article.card.ins-card.base-card', { id: 'base-card', tabindex: '-1', 'aria-label': 'Shared instructions', onkeydown: edit?.stage === 'edit' ? escapeTo('base-cancel', 'base-keep') : undefined },
+    compare, head,
+    !edit && !pick && (!savingOff() || state.baseEdit?.quick) ? sharedEditor(files, base, locked, !!compare) : null,
+    !edit && !pick ? latestSync(base, files) : null,
+    ...stage.body, pick ? draftPanel(pick) : null, versions);
 }
 
 /** Opens the blocking typed base draft's review inline on Harnesses without mutating `edit.stage`. */
@@ -579,7 +593,7 @@ export function baseStrip(file: InstructionFile, lockedWhy?: string) {
     scrollIntoBox(target, 'center');
     target?.focus({ preventScroll: true });
   };
-  const headLabel = !hasCopy ? 'Base instructions' : ownText(file).trim() || draftFile() === file ? 'Then the base instructions' : 'Only the base instructions';
+  const headLabel = !hasCopy ? 'Base instructions' : ownText(file).trim() || draftFile() === file ? 'Shared instructions' : 'Only the base instructions';
   const summary = !hasCopy ? ` · ${said}` : ` · ${plural(lineCount(base.copy!), 'line')}${said ? `, ${said}` : ''}`;
   const previewText = hasCopy ? base.copy! : state.base?.text.trim() ? state.base.text : undefined;
   return h('div.base-strip', {},

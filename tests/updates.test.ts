@@ -281,6 +281,24 @@ test('a beta is offered betas and finals, never an alpha', () => {
   assert.deepEqual([linuxFinalControl.look, linuxFinalControl.label, linuxFinalControl.does], ['elsewhere', 'Release available', 'settings']);
 });
 
+test('Both published betas offer 1.0 directly. The next update comes only from a published stable version.', () => {
+  const build = (tag: string, extra = {}) => release(tag, {
+    assets: [zip(tag), { ...zip(tag), name: linuxDownload('Central Knot', tag.slice(1)) }], ...extra,
+  });
+  for (const platform of ['darwin', 'linux']) {
+    for (const installed of ['v0.7.0-beta.1', 'v0.8.0-beta.1']) {
+      const available = newerRelease([release('v0.8.0-beta.2'), build('v1.0.0')], installed, platform);
+      assert.equal(available?.tag, 'v1.0.0');
+      assert.equal(available.otherApp, 'Central Knot');
+    }
+    const unpublished = [build('v1.0.2', { draft: true }), build('v1.0.3', { prerelease: true }), build('v2.0.0-beta.1')];
+    assert.equal(newerRelease(unpublished, 'v1.0.0', platform), undefined);
+    const next = newerRelease([...unpublished, build('v1.0.1')], 'v1.0.0', platform);
+    assert.equal(next?.tag, 'v1.0.1');
+    assert.equal(next.otherApp, undefined);
+  }
+});
+
 test('what the Update button says at each step', () => {
   const available = { tag: 'v0.5.0-preview.5', download: 'https://x/z', size: 10, page: 'https://x/p' };
   const base: UpdateView = { shown: true, version: '0.5.0', tag: 'v0.5.0-preview.4', checking: false, available };

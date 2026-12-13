@@ -472,8 +472,8 @@ export const stoppedTool = (stopped: string | undefined, tools: readonly Harness
 
 /**
  * Runs the ops in batches() order and returns what each tool did. A step whose call throws fails for its tools and the run
- * goes on. A refusal for the whole home (it changed, or writing isn't allowed) stops the run; that step and the rest don't
- * run and aren't recorded. `stoppedStep` preserves the step stopped by guard(home, tools) so attributable stops keep their tool.
+ * goes on. A refusal for the whole home (it changed, or writing isn't allowed) stops the run; later steps do not run. A linked-items step can report partial progress
+ * before a later kind stops. `stoppedStep` preserves the step stopped by guard(home, tools) so attributable stops keep their tool.
  */
 export async function runPlan(ops: PluginOp[], api: PlanApi, home: string, onStep: (step: Step) => void = () => {}): Promise<{ done: PluginDone[]; stopped?: string; stoppedStep?: Step }> {
   const done: PluginDone[] = [];
@@ -490,8 +490,8 @@ export async function runPlan(ops: PluginOp[], api: PlanApi, home: string, onSte
         : step.skill ? await api.setSkill(step.source, step.marketName, step.plugin, step.skill, step.tools[0]!, step.action === 'skill-on', home)
         : { reports: failedFor(step.tools, 'That choice named no skill, so nothing ran.') };
     } catch { result = { reports: failedFor(step.tools, 'It stopped unexpectedly. Refresh to see where it stands.') }; }
-    if (result.stopped) return { done, stopped: result.stopped, stoppedStep: step };
     for (const report of result.reports) done.push({ source: step.source, marketName: step.marketName, plugin: step.plugin, tool: report.tool, action: step.action, ...(step.skill ? { skill: step.skill } : {}), ...(step.part ? { part: step.part } : {}), report });
+    if (result.stopped) return { done, stopped: result.stopped, stoppedStep: step };
   }
   return { done };
 }

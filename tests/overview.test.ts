@@ -55,6 +55,7 @@ const { closeInfoCard, h, infoMark } = await import('../src/dom.ts');
 const { walkthroughBand } = await import('../src/firstsetup.ts');
 const { overviewPage } = await import('../src/overview.ts');
 const { libraryPage } = await import('../src/pages.ts');
+const { eventActions, homeChooser, pageTitle, scopeButton } = await import('../src/navigation.ts');
 
 const tools: HarnessId[] = ['claude-cli', 'codex-cli'];
 const emptyKind = { tools, items: [], library: {}, access: { allowed: true }, gate: { state: 'ready' }, problems: [], notices: [], unread: [] };
@@ -109,13 +110,14 @@ test('one found skill, its tools’ history read with nothing to tell: the (?) s
     state.home = await homeWithNotes(base);
     state.usage = { state: 'ready', gen: 1, data: { at: new Date().toISOString(), tools: [] } };
     draw();
-    assert.equal(textOf(findById(rendered, 'setup-question-title')), 'Add the items you already have to your other tools?');
-    assert.equal(textOf(findById(rendered, 'setup-yes')), 'Add found items automatically');
+    assert.equal(textOf(findById(rendered, 'setup-question-title')), 'Sync skills, MCP servers and agents');
+    assert.equal(textOf(findById(rendered, 'setup-yes')), 'Add found items automatically', 'the sync switch stays off');
+    assert.equal(textOf(findById(rendered, 'setup-destinations')), 'All compatible tools · Claude Code and Codex Manage tools');
     assert.equal(findById(rendered, 'setup-question-info')?.attrs['aria-label'], 'About Add found items automatically');
     assert.equal(findById(rendered, 'setup-explanation'), undefined);
     assert.equal(textOf(findById(rendered, 'setup-breakdown')), '1 of 1 ready to add');
     assert.equal(textOf(findById(rendered, 'overview-sync-off')), 'Automatic sync is off. If you choose ‘Add found items automatically’, nothing is added until you turn on Automatic sync or press Sync once.');
-    assert.equal(textOf(findById(rendered, 'setup-undo-note')), 'New items are added too. You can undo this.');
+    assert.equal(textOf(findById(rendered, 'setup-undo-note')), 'Includes new items and tools. You can undo this.');
     assert.equal(textOf(findById(rendered, 'setup-question-info-card')), 'It goes to the tools that lack it and can take it. Items found later are added too; copies that differ wait for your choice. Undo takes back the items it added, but for any changed since.');
     assert.equal(textOf(findById(rendered, 'overview-skills-usage')), '');
     assert.equal(findById(rendered, 'overview-kept'), undefined);
@@ -202,7 +204,7 @@ async function onCopies(run: (base: string) => Promise<void>, more?: (base: stri
 
 test('Choose copies on the Overview: the walkthrough takes the line’s place, a copy’s file opens inside its question, a choice goes on to the next item’s latest copy, and the last chosen ends it, nothing waiting, the focus on the Overview’s button', () => onCopies(async () => {
   assert.deepEqual([textOf(findById(rendered, 'setup-question-title')), textOf(findById(rendered, 'setup-explanation')), findById(rendered, 'setup-choosing'), textOf(findById(rendered, 'setup-breakdown')), !!findById(findById(rendered, 'setup-breakdown'), 'setup-choose'), textOf(findById(rendered, 'setup-question-info-card'))],
-    ['Add new items to your tools as they turn up?', 'None of the items found is ready to add now. You can add items yourself.', undefined, '2 items found · 2 need a copy choice Choose copies', true,
+    ['Sync skills, MCP servers and agents', 'None of the items found is ready to add now. You can add items yourself.', undefined, '2 items found · 2 need a copy choice Choose copies', true,
       'Each item goes to the tools that lack it and can take it. Copies that differ wait for your choice. Undo takes back the items it added, but for any changed since; a copy you choose has its own Undo.']);
   press('setup-choose');
   assert.deepEqual([state.page, walkAt(), !!findById(band(), 'walk-use-skills-review-claude-cli'), findById(rendered, 'setup-choosing'), findById(rendered, 'setup-choose'), textOf(findById(rendered, 'setup-breakdown')), focused()],
@@ -524,14 +526,14 @@ test('Overview kind card sync state links N found, not added to Library Found fo
     draw();
     assert.deepEqual(stateInfo(), { text: '2 found, not added', classes: ['kind-card-state', 'tone-muted'], hasIcon: true, linkId: 'overview-skills-found', ariaLabel: '2 found, not added, Skills', containsVisible: true, linkClasses: ['kind-card-link', 'kind-card-sorted'] });
 
-    // On + retained Off + standalone plugin row (zero Found facts): green All in sync.
+    // On + retained Off + standalone plugin row (zero Found facts): only the configuration copies are compared.
     state.home = {
       ...home,
       pluginItems: [{ tool: 'claude-cli', plugin: 'kit', marketName: 'team', items: [{ kind: 'skill', name: 'plug-only' }] }],
       skills: { ...home.skills, items: [onFact, retainedOff], library: { alpha: liveOn, 'kept-off': liveOff } },
     } as unknown as HomeView;
     draw();
-    assert.deepEqual(stateInfo(), { text: 'All in sync', classes: ['kind-card-state', 'tone-success'], hasIcon: true, linkId: null, ariaLabel: null, containsVisible: null, linkClasses: [] });
+    assert.deepEqual(stateInfo(), { text: 'Copies in sync', classes: ['kind-card-state', 'tone-muted'], hasIcon: false, linkId: null, ariaLabel: null, containsVisible: null, linkClasses: [] });
 
     // Pending change (including Off item with pending removal) takes precedence over Found and copy choices.
     const pendingOff = makeFact('kept-off', { on: false, plan: { write: [], remove: ['claude-cli'], ownCopy: [], current: [] } });
@@ -758,7 +760,107 @@ test('Overview Most used rows group name button and file mark sibling in column 
   }
 });
 
-test('startHome quiets only empty or benign no-change actual-home launches on Overview, keeping notices, catch-up, unmanaged-tools, and takeover launches visible', async () => {
+test('a skill file opened from a tool has a Skills heading without changing the Agents segment for Back', async () => {
+  const base = await mkdtemp('/tmp/ck-file-heading-');
+  try {
+    state.home = await homeWithNotes(base, true);
+    state.page = 'library';
+    state.libraryKind = 'agents';
+    state.libraryView = 'files';
+    assert.equal(pageTitle(), 'Skills');
+    state.libraryView = 'list';
+    assert.equal(pageTitle(), 'Agents');
+  } finally {
+    state.libraryView = 'list';
+    state.libraryKind = 'all';
+    await rm(base, { recursive: true, force: true });
+  }
+});
+
+test('a failed first read still offers the home menu', () => {
+  const button = homeChooser(undefined) as unknown as FakeNode;
+  assert.equal(button.attrs.popovertarget, 'homes');
+  assert.equal(button.hasAttribute('disabled'), false);
+});
+
+test('independent read and write failures both have a route from Recent events', async () => {
+  const base = await mkdtemp('/tmp/ck-event-problems-');
+  try {
+    const home = await homeWithNotes(base, true);
+    home.skills.problems = ['Skill not read.'];
+    home.sync.caughtUp = [{ item: 'docs', of: 'mcp', harness: 'codex-cli', outcome: 'failed', message: 'Could not write.' }];
+    state.home = home;
+    const actions = eventActions(home, undefined);
+    assert.ok(findById(actions, 'events-problems'));
+    assert.ok(findById(actions, 'events-writes'));
+  } finally { await rm(base, { recursive: true, force: true }); }
+});
+
+test('scope reports a shared reader and never presents an absent tool as an active exclusion', async () => {
+  const base = await mkdtemp('/tmp/ck-scope-');
+  const panel = Object.assign(makeElement('div'), { matches: () => true });
+  extraIds.set('scope-panel', panel);
+  try {
+    const home = await homeWithNotes(base, true);
+    const tools: HarnessId[] = ['claude-cli', 'opencode-cli'];
+    home.sync.present = home.sync.managed = home.skills.tools = tools;
+    const fact = home.skills.items[0]!;
+    const except: HarnessId[] = ['opencode-cli', 'pi-cli'];
+    Object.assign(fact, {
+      on: true, except, takeInAnswers: undefined,
+      anotherWay: { 'opencode-cli': 'OpenCode reads Claude Code’s copy.' },
+      readsFrom: { 'opencode-cli': 'claude-cli' },
+      loads: { 'opencode-cli': { in: 'claude-cli', switchedOff: false } },
+    });
+    const hash = fact.copies['claude-cli']!.hash;
+    home.skills.library.notes = { key: 'notes', name: 'notes', hash, on: true, except, applied: { 'claude-cli': hash }, own: {}, versions: [] };
+    state.home = home;
+    scopeButton(home);
+    const line = textOf(findById(panel, 'exception-skills-notes'));
+    assert.match(line, /also read by OpenCode/);
+    assert.doesNotMatch(line, /Left out of OpenCode|Pi/);
+    fact.except = ['pi-cli'];
+    assert.doesNotMatch(textOf(scopeButton(home)), /exceptions/);
+    assert.equal(findById(panel, 'exception-skills-notes'), undefined);
+    // A plugin may supply the item in a tool with no standalone copy placed there.
+    fact.except = ['opencode-cli'];
+    fact.plugin = { 'opencode-cli': { plugin: 'kit', marketplace: 'tools' } };
+    assert.doesNotMatch(textOf(scopeButton(home)), /exceptions/);
+    assert.equal(findById(panel, 'exception-skills-notes'), undefined);
+  } finally {
+    extraIds.delete('scope-panel');
+    await rm(base, { recursive: true, force: true });
+  }
+});
+
+test('launch opens Recent events after either setup answer, even with sync off, and leaves setup and recovery on Overview', async () => {
+  const base = await mkdtemp('/tmp/ck-first-window-');
+  try {
+    const home = await homeWithNotes(base);
+    const launch = async (sync: HomeView['sync']) => {
+      state.page = 'overview';
+      startView = { ...home, sync };
+      await startHome();
+      return state.page;
+    };
+    const answered = { ...home.sync, syncEverything: false };
+    assert.equal(await launch(home.sync), 'overview');
+    assert.equal(await launch(answered), 'history');
+    assert.equal(await launch({ ...answered, syncEverything: true }), 'history');
+    assert.equal(await launch({ ...answered, managed: [] }), 'overview');
+    assert.equal(await launch({ ...answered, gate: { state: 'needs-resume', reason: 'Resume first.' } }), 'overview');
+    assert.equal(textOf(findById(rendered, 'resume')), 'Resume');
+    assert.equal(findById(rendered, 'setup-question'), undefined);
+    assert.equal(await launch({ ...answered, gate: { state: 'stopped', reason: 'Missing record.' } }), 'overview');
+    assert.equal(await launch({ ...answered, access: { allowed: false, reason: 'Preview only' } }), 'overview');
+  } finally {
+    startView = null;
+    state.outcome = undefined;
+    await rm(base, { recursive: true, force: true });
+  }
+});
+
+test('startHome quiets only empty or benign no-change actual-home launches, keeping notices, catch-up, unmanaged-tools, and takeover launches visible', async () => {
   const base = await mkdtemp('/tmp/ck-overview-start-');
   try {
     const home = await homeWithNotes(base, true);

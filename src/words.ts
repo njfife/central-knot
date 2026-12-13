@@ -123,11 +123,11 @@ export const notManagedHere = (tool: string) => `${toolName(tool)} isn’t manag
 export const problemText = (problem: SwitchProblem, show = (path: string) => path) => `${show(problem.file)} ${problem.reason}`;
 
 /**
- * The pages named on screen otherwise than in the code (`Page 'hooks'`, `Page 'plugins'`, `Page 'sources'`): the one place
- * each name is spelled, read by the sidebar and the header (renderer.ts titles) and by every sentence, link and button that
+ * Page and marketplace names shared between labels and cross-page links: the one place
+ * each name is spelled, read by the navigation and the header (navigation.ts) and by every sentence, link and button that
  * points a person to the page. The things themselves keep their plain words ("a plugin", "a source", "an instruction hook").
  */
-export const pageNames = { hooks: 'Instruction hooks', plugins: 'Plugin marketplaces', sources: 'Library sources' } as const;
+export const pageNames = { history: 'Recent events', mcpsignin: 'MCP connections', hooks: 'Instruction hooks', plugins: 'Plugin marketplaces', sources: 'Library sources' } as const;
 /** The open home's standing take-in rule, shown in Settings › This home, first setup, bands and History (everything.ts). */
 export const autoAddName = 'Add found items automatically';
 /** The button on the sources' page that hands a marketplace's link to the plugins' page (sourcespage.ts toPlugins). */

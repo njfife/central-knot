@@ -21,7 +21,7 @@ installDom({
 
 const { restoreEvent, saidInStatusBar, setRenderer, state } = await import('../src/app.ts');
 const { loadSettings } = await import('../src/settingspage.ts');
-const { forgetHistoryFolds, historyPage } = await import('../src/historypage.ts');
+const { forgetHistoryFolds, historyPage, historyVisit } = await import('../src/historypage.ts');
 
 const six: HarnessId[] = ['claude-cli', 'copilot-cli', 'codex-cli', 'pi-cli', 'opencode-cli', 'antigravity-cli'];
 const makeHome = (present: HarnessId[], managed: HarnessId[]): HomeView => {
@@ -66,7 +66,7 @@ test('History keeps the Keep selector reachable in empty/no-managed states via n
   state.home = makeHome(['claude-cli', 'codex-cli'], ['claude-cli', 'codex-cli']);
   const page = draw();
   assert.equal(textOf(findById(page, 'history-keep-label')), 'Keep history for');
-  assert.equal(textOf(findNode(page, el => el.classList.contains('empty-body'))), 'Changes by sync and by you appear here, with Undo.');
+  assert.equal(textOf(findNode(page, el => el.classList.contains('empty-body'))), 'Edits, sync results and tool checks will appear here.');
 });
 
 test('History folds all-tools and conflict losers, leaves unrecorded and zero-loser conflicts unfolded', () => {
@@ -480,9 +480,9 @@ test('History Find narrows by item name across days, clears on Escape/Clear/Clea
   const rowsIn = (page: FakeNode) => page.querySelectorAll('.history-row');
   const daysIn = (page: FakeNode) => page.querySelectorAll('.history-day').map(textOf);
 
-  // Example 1: 40 entries, 6 for legacy-skill; case-insensitive name-only match hides days with none and computes times on filtered rows.
+  // Example 1: 40 entries, 6 for legacy-skill; case-insensitive match hides days with none and computes times on filtered rows.
   let page = draw();
-  assert.equal(findById(page, 'history-find')?.attrs.placeholder, 'Find by item name');
+  assert.equal(findById(page, 'history-find')?.attrs.placeholder, 'Search events');
   const whenOf = (root: FakeNode, id: string) => textOf(findNode(findById(root, `history-row-${id}`), el => el.classList.contains('history-when')));
   const d3Time = whenOf(page, 'leg-d3-b');
   assert.notEqual(d3Time, whenOf(page, 'd0-7'));
@@ -494,9 +494,9 @@ test('History Find narrows by item name across days, clears on Escape/Clear/Clea
   assert.equal(daysIn(page).length, 2);
   assert.equal(daysIn(page).includes('Yesterday'), false);
   assert.equal(whenOf(page, 'leg-d3-b'), d3Time);
-  // Does not match sentence text or tool names.
-  assert.equal(rowsIn(type('Turned')).length, 0);
-  assert.equal(rowsIn(type('codex')).length, 0);
+  // Search also matches sentence text and affected tools.
+  assert.equal(rowsIn(type('Turned')).length, 38);
+  assert.equal(rowsIn(type('codex')).length, 40);
 
   // Example 2: Escape clears and keeps focus in the box; Escape when empty does not preventDefault; Clear button does the same.
   page = type('legacy');
@@ -826,4 +826,73 @@ test('Legacy Synchronize everything History entries display, label, filter, and 
     state.outcome = undefined;
     forgetHistoryFolds();
   }
+});
+
+test('Plugin outcomes find the exact linked change under Skills. Whole plugins and MCP reports never offer library Undo.', () => {
+  forgetHistoryFolds();
+  state.home = makeHome(six, six);
+  state.page = 'history';
+  const at = new Date().toISOString();
+  const event = { at, key: '', losers: [], kind: 'activity' as const, orderProved: true };
+  state.history.data = [
+    { ...event, id: 'linked', key: 'release-notes', item: 'release-notes', kind: 'edit', of: 'skill', cause: 'source', link: 'plugin:release-helper@team' },
+    { ...event, id: 'plugin', item: 'release-helper', activity: { kind: 'plugin', trigger: 'automatic', source: 'team', plugin: 'release-helper', run: 'r',
+      reports: [
+        { action: 'update', tool: 'claude-cli', outcome: 'updated', changed: true, previousVersion: '1', version: '2', message: 'Updated.' },
+        { action: 'update-items', tool: 'pi-cli', outcome: 'failed', message: 'Could not write.', linked: [
+          { kind: 'skill', name: 'release-notes', history: 'linked', destinations: [] },
+        ] },
+      ] } },
+    { ...event, id: 'check', item: 'Linear', activity: { kind: 'check', tool: 'codex-cli', names: ['Linear'], answer: { servers: { Linear: { is: 'not-known' } } } } },
+    { ...event, id: 'signin', item: 'Linear', activity: { kind: 'signin', tool: 'claude-cli', name: 'Linear', end: { failed: 'stopped' } } },
+  ];
+  const page = draw();
+  assert.equal(page.querySelectorAll('.history-row').length, 3);
+  assert.match(textOf(page), /Couldn’t tell/);
+  assert.match(textOf(page), /Stopped/);
+  assert.match(textOf(page), /Update incomplete · 1 → 2/);
+  for (const id of ['plugin', 'check', 'signin']) assert.equal(findById(page, 'history-' + id), undefined);
+  const selector = findById(page, 'history-kind') as unknown as { onchange(e: unknown): void };
+  selector.onchange({ target: { value: 'Skills' } });
+  assert.equal(rendered!.querySelectorAll('.history-row').length, 1);
+  findById(rendered, 'history-expand-plugin')!.click();
+  assert.match(textOf(findById(rendered, 'history-detail-plugin')), /Automatic update.*Pi.*Could not write/);
+  assert.ok(findById(rendered, 'history-row-linked'));
+  forgetHistoryFolds();
+});
+
+test('Back restores this feed visit. A new visit sees all events, including unfamiliar activity without library controls.', () => {
+  forgetHistoryFolds();
+  state.home = makeHome(six, six);
+  state.page = 'history';
+  state.history.state = 'ready';
+  const base = { at: new Date().toISOString(), kind: 'activity' as const, losers: [], orderProved: true };
+  state.history.data = [
+    { ...base, id: 'oldapp', key: 'activity:oldapp', item: 'New action', activity: { kind: 'future' } as unknown as HistoryEvent['activity'] },
+    { ...base, id: 'hook', key: 'activity:hook', item: 'SessionStart',
+      activity: { kind: 'hook', tool: 'claude-cli', path: 'settings.json', event: 'SessionStart', before: 'old line', after: 'new line' } },
+  ];
+  const initial = draw();
+  assert.match(textOf(initial), /newer version/);
+  assert.equal(findById(initial, 'history-oldapp'), undefined);
+  const input = findById(initial, 'history-find') as unknown as { oninput(e: unknown): void };
+  input.oninput({ target: { value: 'old line' } });
+  findById(rendered, 'history-expand-hook')!.click();
+  const back = historyVisit();
+  forgetHistoryFolds();
+  assert.equal(draw().querySelectorAll('.history-row').length, 2);
+  back();
+  const again = draw();
+  assert.equal(again.querySelectorAll('.history-row').length, 1);
+  assert.ok(findById(again, 'history-detail-hook'));
+  forgetHistoryFolds();
+});
+
+test('Long documents compare only their edited span. Empty file changes and a final newline remain distinguishable.', async () => {
+  const { changedText, eventDiff } = await import('../src/activityview.ts');
+  const edge = 'other line\n'.repeat(2000);
+  assert.equal(changedText({ before: edge + 'old\n' + edge, after: edge + 'new\n' + edge }), 'old\nnew');
+  assert.equal(textOf(eventDiff('d', { before: '', after: null })), 'Empty file removed');
+  assert.equal(textOf(eventDiff('c', { before: null, after: '' })), 'Empty file created');
+  assert.equal(textOf(eventDiff('n', { before: 'one', after: 'one\n' })), 'Final newline added');
 });

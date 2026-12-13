@@ -765,9 +765,9 @@ export interface ItemChange { kind: ItemKind; change: Pick<Change, 'key' | 'on' 
 function projected(home: PluginHome, live: LiveItem[], plugins: PluginLive[], changes: readonly ItemChange[]) {
   const last = new Map(changes.map(each => [itemId(each.kind, each.change.key), each])), to = (id: string) => last.get(id)?.change;
   const after = live.flatMap(item => (to(item.id)?.deleted ? [] : to(item.id) ? [{ ...item, on: to(item.id)!.on, except: to(item.id)!.except }] : [item]));
-  for (const [id, { kind, change: { key, on } }] of last) {
+  for (const [id, { kind, change: { key, on, except } }] of last) {
     const held = home[pageOfPart[kind]].library[key];
-    if (on && !live.some(item => item.id === id) && (!held || held.deleted)) after.push({ id, kind, key, name: key, on, except: [] });
+    if (on && !live.some(item => item.id === id) && (!held || held.deleted)) after.push({ id, kind, key, name: key, on, except, managed: home[pageOfPart[kind]].tools });
   }
   const left = (id: string) => !!to(id)?.deleted || !!to(id)?.except.includes('copilot-cli');
   return { live: after, plugins: plugins.map(item => ({ ...item, copies: item.copies.flatMap((copy): PluginCopy[] => {

@@ -26,7 +26,7 @@ import { join, resolve } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 import { writeClaudeInstall, writeMarket, writeOldParts } from './fixture-market.mjs';
 import { serveReleases } from './update-fixture.mjs';
-import { connect, DAY, debugPorts, holdQueue, keepFor, mainProcess, mountsGone, openKind, refocus, byId, rowPart, standIn } from './cdp.mjs';
+import { connect, revealChoice, DAY, debugPorts, holdQueue, keepFor, mainProcess, mountsGone, openKind, refocus, byId, rowPart, standIn } from './cdp.mjs';
 import { standInApp, standInMac } from '../tests/macstandins.ts';
 import { packagedApp } from './package-app.mjs';
 import { launched, scratchFolder, tempPlaces } from './scratch.ts';
@@ -86,7 +86,7 @@ async function launch(more = {}) {
     run, send, settle, size, viewport, inspect,
     main: inspect && (() => mainProcess(inspect)),
     // A pointer click, as a mouse makes it (detail 1): pages tell a keyboard press (detail 0) apart to keep focus in place.
-    click: async selector => { await run(`(() => { const e = document.querySelector(${JSON.stringify(selector)}); if (!e) throw new Error('No element: ' + ${JSON.stringify(selector)}); e.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 })); })()`); await settle(); },
+    click: async selector => { await run(`(() => { const e = document.querySelector(${JSON.stringify(selector)}); if (!e) throw new Error('No element: ' + ${JSON.stringify(selector)}); ${revealChoice} e.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 })); })()`); await settle(); },
     has: selector => run(`!!document.querySelector(${JSON.stringify(selector)})`),
     press: async key => { for (const type of ['keyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, key, code: key, windowsVirtualKeyCode: { ArrowDown: 40, ArrowUp: 38, Escape: 27, Enter: 13 }[key] }); await settle(); },
     theme: async value => { await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value }] }); await settle(); },
@@ -205,8 +205,8 @@ if (wanted('shell')) {
   await shot(a, 'first-launch-dark', 'The app as it first opens (dark appearance): the Overview, on the Practice copy, a throwaway set of sample skills, MCP servers and agents.');
   await a.theme('light'); await shot(a, 'first-launch-light', 'The same, in the light appearance.'); await a.theme('dark');
   await openKind(a, 'skills'); await shot(a, 'skills-page', 'Clicked "Skills" in the sidebar: the skills table.');
-  await a.click('#nav-harnesses'); await shot(a, 'harnesses-page', 'Clicked "Harnesses": each tool found, with what it has.');
-  await a.click('#nav-history'); await shot(a, 'history-empty', 'Clicked "History" before anything happened.');
+  await a.click('#nav-harnesses'); await shot(a, 'harnesses-page', 'Opened Manage tools for details of each tool.');
+  await a.click('#nav-history'); await shot(a, 'history-empty', 'Opened Recent events before anything happened.');
   await a.click('#nav-overview');
   if (await a.has('#intro-dismiss')) { await a.click('#intro-dismiss'); await shot(a, 'intro-dismissed', 'Dismissed the practice-copy note on the Overview.'); }
   if (await a.has('#sidebar-toggle')) { await a.click('#sidebar-toggle'); await shot(a, 'sidebar-collapsed', 'Clicked the sidebar toggle (top left) to collapse the sidebar.'); await a.click('#sidebar-toggle'); }
@@ -423,7 +423,7 @@ if (wanted('skills')) {
   await a.click(`#${rowPart('switch', 'skills', turnedOff)}`); await a.settle();
   // History.
   await a.click('#nav-history'); await a.settle();
-  await atEverySize('history', 'Clicked "History": each skill’s entries in words, each with its own Undo, Turn it on, Turn it on in Codex, Restore or Use … copy where one can still be done, all in the actions column', true);
+  await atEverySize('history', 'Opened Recent events: each skill’s entries in words, each with its own Undo, Turn it on, Turn it on in Codex, Restore or Use … copy where one can still be done, all in the actions column', true);
   await openKind(a, 'skills');
   if (existsSync(claudeSettings)) writeFileSync(claudeSettings, settingsBefore);
 }
@@ -436,7 +436,7 @@ if (wanted('sync')) {
   edit(join(practice, '.codex/skills/standup/SKILL.md'), text => text.replace(/\n*$/, '\nEdited in Codex.\n'));
   await noticeFor('standup');
   await shot(a, 'edit-spread-notice', 'Outside the app, a line was added to standup\'s SKILL.md in Codex. A few seconds later, without clicking anything: the notice, counted by Notices in the header.');
-  await a.click('#nav-history'); await shot(a, 'history-with-edit', 'Clicked "History".');
+  await a.click('#nav-history'); await shot(a, 'history-with-edit', 'Opened Recent events.');
   const undo = await a.run(`document.querySelector('.history-row button[id^="history-"]')?.id ?? ''`);
   if (undo) { await a.click(`#${undo}`); await shot(a, 'history-undone', 'Clicked "Undo" on that edit.'); }
   await openKind(a, 'skills');
@@ -806,7 +806,7 @@ if (wanted('plugins')) {
   begin('plugins');
   const market = join(scratch, 'market');
   writeMarket(market);
-  await a.click('#nav-plugins'); await shot(a, 'plugins-empty', 'Clicked "Plugin marketplaces" before adding a marketplace.');
+  await a.click('#nav-plugins'); await shot(a, 'plugins-empty', 'Opened Plugins before adding a marketplace.');
   await addMarketplace(a, market); await shot(a, 'plugins-added', 'Typed a marketplace folder (a local copy of a team marketplace) into "Add a marketplace" and clicked Add.');
   await a.click('#market-tab-about'); await waitFor(a, `!!document.querySelector('.plugin-readme, .plugin-muted')`); await shot(a, 'plugins-about', 'Clicked the "About" tab.');
   await a.click('#market-tab-plugins');
@@ -1040,7 +1040,7 @@ if (wanted('profiles')) {
   writeFileSync(profilesFile, kept);
   await refresh();
   await a.click('#nav-history');
-  await shot(a, 'history', 'Clicked "History": each switch is one row, naming the profile and what it turned on and off, with Undo switch.');
+  await shot(a, 'history', 'Opened Recent events: each switch is one row, naming the profile and what it turned on and off, with Undo switch.');
   await a.run(`document.querySelector('.history-row[data-kind="profile"] .history-actions button')?.click()`); await a.settle();
   await shot(a, 'history-undone', 'Clicked "Undo switch" on the newest switch: the status bar says what it turned back; each item it turned has a row of its own.');
   await a.click('#nav-profiles'); await openProfile('Incident');
@@ -1306,7 +1306,7 @@ esac
   await shot(a, 'note-closed', 'Closed that one too.');
   await a.click('#nav-settings');
   await a.click('#sync-switch'); await waitFor(a, `/Paused/.test(document.querySelector('#setting-plugin-updates')?.textContent ?? '')`); await a.settle();
-  await shot(a, 'settings-paused', 'Turned Automatic sync off in the status bar: plugin updates pause with it, and the row says so. Check now still works.');
+  await shot(a, 'settings-paused', 'Turned Automatic sync off in the header: plugin updates pause with it, and the row says so. Check now still works.');
   await a.size(860, 560); await shot(a, 'settings-paused-860', 'The same at 860×560.'); await a.size(1280, 800);
   await a.click('#sync-switch'); await waitFor(a, `!/Paused/.test(document.querySelector('#setting-plugin-updates')?.textContent ?? '')`); await a.settle();
   await a.click('#plugin-updates-on'); await waitFor(a, `document.querySelector('#plugin-updates-on')?.getAttribute('aria-checked') === 'false'`); await a.settle();
@@ -2064,7 +2064,7 @@ if (wanted('settings')) {
   await size(1280, 800); await a.run(`window.dispatchEvent(new Event('resize'))`);
   await a.theme('light'); await a.click('#log-refresh'); await shot(a, 'settings-show-log-light', 'The same at 1280×800, light.'); await a.theme('dark');
   await size(860, 600); await a.run(`window.dispatchEvent(new Event('resize'))`);
-  await a.click('#sidebar-toggle'); await shot(a, 'settings-sidebar-open-860', 'At 860×600, the sidebar opened from its rail: every page’s name shows whole, Plugin marketplaces and Library sources too.'); await a.click('#sidebar-toggle');
+  await a.click('#sidebar-toggle'); await shot(a, 'settings-sidebar-open-860', 'At 860×600, the open sidebar shows the primary pages and tool shortcuts.'); await a.click('#sidebar-toggle');
   await a.run(`document.querySelector('#log-earlier').scrollIntoView({ block: 'start' }); document.querySelector('#settings-scroll').scrollTop -= 120`);
   await shot(a, 'settings-log-earlier', 'Scrolled up to the top of the lines at 860×600: "Show 200 earlier lines" above them.');
   while (await a.has('#log-earlier')) await a.click('#log-earlier');
@@ -2551,7 +2551,7 @@ if (wanted('repo')) {
   await a.click('#repo-pull');
   await waitFor(a, `document.body.dataset.busy !== 'true' && !/Checking/.test(document.querySelector('#repo-state')?.textContent ?? '')`, 30000); await a.settle();
   await shot(a, 'repo-pulled-both', 'The repo is back. Clicked "Pull": incident takes the repo’s version, notes waits to be pushed, and broken stays listed with why.');
-  await a.click('#nav-history'); await shot(a, 'repo-history', 'Clicked "History": what Pull brought in, each with Undo.');
+  await a.click('#nav-history'); await shot(a, 'repo-history', 'Opened Recent events: what Pull brought in, each with Undo.');
   await a.click('#nav-repo'); await waitFor(a, `!/Checking/.test(document.querySelector('#repo-state')?.textContent ?? '')`, 30000); await a.settle();
   const idle = `document.body.dataset.busy !== 'true' && !/Checking/.test(document.querySelector('#repo-state')?.textContent ?? '')`;
   // Only the item that can't come in is left.
@@ -2670,7 +2670,7 @@ if (wanted('sources')) {
   const lookAt = async link => { await type(link); await a.click('#source-look'); await busyDone(); await a.settle(); };
   const DESLOP = 'https://github.com/stephenturner/skill-deslop/tree/main';
   await a.click('#nav-sources');
-  await atEverySize('empty', 'Clicked Library sources in the sidebar: the link field, whose placeholder and the line under it name the forms a link takes (a SKILL.md’s link and github.com/owner/repo among them), Look, and a line saying what a source is');
+  await atEverySize('empty', 'Opened Library sources from More: the link field, whose placeholder and the line under it name the forms a link takes (a SKILL.md’s link and github.com/owner/repo among them), Look, and a line saying what a source is');
   await lookAt(`https://github.com/stephenturner/skill-deslop/blob/main/SKILL.md`);
   await atEverySize('look-file-link', 'Pasted the link to the skill’s own SKILL.md (…/blob/main/SKILL.md) and clicked Look: it reads the folder that holds the file, the repository’s root, on branch main, and offers deslop as the folder link does', false, '#source-preview');
   await lookAt(DESLOP);

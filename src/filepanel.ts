@@ -131,14 +131,15 @@ function rawCopies(t: FilePlace, target: FileTarget, includeMatching = false): F
 /**
  * The copies a target's panel offers, in column order (tab's tool first): an agent's in each tool with a file for it, a server's
  * in each tool with its entry, each read by itself (one shared hash doesn't
- * make two files the same bytes); a found skill's, a plugin item's, or a library skill's differing copies (liveDiffers),
+ * make two files the same bytes, including plugin servers); a found skill's, a plugin skill or agent's, or a library skill's differing copies (liveDiffers),
  * collapsed by real folder, or by hash (skill) / version (plugin); none of a matching library skill's, a kept version's or any
  * other target on a `storedOnly` place (its stored version instead: storedOf); a LeftOutTarget's one, its tool's, on any place.
  */
 function fileCopies(t: FilePlace, target: FileTarget): FileCopy[] {
+  if (target.kind === 'mcp') return rawCopies(t, target);
   const unique: FileCopy[] = [];
   for (const copy of rawCopies(t, target)) {
-    // Plugin copies at one version collapse to the first tool's, even if two tools hold different texts (a versioned plugin isn't hashed per file).
+    // Plugin skills and agents at one version collapse to the first tool's, even if two tools hold different texts (a versioned plugin isn't hashed per file).
     if (!unique.some(kept => (!!kept.realDirectory && kept.realDirectory === copy.realDirectory)
       || (target.kind !== 'skills' ? !!kept.version && kept.version === copy.version : !!kept.hash && kept.hash === copy.hash))) unique.push(copy);
   }
@@ -485,6 +486,11 @@ export function itemFile(place: PagePlace, kind: PageKind, key: string, occurren
   thisVisit(place);
   const target = inLibrary(state.home?.[kind].library[key]) || place.foundAndPlugins || found ? rowOf(kind, key) : undefined;
   return target && nameMark(place, target, occurrenceId, pinTool);
+}
+/** An exact plugin row, including a folded subset whose other tool copies share its key on a standalone row. */
+export function pluginEntryFile(place: PagePlace, row: PluginRow, occurrenceId: string) {
+  thisVisit(place);
+  return nameMark(place, row, occurrenceId);
 }
 /** The mark at a name of an item Central Knot deleted, at its occurrence: the last version its tombstone keeps (KeptTarget). */
 export function keptFile(place: PagePlace, kind: PageKind, key: string, occurrenceId?: string): FileMark | undefined {

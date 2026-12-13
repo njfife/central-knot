@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os';
 import { createMarketplaces, registerMarketplaces, type MarketplaceEngine, type MarketplaceHost } from '../src/marketplaces.ts';
 import { notUndone, resultLines, resultSentence, undoTitle, type PluginOp } from '../src/pluginplan.ts';
 import * as engine from '../src/plugins.ts';
-import { FROM_DIRECTORY, WAITS_TO_MOVE, boxOf, foundIn, installsIn, recordUnread, toolMark } from '../src/pluginstatus.ts';
+import { reviewOf, FROM_DIRECTORY, WAITS_TO_MOVE, boxOf, foundIn, installsIn, recordUnread, toolMark } from '../src/pluginstatus.ts';
 import { readPluginItems } from '../src/pluginitems.ts';
 import { entryOf, readPluginRecord, savePluginRecord } from '../src/pluginrecord.ts';
 import { readHistory } from '../src/history.ts';
@@ -3334,4 +3334,162 @@ test('W23-R1 #6: Recorded version longer than 200 chars is omitted at issuance s
     assert.equal(undone.stopped, undefined);
     assert.equal(undone.done[0]?.report.outcome, 'installed', 'plugin reinstalled cleanly on Undo');
   } finally { await b6.cleanup(); }
+});
+
+test('Only in sets one fixed subset before the first write, survives Off and updates, Sync to all includes later tools', async () => {
+  const tools: HarnessId[] = ['claude-cli', 'pi-cli', 'opencode-cli'];
+  const box = await switchHome({ tools });
+  try {
+    for (const folder of ['.pi/agent', '.config/opencode']) await mkdir(join(box.home, folder), { recursive: true });
+    const at = fivePlaces(box), scope = (only: HarnessId[] | 'all') => box.markets.turn(box.root, 'pdf', 'on', undefined, box.home, undefined, undefined, only);
+    await scope(['pi-cli']);
+    assert.deepEqual([await at.pi(), await at.opencode(), at.claude()], [true, false, []]);
+    assert.deepEqual((await box.record()).plugins.map(row => row.plugin), ['pdf']);
+    await box.markets.turn(box.root, 'pdf', 'off', undefined, box.home);
+    assert.equal(await at.pi(), false);
+    await box.markets.turn(box.root, 'pdf', 'on', undefined, box.home);
+    await put(join(box.root, 'plugins/pdf/skills/pdf/SKILL.md'), '---\nname: pdf\ndescription: revised\n---\nNew version');
+    const update = await box.markets.items(box.root, 'team', 'pdf', ['pi-cli'], box.home);
+    assert.equal(update.trigger, 'automatic');
+    assert.ok(update.reports[0]?.itemChanges?.some(change => change.item === 'pdf' && change.outcome === 'written' && change.kind === 'skill'));
+    assert.match(await readFile(box.piSkill('pdf'), 'utf8'), /New version/);
+    assert.deepEqual([await at.opencode(), at.claude()], [false, []]);
+    tools.push('codex-cli');
+    assert.equal((await box.switchOf('pdf')).tools['codex-cli']!.wanted, false);
+    await scope('all');
+    assert.deepEqual([await at.pi(), await at.opencode(), at.claude(), (await at.entry()).except], [true, true, ['install pdf claude-cli'], []]);
+    const narrow = await scope(['opencode-cli']);
+    const late = await box.markets.installJoined(box.root, 'team', 'pdf', ['codex-cli'], box.home);
+    assert.equal(late.reports[0]?.outcome, 'held');
+    assert.match(late.reports[0]!.message, /destinations changed/);
+    assert.equal((await box.markets.update(box.root, 'team', 'pdf', ['claude-cli'], box.home)).reports[0]!.outcome, 'held');
+    assert.deepEqual([await at.pi(), await at.opencode(), at.claude().at(-1)], [false, true, 'whole pdf@team claude-cli false']);
+    await box.markets.undoTurn(box.root, 'pdf', narrow.before!, narrow.back!, box.home);
+    assert.deepEqual([await at.pi(), await at.opencode(), at.claude().at(-1), (await at.entry()).except], [true, true, 'whole pdf@team claude-cli true', []]);
+  } finally { await box.cleanup(); }
+});
+
+test('Comparing before first use reads changed files at the same version without creating a plugins record or discovering new tools', async () => {
+  const box = await setup({ pi: true });
+  try {
+    const root = join(box.base, 'market');
+    await versioned(root, 'team', { pdf: { version: '1.0.0', text: 'new words' }, extra: { version: '2.0.0' } });
+    await put(join(box.base, 'data/marketplaces.json'), JSON.stringify([root]));
+    await claudeHas(box.home, 'team', { pdf: { version: '1.0.0', text: 'old words' } });
+    const original = box.host.read;
+    box.host.read = (id, local) => { assert.equal(local, true); return original(id, local); };
+    const before = await treeBytes(box.home);
+    const result = await box.markets.pendingUpdates(box.home, true);
+    assert.deepEqual(result.ops.map(op => [op.plugin, op.tool, op.offered]), [['pdf', 'claude-cli', '1.0.0']]);
+    assert.equal(result.compared?.marketplaces[0]?.source, root);
+    assert.deepEqual(box.calls, []);
+    assert.deepEqual(await treeBytes(box.home), before);
+  } finally { await box.cleanup(); }
+});
+
+test('Widening back to all after Only in keeps an overlapping per-skill exclusion', async () => {
+  const tools: HarnessId[] = ['pi-cli', 'opencode-cli'];
+  const box = await switchHome({ tools });
+  try {
+    for (const folder of ['.pi/agent', '.config/opencode']) await mkdir(join(box.home, folder), { recursive: true });
+    const at = fivePlaces(box);
+    await box.markets.turn(box.root, 'pdf', 'on', undefined, box.home);
+    await applySkills(box.host.share!(), tools, [{ key: 'pdf', on: true, except: ['opencode-cli'] }]);
+    assert.deepEqual([await at.pi(), await at.opencode()], [true, false]);
+    await box.markets.turn(box.root, 'pdf', 'on', undefined, box.home, undefined, undefined, ['pi-cli']);
+    await box.markets.turn(box.root, 'pdf', 'on', undefined, box.home, undefined, undefined, 'all');
+    assert.deepEqual([await at.pi(), await at.opencode(), (await at.entry()).except], [true, false, []]);
+  } finally { await box.cleanup(); }
+});
+
+test('Only in changes placement without applying an available linked update and keeps excluded future tools out', async () => {
+  const tools: HarnessId[] = ['claude-cli', 'pi-cli', 'opencode-cli'];
+  const box = await switchHome({ tools });
+  try {
+    for (const folder of ['.pi/agent', '.config/opencode']) await mkdir(join(box.home, folder), { recursive: true });
+    await box.markets.turn(box.root, 'pdf', 'on', undefined, box.home);
+    const original = await readFile(box.piSkill('pdf'), 'utf8');
+    await put(join(box.root, 'plugins/pdf/skills/pdf/SKILL.md'), original + '\nUpdated upstream\n');
+    await box.markets.turn(box.root, 'pdf', 'on', undefined, box.home, undefined, undefined, ['pi-cli']);
+    assert.equal(await readFile(box.piSkill('pdf'), 'utf8'), original);
+    assert.ok((await box.markets.pendingUpdates(box.home, true)).ops.some(op => op.action === 'update-items'));
+  } finally { await box.cleanup(); }
+});
+
+test('Fixed selection with no managed items tool keeps previous links out of a later tool and has Undo', async () => {
+  const tools: HarnessId[] = ['claude-cli', 'pi-cli'];
+  const box = await switchHome({ tools });
+  try {
+    for (const folder of ['.pi/agent', '.config/opencode']) await mkdir(join(box.home, folder), { recursive: true });
+    await box.markets.turn(box.root, 'pdf', 'on', undefined, box.home);
+    tools.pop();
+    const only = await box.markets.turn(box.root, 'pdf', 'on', undefined, box.home, undefined, undefined, ['claude-cli']);
+    tools.push('opencode-cli');
+    await applySkills(box.host.share!(), tools, []);
+    assert.equal(await fivePlaces(box).opencode(), false);
+    await box.markets.undoTurn(box.root, 'pdf', only.before!, only.back!, box.home);
+    await applySkills(box.host.share!(), tools, []);
+    assert.equal(await fivePlaces(box).opencode(), true);
+  } finally { await box.cleanup(); }
+});
+
+test('An unregistered native install with competing marketplace listings cannot be updated from either one', async () => {
+  const box = await setup({ tools: ['claude-cli'] });
+  try {
+    for (const key of ['one', 'two']) {
+      const root = join(box.base, key);
+      await versioned(root, 'team', { pdf: { version: '2.0.0' } });
+      await box.markets.add(root);
+    }
+    await claudeHas(box.home, 'team', { pdf: { version: '1.0.0' } });
+    const pending = await box.markets.pendingUpdates(box.home, true);
+    assert.deepEqual(pending.ops, []);
+    for (const market of pending.compared!.marketplaces) assert.match(JSON.stringify(market.states.pdf), /ambiguous/i);
+    assert.equal((await box.markets.update(join(box.base, 'one'), 'team', 'pdf', ['claude-cli'], box.home)).reports[0]!.outcome, 'held');
+    assert.equal(box.calls.some(call => call.startsWith('update')), false);
+  } finally { await box.cleanup(); }
+});
+
+test('A changed supplier invalidates Apply even when its version string stays the same', async () => {
+  const box = await switchHome({ tools: ['pi-cli'] });
+  try {
+    await mkdir(join(box.home, '.pi/agent'), { recursive: true });
+    await box.markets.turn(box.root, 'pdf', 'on', undefined, box.home);
+    const original = await readFile(box.piSkill('pdf'), 'utf8');
+    const offered = join(box.root, 'plugins/pdf/skills/pdf/SKILL.md');
+    await put(offered, original + '\nOffered in review\n');
+    const preview = await box.markets.pendingUpdates(box.home, true);
+    const revision = preview.compared!.marketplaces.find(entry => entry.source === box.root)!.items!.pdf!.revision;
+    assert.ok(revision);
+    await put(offered, original + '\nChanged since review\n');
+    const run = await box.markets.items(box.root, 'team', 'pdf', ['pi-cli'], box.home, false, true, revision);
+    assert.match(run.stopped!, /review the update again/i);
+    assert.equal(await readFile(box.piSkill('pdf'), 'utf8'), original);
+  } finally { await box.cleanup(); }
+});
+
+test('Combined native-only review refuses a subsequent change to the same-version marketplace files', async () => {
+  let calls = 0;
+  const box = await switchHome({ tools: ['claude-cli'], engine: { update: async (_ctx, _catalog, _name, tool) => {
+    calls++;
+    return { tool, outcome: 'updated', message: 'Updated.', runs: [] };
+  } } });
+  try {
+    await box.markets.turn(box.root, 'pdf', 'on', undefined, box.home);
+    const offered = join(box.root, 'plugins/pdf/skills/pdf/SKILL.md');
+    const original = await readFile(offered, 'utf8');
+    await put(offered, original + '\nFirst revision\n');
+    const view = (await box.markets.pendingUpdates(box.home, true)).compared!;
+    const entry = view.marketplaces.find(e => e.source === box.root)!;
+    const files = await box.markets.detail(box.root, 'pdf');
+    assert.ok(files?.offered);
+    const reviewed = reviewOf(view, entry, 'pdf', files);
+    await put(offered, original + '\nAnother revision\n');
+    const result = await box.markets.update(box.root, 'team', 'pdf', ['claude-cli'], box.home, { reviewed });
+    assert.match(result.stopped ?? '', /review the update again/i);
+    assert.equal(calls, 0);
+    await put(offered, original + '\nFirst revision\n');
+    await box.markets.update(box.root, 'team', 'pdf', ['claude-cli'], box.home, { reviewed });
+    assert.equal(calls, 1);
+  } finally { await box.cleanup(); }
 });

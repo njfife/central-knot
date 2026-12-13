@@ -11,12 +11,12 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { agentsView, applyAgents } from '../src/agents.ts';
 import { readHistory } from '../src/history.ts';
-import { libraryAction, librarySentence } from '../src/historyactions.ts';
+import { libraryAction, librarySentence, versionChoices } from '../src/historyactions.ts';
 import { libraryWords, rowClicks, sentences, statusLine } from '../src/libraryrow.ts';
 import { inUse, liveItems } from '../src/profileplan.ts';
 import { NO_PLUGINS, readLibraries, readProfiles, saveProfile, switchProfile } from '../src/profiles.ts';
-import { applyServers, serversView } from '../src/servers.ts';
-import { setSyncEverything } from '../src/everything.ts';
+import { applyServers, restoreServer, serversView } from '../src/servers.ts';
+import { everythingEntryAction, setSyncEverything } from '../src/everything.ts';
 import { readRecord, readTree, syncGate, type ShareContext } from '../src/share.ts';
 import { partsRecordPath } from '../src/partsmigrate.ts';
 import { applySkills, restoreSkill, skillKind, skillsView, takeOver } from '../src/skills.ts';
@@ -125,7 +125,7 @@ test('Switched on in a home with found items: each it may take is taken in and O
     // History: each an Add's entry, by the rule, from where it was found; said so.
     const notes = (await entriesOf(box, 'notes')).at(-1)!;
     assert.deepEqual([notes.kind, notes.cause, notes.winner?.tool], ['on', 'sync-everything', 'claude-cli']);
-    assert.equal(librarySentence(notes, libraryWords.skills, tools)?.text, 'Found in Claude Code and added automatically to Central Knot; put in Copilot CLI and Codex.');
+    assert.equal(librarySentence(notes, libraryWords.skills, tools)?.text, 'Added automatically from Claude Code. Copied to Copilot CLI and Codex.');
     assert.equal(libraryAction(notes, after.skills.library.notes, settled)?.label, 'Undo');
     // Each server's take-in has its Undo, docs's too: it gives Claude Code back its own entry, as any tool's.
     const docs = (await entriesOf(box, 'mcp:docs')).at(-1)!, files = (await entriesOf(box, 'mcp:files')).at(-1)!;
@@ -506,5 +506,225 @@ test('A taken-in notice carries each item’s library key beside its display nam
     await turnOn(box);
     const notice = noticesOf(await background(box)).find(each => each.kind === 'taken-in');
     assert.deepEqual(notice && notice.kind === 'taken-in' ? [notice.items, notice.keys] : undefined, [['Notes'], ['notes']]);
+  } finally { await box.cleanup(); }
+});
+
+// Only in… is a choice of destinations, independent of the tool that supplies the first version.
+test('A fixed skill selection includes no later tool, survives Off and edits, and All tools and its Undo restore the exact set', async () => {
+  const box = await sandbox();
+  try {
+    const first = tools.slice(0, 2), key = 'notes', file = (tool: HarnessId) => skillIn(box, tool, key);
+    await putSkill(box, 'claude-cli', key);
+    const found = rowOf(await skillsView(box.context, first), key)!;
+    const choose = rowClicks.scope(pageRow(found), undefined, ['copilot-cli']);
+    const added = await applySkills(box.context, first, [choose]);
+    assert.deepEqual(await Promise.all(tools.map(file)), [skill(key), skill(key), undefined]);
+    assert.deepEqual(Object.keys((await views(box)).skills.library[key]!.applied), ['copilot-cli']);
+    assert.ok(added.made?.length);
+    await turnOn(box);
+    await background(box);
+    await putSkill(box, 'copilot-cli', key, 'Edit');
+    await background(box);
+    const read = async () => (await views(box)).skills.library[key]!;
+    const row = { key };
+    await applySkills(box.context, tools, [rowClicks.off(row, await read())]);
+    assert.deepEqual(await Promise.all(tools.map(file)), [skill(key), undefined, undefined]);
+    await applySkills(box.context, tools, [rowClicks.on(row, await read())]);
+    await background(box);
+    assert.deepEqual(await Promise.all(tools.map(file)), [skill(key), skill(key, 'Edit'), undefined]);
+    const previous = await read();
+    const all = await applySkills(box.context, tools, [rowClicks.scope(row, previous, 'all')]);
+    assert.deepEqual(await Promise.all(tools.map(file)), tools.map(() => skill(key, 'Edit')));
+    await restoreSkill(box.context, tools, all.made![0]!);
+    await background(box);
+    assert.deepEqual((await read()).except, previous.except);
+    assert.deepEqual(await Promise.all(tools.map(file)), [skill(key), skill(key, 'Edit'), undefined], 'Undo also returns the local version it took over');
+  } finally { await box.cleanup(); }
+});
+
+test('MCP selection can use an excluded copy, keeps unchecked entries intact, and a stale picker cannot widen a newer decision', async () => {
+  const box = await sandbox();
+  try {
+    const key = 'docs', row = { key };
+    await putServers(box, 'claude-cli', { docs: { command: 'original', args: ['two words'] } });
+    await putServers(box, 'copilot-cli', { docs: { command: 'different' } });
+    const read = async () => (await views(box)).mcp.library[key]!;
+    const found = pageRow(rowOf((await views(box)).mcp, key)!);
+    const fromClaude = rowClicks.scope(found, undefined, ['codex-cli'], 'claude-cli');
+    await applyServers(box.context, tools, [fromClaude]);
+    assert.match(await readFile(join(box.home, mcpFile['codex-cli']), 'utf8'), /two words/);
+    assert.match(await readFile(join(box.home, mcpFile['copilot-cli']), 'utf8'), /different/);
+    const current = await read();
+    const stale = rowClicks.scope(row, current, 'all');
+    const subset = rowClicks.scope(row, current, ['codex-cli', 'claude-cli']);
+    await applyServers(box.context, tools, [subset]);
+    const refused = await applyServers(box.context, tools, [stale]);
+    assert.ok(refused.results.some(result => result.unchanged));
+    assert.deepEqual((await read()).except, subset.except);
+    await applyServers(box.context, tools, [rowClicks.off(row, await read())]);
+    const off = await read();
+    const saved = await applyServers(box.context, tools, [rowClicks.scope(row, off, ['claude-cli'])]);
+    assert.equal((await read()).on, false);
+    assert.deepEqual(await Promise.all(tools.map(tool => serverNames(box, tool))), [[], [key], []]);
+    await restoreServer(box.context, tools, saved.made![0]!);
+    assert.deepEqual((await read()).except, subset.except);
+    await applyServers(box.context, tools, [rowClicks.on(row, await read())]);
+    await background(box);
+    assert.deepEqual(await Promise.all(tools.map(tool => serverNames(box, tool))), [[key], [key], [key]]);
+    assert.match(await readFile(join(box.home, mcpFile['copilot-cli']), 'utf8'), /different/);
+  } finally { await box.cleanup(); }
+});
+
+test('A destination with no compatible tool cannot remove the last working MCP copy', async () => {
+  const box = await sandbox();
+  try {
+    const key = 'live', row = { key };
+    await writeFile(join(box.home, mcpFile['claude-cli']), JSON.stringify({ mcpServers: { live: { type: 'sse', url: 'https://example.test/sse' } } }));
+    const read = async () => (await views(box)).mcp.library[key];
+    await applyServers(box.context, tools, [rowClicks.on(row, undefined)]);
+    const selected = rowClicks.scope(row, await read(), ['codex-cli']);
+    const result = await applyServers(box.context, tools, [selected]);
+    assert.match(result.results.find(entry => entry.unchanged)?.message ?? '', /no SSE transport/);
+    assert.deepEqual((await read())?.except, []);
+    assert.deepEqual(await Promise.all(tools.map(tool => serverNames(box, tool))), [[key], [key], []]);
+  } finally { await box.cleanup(); }
+});
+
+test('An older switch cannot clear exclusions set while the skill was off', async () => {
+  const box = await sandbox();
+  try {
+    const key = 'notes', row = { key };
+    const read = async () => (await views(box)).skills.library[key]!;
+    await putSkill(box, 'claude-cli', key);
+    await applySkills(box.context, tools, [rowClicks.on(row, undefined)]);
+    await applySkills(box.context, tools, [rowClicks.off(row, await read())]);
+    const old = await read(), stale = rowClicks.on(row, old);
+    await applySkills(box.context, tools, [rowClicks.scope(row, old, ['codex-cli'])]);
+    await applySkills(box.context, tools, [stale]);
+    assert.equal((await read()).except.includes('copilot-cli'), true);
+    assert.equal(await skillIn(box, 'copilot-cli', key), undefined);
+  } finally { await box.cleanup(); }
+});
+
+test('Undoing setup leaves a later destination choice in force when automatic additions resume', async () => {
+  const box = await sandbox();
+  try {
+    const key = 'notes';
+    await putSkill(box, 'claude-cli', key);
+    const start = await setSyncEverything(box.context, true, true);
+    await background(box);
+    const selection = rowClicks.scope({ key }, (await views(box)).skills.library[key], ['claude-cli']);
+    await applySkills(box.context, tools, [selection]);
+    await everythingEntryAction(box.context, tools, start.event!);
+    await turnOn(box);
+    await background(box);
+    const item = (await views(box)).skills.library[key]!;
+    assert.deepEqual([item.on, item.deleted, item.except], [true, undefined, selection.except]);
+    assert.equal(await skillIn(box, 'codex-cli', key), undefined);
+  } finally { await box.cleanup(); }
+});
+
+test('Scope Undo waits for an unreadable original and can then give back that exact entry', async () => {
+  const box = await sandbox();
+  try {
+    const key = 'docs', file = join(box.home, mcpFile['copilot-cli']);
+    await putServers(box, 'claude-cli', { docs: { command: 'original' } });
+    await putServers(box, 'copilot-cli', { docs: { command: 'different' } });
+    const read = async () => (await views(box)).mcp.library[key]!;
+    const found = pageRow(rowOf((await views(box)).mcp, key)!);
+    await applyServers(box.context, tools, [rowClicks.scope(found, undefined, ['codex-cli'], 'claude-cli')]);
+    const all = await applyServers(box.context, tools, [rowClicks.scope(found, await read(), 'all')]);
+    const changed = await readFile(file, 'utf8');
+    assert.match(changed, /original/);
+    await writeFile(file, '{');
+    const event = all.made![0]!;
+    const held = await restoreServer(box.context, tools, event);
+    assert.ok(!held.made?.length && held.results.some(entry => entry.unchanged));
+    await writeFile(file, changed);
+    await background(box);
+    await restoreServer(box.context, tools, event);
+    await background(box);
+    assert.match(await readFile(file, 'utf8'), /different/);
+  } finally { await box.cleanup(); }
+});
+
+test('Scope does not trade the selected skill for a different local copy read by OpenCode', async () => {
+  const box = await sandbox();
+  try {
+    const key = 'notes', managed: HarnessId[] = [...tools, 'opencode-cli'];
+    await mkdir(join(box.home, '.config/opencode/skills'), { recursive: true });
+    await putSkill(box, 'claude-cli', key, 'Local');
+    await putSkill(box, 'codex-cli', key, 'Selected');
+    const found = pageRow(rowOf(await skillsView(box.context, managed), key)!);
+    await applySkills(box.context, managed, [rowClicks.scope(found, undefined, ['codex-cli'], 'codex-cli')]);
+    const before = (await skillsView(box.context, managed)).library[key]!;
+    const result = await applySkills(box.context, managed, [rowClicks.scope(found, before, ['opencode-cli'])]);
+    assert.ok(result.results.some(entry => entry.unchanged && /different/.test(entry.message)));
+    await background(box, {}, managed);
+    assert.equal(await skillIn(box, 'codex-cli', key), skill(key, 'Selected'));
+    assert.equal(await skillIn(box, 'claude-cli', key), skill(key, 'Local'));
+  } finally { await box.cleanup(); }
+});
+
+test('Scope keeps the last managed copy until a locked destination takes the server', async () => {
+  const box = await sandbox();
+  try {
+    const key = 'docs', lock = join(box.home, '.claude.json.lock');
+    await putServers(box, 'codex-cli', { docs: { command: 'docs' } });
+    await applyServers(box.context, tools, [rowClicks.scope({ key }, undefined, ['codex-cli'])]);
+    const before = (await views(box)).mcp.library[key]!;
+    await mkdir(lock);
+    const result = await applyServers(box.context, tools, [rowClicks.scope({ key }, before, ['claude-cli'])]);
+    assert.ok(result.results.some(entry => entry.outcome === 'held' && /lock/i.test(entry.message)));
+    assert.deepEqual(await serverNames(box, 'codex-cli'), [key]);
+    await rm(lock, { recursive: true });
+    await background(box);
+    assert.deepEqual(await Promise.all(tools.map(tool => serverNames(box, tool))), [[key], [], []]);
+  } finally { await box.cleanup(); }
+});
+
+test('Scope offers both differing linked sources with hashes and paths, and leaves them alone', async () => {
+  const box = await sandbox();
+  try {
+    const key = 'notes';
+    for (const tool of tools.slice(0, 2)) {
+      const dir = join(box.home, 'elsewhere', tool, key);
+      await mkdir(dir, { recursive: true });
+      await writeFile(join(dir, 'SKILL.md'), skill(key, tool));
+      await symlink(dir, join(box.home, skillRoot[tool], key), 'dir');
+    }
+    const found = rowOf((await views(box)).skills, key)!;
+    assert.equal('wait' in found.takeInAnswers!.click, true);
+    const copies = found.linkedCopies ?? {};
+    assert.deepEqual(Object.keys(copies), tools.slice(0, 2));
+    assert.ok(copies['claude-cli']?.directory);
+    const row = { ...pageRow(found), linkedCopies: copies };
+    const change = rowClicks.scope(row, undefined, ['codex-cli'], 'claude-cli');
+    assert.equal(change.useHash, copies['claude-cli']!.hash);
+    await applySkills(box.context, tools, [change]);
+    assert.deepEqual(await Promise.all(tools.map(tool => skillIn(box, tool, key))), [skill(key, 'claude-cli'), skill(key, 'copilot-cli'), skill(key, 'claude-cli')]);
+  } finally { await box.cleanup(); }
+});
+
+test('Scope swaps tell History about replacements, keep their versions available and retire the earlier take-in Undo', async () => {
+  const box = await sandbox();
+  try {
+    const key = 'notes';
+    await putSkill(box, 'claude-cli', key, 'Local');
+    await putSkill(box, 'copilot-cli', key, 'Chosen');
+    const found = pageRow(rowOf((await views(box)).skills, key)!);
+    const add = await applySkills(box.context, tools, [rowClicks.scope(found, undefined, ['codex-cli'], 'copilot-cli')]);
+    const before = (await views(box)).skills.library[key]!;
+    const swap = await applySkills(box.context, tools, [rowClicks.scope(found, before, ['claude-cli'])]);
+    const after = (await views(box)).skills.library[key]!, history = await readHistory(box.context);
+    const entry = history.find(event => event.id === swap.made![0])!, first = history.find(event => event.id === add.made![0])!;
+    assert.equal(libraryAction(first, after, settled), undefined, 'the previous take-in cannot remove copies this swap took over');
+    assert.deepEqual(versionChoices(entry, after).map(choice => choice.tool), ['claude-cli']);
+    const about = librarySentence(entry, libraryWords.skills, tools, after)?.text ?? '';
+    assert.match(about, /Claude Code.*written over and kept as a version/);
+    assert.match(about, /Removed synced copies from Codex/);
+    await restoreSkill(box.context, tools, entry.id);
+    assert.equal(await skillIn(box, 'claude-cli', key), skill(key, 'Local'));
+    assert.equal(await skillIn(box, 'codex-cli', key), skill(key, 'Chosen'));
   } finally { await box.cleanup(); }
 });

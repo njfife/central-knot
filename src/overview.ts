@@ -1,4 +1,4 @@
-// The Overview, the page the app opens on (app.ts state.page starts on it; nothing remembers another page across a launch).
+// Overview: first setup and recovery at launch (app.ts startHome), and usage and tool inventory in any home.
 // Top to bottom: what the last action did (matrix.ts outcomeBand) and the Practice copy's note; the lead, only while nothing is
 // on, first setup's question isn't asking and it has a next step to say (nextStep); what needs you (needsYou: one function, one
 // order, nothing when nothing does; first setup's walkthrough in the place of its line, firstsetup.ts copiesLine; a
@@ -25,7 +25,8 @@ import { detectionLine, goHarness, kindNotUsed, kindUnreadText, partsOf, plugins
 import { anyOn, kindSource } from './itemrow.ts';
 import { asksWhichCopy, inLibrary, waitsForSync } from './libraryrow.ts';
 import { OVERVIEW_MANAGE, askManage, closeQuestion, manageLocked, manageOverviewFile, manageQuestion, manageTool, pairOverviewFile, resumeWords } from './managecard.ts';
-import { OPENCODE_SHARED_NOTE, firstReadingRuns, kindGlyph, libraryCopyQuestion, openCodeReadsFromClaude, openKind, outcomeBand, problemNodes, problemsBesideStop, showInFolder, unusedCount, usageOnShow, usageSums } from './matrix.ts';
+import { OPENCODE_SHARED_NOTE, firstReadingRuns, kindGlyph, libraryCopyQuestion, openCodeReadsFromClaude, openKind,
+  outcomeBand, problemNodes, problemsBesideStop, resumeBand, showInFolder, unusedCount, usageOnShow, usageSums } from './matrix.ts';
 import { dayAndTime, dayWords, plural } from './model.ts';
 import { noToolsLead, notRead, previewReason } from './pages.ts';
 import { rowCount } from './pluginrows.ts';
@@ -170,7 +171,8 @@ function needsYou(home: HomeView, marks: OverviewMarks): HTMLElement | null {
       asking ? `Automatic sync is off. If you choose ‘${autoAddName}’, nothing is added until you turn on Automatic sync or press `
         : 'Automatic sync is off: edits wait until you turn it on or ',
       link('Sync once', 'overview-sync-now', () => void syncNow(), acting()), '.');
-  const setup = empty ? null : setupLead(home);
+  // Answered homes can also need Resume (for example after settings were repaired).
+  const setup = empty ? null : setupLead(home) ?? (!whyReadOnly(home) ? resumeBand({ kinds }) : null);
   const setupAfterStop = asking && kinds.some(kind => home[kind].gate.state === 'stopped');
   const reset = home.settingsUnread ? line('overview-settings-kept', 'circle-alert', 'tone-warning', `${settingsReset} `, link('Open Settings', 'overview-settings-kept-open', () => showPage('settings'))) : null;
   const lines = [reset, setupAfterStop ? null : setup, updateLine(), readOnlyLine(home), ...problems, setupAfterStop ? setup : null, copies, syncOff, ...arrivalLines(home)]
@@ -222,7 +224,7 @@ function cardUsage(kind: PageKind, total: number, sum: KindUsage | undefined, to
  * Whether a kind is in step, by what its page shows: nothing where something of it can't be read (a tool's whole file, or one
  * copy: LibraryFacts unseen) or can't be written (what needs you says it at the top); else its changes waiting to sync
  * (libraryrow.ts waitsForSync); once something is on, any found rows not in Central Knot including differing copies ("N found, not added",
- * linking to that kind's Found section in the Library), else "All in sync" when nothing still needs a copy choice.
+ * linking to that kind's Found section in the Library), else the state of the copies alone. A configured server may still need sign-in.
  */
 function syncState(kind: PageKind, home: HomeView): HTMLElement | null {
   const view = home[kind], { facts, library } = kindSource(home, kind);
@@ -235,7 +237,8 @@ function syncState(kind: PageKind, home: HomeView): HTMLElement | null {
   if (found) return h('span.kind-card-state.tone-muted', {},
     h('button.kind-card-link.kind-card-sorted', { type: 'button', id: `overview-${kind}-found`, 'aria-label': `${found} found, not added, ${kindNouns[kind].title}`, title: `Open ${kindNouns[kind].title} in the Library at Found`, onclick: () => openFoundItems(kind) },
       `${found} found, not added`, icon('arrow-right', 12)));
-  return facts.some(asksWhichCopy) ? null : h('span.kind-card-state.tone-success', {}, icon('check', 13), 'All in sync');
+  if (facts.some(fact => asksWhichCopy(fact) || Object.keys(fact.cannot ?? {}).length)) return null;
+  return h('span.kind-card-state.tone-muted', {}, kind === 'mcp' ? 'Configuration in sync' : 'Copies in sync');
 }
 
 /**
@@ -453,7 +456,8 @@ function toolsTable(home: HomeView, file: ReturnType<typeof manageOverviewFile>,
   });
   if (home.home !== otherAppsHome) { otherAppsHome = home.home; otherAppsOpen = false; }
   const modeMark = home.mode !== 'actual' ? h('span.tools-note-mode', { 'data-info-block': true }, home.mode === 'fixture' ? 'Practice copy' : 'A folder',
-    infoMark('tools-mode-info', home.mode === 'fixture' ? 'Practice copy' : 'Folder home', `Installed apps aren’t checked here. Switch to ${realHomeName} in the sidebar to see their versions.`)) : null;
+    infoMark('tools-mode-info', home.mode === 'fixture' ? 'Practice copy' : 'Folder home',
+      `Installed apps aren’t checked here. Switch to ${realHomeName} in the home menu to see their versions.`)) : null;
   const apps = home.otherApps ?? [];
   const otherApps = apps.length ? fold({ id: 'other-apps', toggleId: 'other-apps-toggle', open: otherAppsOpen,
     label: `Also on ${thisMachine}: ${apps.map(app => app.name).join(', ')}`, onToggle: open => { otherAppsOpen = open; rerender(); } },

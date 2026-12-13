@@ -456,32 +456,35 @@ function updatesRow(): HTMLElement | null {
 /** Turns automatic plugin updates on or off. Turned on, main checks at once if the last check is long enough ago. */
 async function choosePluginUpdates(on: boolean): Promise<void> {
   const kept = current ? `Plugins are still ${current.pluginUpdates ? 'updated automatically' : 'updated only when you choose Update'}.` : '';
-  if (await save('plugin-updates', () => window.centralKnot.setPluginUpdates(on), kept)) announce(on ? 'Plugins are updated automatically from now on.' : 'Plugins are updated only when you choose Update.', true);
+  if (await save('plugin-updates', () => window.centralKnot.setPluginUpdates(on), kept)) {
+    announce(!on ? 'Manual plugin updates only.' : pluginUpdates.view?.paused
+      ? 'Automatic plugin updates will resume with Automatic sync.' : 'Automatic plugin updates on.', true);
+  }
 }
 
-/** What the plugin-updates card says: only claims the four-hour schedule while true, "window closed too" only with a tray, and while paused notes Check now without repeating the paused line. */
+/** What the plugin-updates card says: only claims the four-hour schedule while true, "window closed too" only with a tray, and while paused explains comparison without repeating the paused line. */
 function pluginUpdatesCard(on: boolean, paused: boolean, hasTray: boolean): string {
   const staysOff = 'A plugin you turned off stays off.';
-  if (on && paused) return `Check now still updates what is behind. ${staysOff}`;
+  if (on && paused) return `Check for updates compares versions and files. Apply updates separately. ${staysOff}`;
   const when = hasTray ? ', window closed too' : ' while this window stays open';
   const schedule = `every four hours (soon after opening when one is due)${when}.`;
   return `${on ? 'Checks' : 'When on, checks'} ${schedule}${paused ? ' It waits while Automatic sync is off.' : ''} ${staysOff}`;
 }
 
 /**
- * Plugins: whether they are updated automatically, that updates can't be undone, Check now, and what the last check came to
+ * Plugins: automation, irreversible native updates, manual comparison and the last result
  * (the note on the Plugins page says which plugins).
  */
 function pluginUpdatesRow(): HTMLElement {
   const on = !!current?.pluginUpdates;
   const view = pluginUpdates.view;
   const paused = view ? view.paused : state.home ? !state.home.syncOn : false;
-  const checked = on ? checkedWords(pluginUpdates.asked && view ? { ...view, checking: true } : view) : undefined;
+  const checked = checkedWords(pluginUpdates.asked && view ? { ...view, checking: true } : view);
   const notice: RowMessage | undefined = checked && { text: checked.text, tone: checked.tone, action: checked.note ? { label: `See ${pageNames.plugins}`, run: () => showPage('plugins') } : undefined };
   const described = [infoCardId('setting-plugin-updates-info'), 'setting-plugin-updates-hint', notice && 'setting-plugin-updates-notice'].filter(Boolean).join(' ');
-  return settingRow('plugin-updates', 'Update plugins automatically', 'Updates can’t be undone.',
+  return settingRow('plugin-updates', 'Update plugins automatically', 'Whole-plugin updates can’t be undone.',
     h('div.setting-actions', {},
-      on ? button({ variant: 'outline', label: 'Check now', name: 'Check now for plugin updates', id: 'check-plugin-updates', disabled: !view || view.checking || pluginUpdates.asked, onclick: () => void checkPluginsNow(), attrs: { 'aria-describedby': described } }) : null,
+      button({ variant: 'outline', label: 'Check for updates', name: 'Check for plugin updates', id: 'check-plugin-updates', disabled: !view || view.checking || pluginUpdates.asked, onclick: () => void checkPluginsNow(), attrs: { 'aria-describedby': described, title: 'Compare only. Apply updates separately.' } }),
       // Unchangeable until main has said, so a click never acts on a guess.
       toggle({ on, label: 'Update plugins automatically', onchange: chosen => void choosePluginUpdates(chosen), disabled: !current, id: 'plugin-updates-on',
         attrs: { 'aria-describedby': described, title: null } })),
@@ -670,7 +673,7 @@ function syncEverythingRow(band: FileMark[] = []): { row: HTMLElement; bandPanel
       attrs: { 'aria-describedby': described, title: null } }),
     undefined, [added.length ? h('div.setting-added', {}, added) : null, notice ? messageLine(notice, { id: 'setting-sync-everything-notice', announce: false }) : null, waitingFold(home, waiting, waitMarks, file, openQuestion), takenOutFold(home, out, outMarks, file, openQuestion)],
     'What turns up in a tool is turned on in every tool Central Knot manages that can take it; items whose copies differ wait for your choice. '
-      + 'Automatic sync in the status bar keeps what’s already in Central Knot in step. When Automatic sync is off, Sync once takes new items in.');
+      + 'Automatic sync in the header keeps what’s already in Central Knot in step. When Automatic sync is off, Sync once takes new items in.');
   return { row, bandPanel: file && band.includes(file.mark) ? file.panel : null };
 }
 

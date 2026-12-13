@@ -24,7 +24,8 @@ jobs:
   mac:
     # Apple silicon, 3 cores and 7 GB. A fresh machine: nothing left running by an earlier run to stop first, as mac.yml does.
     runs-on: macos-15
-    timeout-minutes: 45
+    # The last group starts after the first pair has already used much of the hosted runner’s time.
+    timeout-minutes: 60
     env:
       # Temporary folders, test homes and mounted disk images under /private/tmp, as on the owner's Mac.
       TMPDIR: /private/tmp

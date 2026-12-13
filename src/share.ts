@@ -44,7 +44,8 @@ import { displayPath } from './machine.ts';
 import { mcpFile } from './mcp.ts';
 import { managedTools } from './presence.ts';
 import { NOTHING_CHANGED } from './words.ts';
-import type { HarnessId, HistoryDays, HomeMode, PlanTarget, Skill, Snapshot, SyncGate, WriteAccess } from './types.ts';
+import { BETA_BUILD, lineApp } from './updates.ts';
+import type { HarnessId, HistoryDays, HomeMode, InstructionWrite, PlanTarget, Skill, Snapshot, SyncGate, WriteAccess } from './types.ts';
 import type { KeptReads } from './librarypass.ts';
 import type { PluginEntry } from './pluginrecord.ts';
 import type { ToolWays } from './reload.ts';
@@ -106,6 +107,8 @@ export interface ShareContext {
   now?: () => number;
   /** How many days History keeps events, and deleted items' content (STO-04); the default unless Settings says otherwise. */
   historyDays?: HistoryDays;
+  /** A confirmed instruction write already covered by a Git event. */
+  instructionWritten?: (file: InstructionWrite) => void;
   /**
    * How long a copy must stay missing before it counts as deleted, so an atomic save is not a deletion (SYN-04). Unset, a
    * pass waits 2 s (librarypass.ts runPass); tests pass 0.
@@ -648,6 +651,8 @@ export async function syncGate(context: ShareContext): Promise<SyncGate> {
   if (record && remembered && remembered !== record.generation) return { state: 'stopped', reason: `The sync record is not the one this app last used. ${NOTHING_CHANGED}` };
   if (context.resumeFirst?.reason) return { state: 'needs-resume', reason: context.resumeFirst.reason };
   if (!record) return { state: 'first-setup' };
+  if (!remembered && process.platform === 'linux' && context.mode === 'actual' && context.build === STANDARD_BUILD && record.owner === BETA_BUILD)
+    return { state: 'needs-resume', reason: `Quit ${lineApp('beta').name} before resuming. Your saved items, history and tool choices are here.` };
   if (!remembered) return { state: 'needs-resume', reason: 'This app has an intact sync record but no memory of it. Resuming keeps every recorded choice.' };
   return { state: 'ready' };
 }

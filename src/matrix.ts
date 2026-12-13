@@ -40,6 +40,8 @@ import { andList, byToolOrder, drawnProfileLine, fewNames, kindNouns, NOTHING_CH
   saidByKind, sentence, toolList as toolsInWords, toolNames, toolsPhrase, turnIt, withKind, type Ending } from './words.ts';
 import { allSay, figureFor, incompleteHistory, lastUse, leftToItsRow, onIn, pluginRowFacts, toolHistories, usageSummary, USAGE_DAYS, type KindUsage, type RowFigure, type ToolHistory, type ToolSays, type UsageFacts, type UsageSummary } from './usagerow.ts';
 import { copilotSharesYours, endedByChanges } from './profileplan.ts';
+import { destinationResult, scopeButton } from './destinations.ts';
+import { inlineConnections } from './mcpconnections.ts';
 import { walkingAt, walkthroughBand } from './firstsetup.ts';
 import { hasOrWaitsFocus, noteMove, outcomeOnPage, passFocus, acting, applyByKind, historyReadFor, undoAdded, askFlash, choiceUndoAct, closeResult, homeReadOwed, KINDS, notDoneFirst, problemKey, leftOutTools, collectUsage, readHomeOnce, unpin, whyKindReadOnly, whyReadOnly, writeOff, saidInStatusBar, selectOff, tell, toolWays, type Click, type Outcome, type Page, type PageKind, harnessKindShown, harnessManaged, harnessPresent, harnessTabShown, noToolManaged, pinnedRows, lastResult, flashRequests, leaveFiles, applyClick, setHome, queueClick, rerender, announce, restoreEvent, setSync, shownPath, showFile, showPage, state, syncNow } from './app.ts';
 import { takeBack, wantedOn } from './clicklist.ts';
@@ -52,6 +54,7 @@ import { addLabel, asksWhichCopy, canAdd, copiesDiffer, drawsLibrarySwitch, wait
 import { copilotClearName, libraryPages, type LibraryPage } from './librarypages.ts';
 import { versionList, type VersionText } from './versionlist.ts';
 import { aloneId, aloneTools, itemKey, listed, wantedIn, type ItemKind, type LibraryItem, type Version } from './library.ts';
+import { skillSupplier } from './pluginskill.ts';
 import { fileButton, filePanel, itemFile, keepOpenFile, namesMarked, setFile, settleFileBox, type CatalogTarget, type FileMark, type FilePlace, type OpenFile, type PagePlace } from './filepanel.ts';
 import { keptBack } from './clickplan.ts';
 import { addedUndo, entriesNow } from './historyactions.ts';
@@ -886,7 +889,8 @@ function pluginDetails(t: Table, row: PluginRow, placement: 'row' | 'dock' = 'ro
     h('div.details-head', {},
       row.kind === 'mcp' && row.description ? h('dl.details-definition', {}, h('dt', {}, 'Type'), h('dd', {}, type === 'Command' ? 'Command (stdio)' : type), h('dt', {}, type === 'Command' ? 'Command' : 'URL'), h('dd.mono', {}, rest.join(' · ')))
         : row.description ? h('p.details-description.details-description-whole', {}, row.description) : null,
-      excerptLine(t, row)),
+      excerptLine(t, row), row.kind === 'mcp' ? inlineConnections(row.key) : null,
+      skillSupplier(t, row, elId('supplier', row))),
     h('div.details-tools-section', {},
       tools.length ? toolsHead(elId('shared', row), card, kind, hasItemsOnly) : null,
       h('div.details-tools.details-tools-plugin', {}, lines.map(({ tool, line }) => {
@@ -1002,10 +1006,10 @@ const ago = (iso: string) => { const said = sinceThen(Date.parse(iso)); return s
 /** A kind's row in the shape the table works with (itemrow.ts ItemRow): the one place a row is given its kind. */
 const fromFacts = (kind: PageKind, facts: LibraryFacts): ItemRow => ({
   kind, key: facts.key, name: facts.name, description: facts.description, fromSource: facts.fromSource, unseen: facts.unseen, plan: facts.plan, takeInAnswers: facts.takeInAnswers, choiceWrites: facts.choiceWrites, versionChanges: facts.versionChanges, on: facts.on, except: facts.except, cannot: facts.cannot, plugin: facts.plugin, edited: facts.edited,
-  blocks: facts.choiceBlocks, hashes: hashesOf(facts.copies), folderHashes: facts.folderHashes, copies: hashesOf(facts.copies),
+  linkedCopies: facts.linkedCopies, blocks: facts.choiceBlocks, hashes: hashesOf(facts.copies), folderHashes: facts.folderHashes, copies: hashesOf(facts.copies),
   paths: Object.fromEntries(Object.entries(facts.copies).map(([tool, copy]) => [tool, copy!.directory])),
   // An MCP entry has no lines or edit time of its own: the copy question quotes its summary alone.
-  versions: Object.fromEntries(Object.entries(facts.copies).map(([tool, copy]) => [tool, copy!.lines ? { lines: `${copy!.lines} lines`, changed: ago(copy!.modified), at: copy!.modified, text: copy!.summary || facts.description, ...(copy!.body !== undefined ? { body: copy!.body } : {}) } : { lines: '', changed: '', text: copy!.summary }])),
+  versions: Object.fromEntries(Object.entries({ ...facts.linkedCopies, ...facts.copies }).map(([tool, copy]) => [tool, copy!.lines ? { lines: `${copy!.lines} lines`, changed: ago(copy!.modified), at: copy!.modified, text: copy!.summary || facts.description, ...(copy!.body !== undefined ? { body: copy!.body } : {}) } : { lines: '', changed: '', text: copy!.summary }])),
   ownPart: Object.fromEntries(Object.entries(facts.copies).flatMap(([tool, copy]) => (copy!.ownPart?.length ? [[tool, copy!.ownPart]] : []))),
   loads: facts.loads, alsoLoads: facts.alsoLoads, anotherWay: facts.anotherWay, readsFrom: facts.readsFrom, readBy: facts.readBy, takeOver: facts.takeOver, switchedOff: facts.switchedOff,
   namedIn: facts.namedIn,
@@ -1634,7 +1638,7 @@ function copyQuote(skill: ItemRow, tool: Tool, others: Tool[]): Child[] | undefi
   return text ? [inMarks(text)] : undefined;
 }
 
-type CopySurface = 'card' | 'walk' | 'waiting' | 'taken-out' | 'profiles';
+type CopySurface = 'connections' | 'card' | 'walk' | 'waiting' | 'taken-out' | 'profiles';
 export const OPENCODE_SHARED_NOTE = 'OpenCode reads this skill from Claude Code’s skills folder.';
 /** Whether OpenCode has a verified, enabled shared-folder read route from Claude Code for `key` (said on Overview and tool-tab copy choices). */
 export function openCodeReadsFromClaude(home: HomeView | undefined, kind: PageKind, key: string): boolean {
@@ -1662,6 +1666,12 @@ const copyGroups = (t: Table, skill: ItemRow): Tool[][] => {
  * card-mark occurrences, title wording, and whether Read both copies is offered.
  */
 function compareChoices(t: Table, skill: ItemRow, inFiles = false, then?: () => void, surface: CopySurface = 'card', page?: { place: PagePlace; marks: (FileMark | undefined)[] }, extra?: Pick<Click, 'focus'>) {
+  // The picker and the normal copy comparison offer the same source versions. Include linked sources only
+  // for the comparison, so the row never counts them as managed copies.
+  if (skill.linkedCopies) {
+    const hashes = { ...hashesOf(skill.linkedCopies), ...skill.hashes };
+    skill = { ...skill, hashes, copies: hashes };
+  }
   const versions = skill.versions ?? {}, tools = toolsFor(t, skill.kind);
   // The copies that count: each tool's own, but where a tool can't take the item (it keeps its own copy).
   const groups = copyGroups(t, skill), compared = groups.flat();
@@ -2014,7 +2024,15 @@ const inItsText = (excerpt: string) => [h('span.excerpt-mark', {}, 'In its text:
 /** The chevron that opens or closes a row's details, at the row's end. */
 function openButton(t: Table, row: ItemRow | PluginRow) {
   const open = t.view.comparing === idOf(row);
-  return h('button.row-open', { type: 'button', id: elId('open', row), 'aria-label': `${open ? 'Hide' : 'Show'} details for ${nameOf(row)}`, 'aria-expanded': String(open), onclick: (event: Event) => { event.stopPropagation(); openRow(t, row); } },
+  return h('button.row-open', { type: 'button', id: elId('open', row), 'aria-label': `${open ? 'Hide' : 'Show'} details for ${nameOf(row)}`, 'aria-expanded': String(open),
+    onclick: (event: Event) => { event.stopPropagation(); openRow(t, row); },
+    onkeydown: (event: KeyboardEvent) => {
+      if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+      event.preventDefault();
+      const list = [...document.querySelectorAll<HTMLElement>('.matrix .ov-row .ov-open .row-open')];
+      const index = list.indexOf(event.currentTarget as HTMLElement) + (event.key === 'ArrowDown' ? 1 : -1);
+      (index < 0 ? document.getElementById('find') : list[index])?.focus();
+    } },
     icon(open ? 'chevron-down' : 'chevron-right', 14, 'tone-faint'));
 }
 
@@ -2155,15 +2173,17 @@ export function outcomeBand(cardResult?: Outcome, mark?: Map<string, { mark: HTM
     },
     onclick: (event: Event) => { event.stopPropagation(); act.run(); },
   }) : null;
+  const historyLink = outcome.note && h('button.inline-link', {
+    type: 'button', id: 'outcome-note-history', onclick: (event: Event) => { event.stopPropagation(); showPage('history'); },
+  }, pageNames.history);
   return h(`div.band.band-done${outcome.next || (act && outcome.undo) ? '.band-two' : ''}`, { role: 'status', 'data-outcome': cardResult ? undefined : outcome.kind ?? '' }, outcome.warn ? icon('triangle-alert', 14, 'tone-warning') : icon('check', 14, 'tone-success'), h('span.band-text', {}, ...text,
     // The space before the note sits outside it, so a note kept whole on its line never carries the last word with it.
-    outcome.note ? [' ', outcome.note === 'History'
-      ? h('button.inline-link', { type: 'button', id: 'outcome-note-history', onclick: (event: Event) => { event.stopPropagation(); showPage('history'); } }, 'History')
-      : h('span.tone-faint', {}, outcome.note.replace(/ History\.$/, ' '), h('button.inline-link', { type: 'button', id: 'outcome-note-history', onclick: (event: Event) => { event.stopPropagation(); showPage('history'); } }, 'History'), '.')] : null, reasons),
+    outcome.note ? [' ', outcome.note === 'History' ? historyLink
+      : h('span.tone-faint', {}, outcome.note.replace(/ History\.$/, ' '), historyLink, '.')] : null, reasons),
     outcome === state.outcome && h('span.band-actions', {},
       outcome.undo ? button({ variant: 'outline', size: 'small', label: outcome.undo.label, id: 'outcome-undo', disabled: acting(), onclick: (event: Event) => { event.stopPropagation(); void restoreEvent(outcome.undo!.id); } }) : null,
       actBtn,
-      !act && !outcome.undo && outcome.history ? smallAction(outcome.refused ? 'History' : 'Undo in History', 'outcome-history', () => showPage('history')) : null,
+      !act && !outcome.undo && outcome.history ? smallAction(outcome.refused ? pageNames.history : `Undo in ${pageNames.history}`, 'outcome-history', () => showPage('history')) : null,
       outcome.next ? button({ variant: 'outline', size: 'small', label: outcome.next.label, id: outcome.next.id, attrs: outcome.next.title ? { title: outcome.next.title } : undefined, onclick: (event: Event) => { event.stopPropagation(); outcome.next!.run(); } }) : null),
     cardResult ? null : closeButton(closeResult, { id: 'outcome-dismiss' }),
     outcome === state.outcome && !resultInHeader() && outcome.reloads ? reloadLines(reloadAdvice(outcome.reloads, toolWays()), outcome) : null);
@@ -2349,9 +2369,9 @@ export function wholeToggle(of: typeof state.shownWhole, count: number): HTMLEle
 }
 
 /** The kind Resume's empty pass goes through, whatever is on show: a held one whose own record can run, so a kind's stop isn't read as Resume's answer. */
-const resumeKind = (t: Table) => (state.home && heldKinds(state.home).find(kind => state.home![kind].gate.state !== 'stopped')) || t.kinds[0]!;
+const resumeKind = (t: Pick<Table, 'kinds'>) => (state.home && heldKinds(state.home).find(kind => state.home![kind].gate.state !== 'stopped')) || t.kinds[0]!;
 /** The record is intact but this app has no memory of it: Resume carries on from it (any switch does too). */
-function resumeBand(t: Table): HTMLElement | null {
+export function resumeBand(t: Pick<Table, 'kinds'>): HTMLElement | null {
   const gate = state.home?.sync.gate;
   if (gate?.state !== 'needs-resume') return null;
   return h('div.band', { role: 'status' }, icon('circle-alert', 14), h('span.band-text', {}, gate.reason),
@@ -2736,7 +2756,7 @@ function syncNotice(t: Table, notice: Told, whole: boolean, refused?: Outcome, n
   const fileOpen = whole && !!fileMark && !!told && noticeFiles.view.openFile?.id === idOf(told) && noticeFiles.view.openFile.occurrenceId === occ;
   // With sync off, a notice can only come from Sync now: say sync stays off, and offer to turn it on.
   const off = !!state.home && !state.home.syncOn;
-  const history = !off ? smallAction('History', `notice-history-${notice.history}`, () => showPage('history')) : null;
+  const history = !off ? smallAction(pageNames.history, `notice-history-${notice.history}`, () => showPage('history')) : null;
   const dismiss = noticeDismiss(notice, whole, `Dismiss this notice about ${notice.item}`, nextDismiss);
   const body = h('span.notice-text', {}, !refused && offNow && notice.kind !== 'deleted-by-hand' ? 'Synced once: ' : '', ...said.map(part => typeof part === 'string' && !/\.\s/.test(part) ? part.replace(/\.$/, '') : part), '', h('span.notice-age', {}, ` · ${age(notice.history)}`));
   const actions = whole ? h('span.notice-actions', {},
@@ -2767,7 +2787,7 @@ function takenInNotice(t: Table, notice: Told & TakenInNotice, whole: boolean, r
   const text = offer ? namesMarked(say.takenInParts(offer.words), at => rows[at] && fileButton(noticeFiles, rows[at], occ), 'span.band-name-mark') : say.takenInWords(notice, { lead: false, names: false });
   const dismiss = noticeDismiss(notice, whole, 'Dismiss this notice about items added automatically', nextDismiss);
   const body = h('span.notice-text', {}, once ? 'Synced once: ' : '', text, h('span.notice-age', {}, ` · ${age(notice.history)}`));
-  const actions = whole ? h('span.notice-actions', {}, undo, smallAction('History', `notice-history-${notice.history}`, () => showPage('history')), dismiss) : null;
+  const actions = whole ? h('span.notice-actions', {}, undo, smallAction(pageNames.history, `notice-history-${notice.history}`, () => showPage('history')), dismiss) : null;
   return h(`p.sync-notice${opened ? '.file-anchored' : ''}`, { 'data-kind': notice.kind }, noticeLead(whole, 'plus', 'tone-success'), noticeKind(t, notice),
     whole ? h('span.notice-body', {}, body, actions) : body,
     whole ? null : opensCard(),
@@ -3265,7 +3285,15 @@ function drawTable(t: Table, none?: (kind: PageKind) => HTMLElement) {
   const found = searching(t) ? foundOrder(t, [...shown, ...plugins], pins) : undefined;
   // After the Library's own, while Find has text: the items of plugins installed nowhere, unless the chip hides them (catalogHits).
   const inPlugins = found && catalogHits(t);
-  const find = findInput({ id: 'find', label: 'Find', value: view.find, onInput: text => findTyped(t, text) });
+  const find = findInput({ id: 'find', label: 'Find', value: view.find, onInput: text => findTyped(t, text),
+    onKeydown: event => {
+      if (event.isComposing || !['Enter', 'ArrowDown'].includes(event.key)) return;
+      const first = document.querySelector<HTMLButtonElement>('.matrix:not([inert]) .ov-row .ov-open .row-open');
+      if (!first) return;
+      event.preventDefault();
+      if (event.key === 'Enter' && first.getAttribute('aria-expanded') !== 'true') first.click();
+      document.getElementById(first.id)?.focus();
+    } });
   const isOpen = (row: ItemRow | PluginRow) => idOf(row) === view.comparing;
   const open = docked() && view.comparing && !underRow(t, view.comparing) ? shown.find(isOpen) : undefined;
   const openRow = docked() && !open ? plugins.find(isOpen) : undefined;
@@ -3515,12 +3543,13 @@ function turnOn(t: Table, skill: ItemRow, use?: Tool, seen?: boolean): Click {
   const plugins = turnEvery(found && !use ? [] : throughItems(t, skill), true);
   const said = (notIn: HarnessId[]) => {
     const now = rowByKey(skill.kind, skill.key) ?? skill;
-    const left = [...plugins.leftIn, ...notIn, ...skill.except, ...(found && !use ? pluginOffIn(state.home, skill.kind, now) : [])];
-    const using = canHave(t, skill).filter(tool => !left.includes(tool));
+    const inactive = tools().filter(tool => now.unseen?.[tool] || now.switchedOff?.includes(tool));
+    const left = [...plugins.leftIn, ...notIn, ...now.except, ...inactive, ...(found && !use ? pluginOffIn(state.home, skill.kind, now) : [])];
+    const using = canHave(t, now).filter(tool => !left.includes(tool));
     // A tool that has it another way gets nothing of Central Knot's: said apart, never as on (a plugin's item is on through it).
     const another = using.filter(tool => now.anotherWay?.[tool] && now.copies[tool] === undefined && !throughPluginHere(now, tool));
     if (found) return lib.say.said.takenIn(name, using.filter(tool => !another.includes(tool)), tools(), use, another, now);
-    const where = onPhrase(t, skill, left);
+    const where = onPhrase(t, now, left);
     return where ? `${name} is on in ${where}${notIn.length ? `; not in ${toolsPhrase(notIn, tools())}` : ''}.` : `${name} is not on in any tool yet.`;
   };
   const change = rowClicks.on(skill, itemOf(skill), use);
@@ -3544,7 +3573,11 @@ export function turnOffRow(kind: PageKind, key: string, seen?: boolean, focus?: 
 
 /** The items a person's own row has through a plugin: in each tool with no copy of its own that has it through an installed plugin. */
 const rowThroughItems = (skill: ItemRow, tools: readonly Tool[]): PluginItemAt[] => tools.flatMap(tool => { const item = itemThrough(state.home, skill.kind, skill, tool); return item ? [item] : []; });
-const throughItems = (t: Table, skill: ItemRow): PluginItemAt[] => rowThroughItems(skill, toolsFor(t, skill.kind));
+// A matching plugin in an excluded tool must not be enabled by a standalone item's switch.
+const throughItems = (t: Table, skill: ItemRow): PluginItemAt[] => {
+  const items = rowThroughItems(skill, toolsFor(t, skill.kind));
+  return skill.kind === 'agents' || pluginOf(skill.fromSource?.link ?? '') ? items : items.filter(item => !skill.except.includes(item.tool));
+};
 /** The same for one row looked up by kind and key (firstsetup.ts "Use the latest for the rest"). */
 export const throughItemsFor = (kind: PageKind, key: string): PluginItemAt[] => { const skill = rowByKey(kind, key); return skill && state.home ? rowThroughItems(skill, kindSource(state.home, kind).tools) : []; };
 /** The items a plugin's row stands for: one in each tool that has it through the plugin. */
@@ -3686,8 +3719,8 @@ function partialWhy(skill: ItemRow, item: LibraryItem | undefined, tools: Tool[]
   ].filter(Boolean).join(' ');
 }
 /**
- * The switch of an item in Central Knot: on (applied to every harness it isn't kept out of; partial, drawn striped, where it
- * is kept out of some or switched off in a tool's own settings: style.css .switch-partial), or off (in Central Knot only). While a
+ * The switch says whether the item is On. A standalone skill or server names its scope beside the switch, with actual
+ * coverage in the marks and tag. Plugin and agent rows retain their partial switch. While a
  * click on its row is unfinished, it is drawn as that click asks (clicklist.ts wantedOn); the tools' marks stay what is on disk.
  */
 function librarySwitch(t: Table, skill: ItemRow, id: string) {
@@ -3697,7 +3730,8 @@ function librarySwitch(t: Table, skill: ItemRow, id: string) {
   // Where a tool has it through a plugin with no switch for one item there, the click turns the whole plugin: said first.
   const label = wanted !== undefined ? turningLabel(nameOf(skill), wanted)
     : [switchLabel(skill, item, tools, leftOutTools()), partial ? partialWhy(skill, item, tools, through) : '', wholeWords(through, !on)].filter(Boolean).join(' ');
-  return toggle({ on, partial, label, onchange: next => flip(t, skill, next), disabled: queueOff(kindStops(skill.kind)), id,
+  const striped = partial && (skill.kind === 'agents' || !!pluginOf(skill.fromSource?.link ?? ''));
+  return toggle({ on, partial: striped, label, onchange: next => flip(t, skill, next), disabled: queueOff(kindStops(skill.kind)), id,
     attrs: wanted === undefined ? endsOnHover(label, () => switchClicks(skill)) : {} });
 }
 
@@ -3803,36 +3837,95 @@ export function foundAddButton(
   skill: ItemRow,
   item: LibraryItem | undefined,
   tools: readonly Tool[],
-  { id, question, disabled, whyDisabled, expanded, controls, onClick }: { id: string; question?: 'open' | 'closed'; disabled: boolean; whyDisabled?: string; expanded?: boolean; controls?: string; onClick: () => void },
+  { id, question, disabled, whyDisabled, expanded, controls, onClick, all, automatic }: {
+    id: string; question?: 'open' | 'closed'; disabled: boolean; whyDisabled?: string; expanded?: boolean; controls?: string; onClick: () => void;
+    all?: boolean; automatic?: boolean;
+  },
 ): HTMLElement {
-  const label = addLabel(skill, item, tools, question);
-  const name = question ? `Choose copy of ${nameOf(skill)}` : label;
-  return h(`button.btn.outline.small.add-item${question ? '.add-choose' : ''}`, {
+  const label = addLabel(skill, item, tools, question, automatic);
+  const name = question ? `Choose copy of ${nameOf(skill)}` : all ? `Add to all · ${label}` : label;
+  return h(`button.btn.outline.small.add-item${question ? '.add-choose' : all ? '.add-all' : ''}`, {
     type: 'button', id, title: label, 'aria-label': name, ...(question ? { 'aria-description': label } : {}),
     ...(expanded !== undefined ? { 'aria-expanded': String(expanded) } : {}), ...(controls ? { 'aria-controls': controls } : {}),
     disabled, ...whyOff(whyDisabled), ...(question || !canAdd(skill) ? {} : endsOnHover(label, () => switchClicks(skill))),
     onclick: (event: Event) => { event.stopPropagation(); onClick(); },
-  }, question ? 'Choose…' : 'Add');
+  }, question ? 'Choose…' : all ? 'Add to all' : 'Add');
 }
 
 /**
- * A found item's Add, in the switch's place: a click takes it into Central Knot and turns it on, or (its copies differ) opens
- * the question of which copy, and a second click closes it (flip). As wide as the switch (style.css .add-item), so the name
- * starts where an On row's does. A found item none of whose copies can be read for sure has nothing to add: it waits.
+ * Connections uses the Library's own switches, copy chooser and writes. Its table context is deliberately
+ * independent of the Library's current segment, filters, pins and opened row. Add and scope belong here.
  */
+export function serverPlacement(row: ItemRow | PluginRow, choosing: boolean, choose: () => void, place: PagePlace) {
+  const t: Table = { kinds: ['mcp'], view: newView() }, lib = libraryPages.mcp;
+  const item = isPluginRow(row) ? undefined : inLibrary(itemOf(row));
+  const tools = toolsFor(t, 'mcp'), plugins = isPluginRow(row) ? rowItems(row) : throughItems(t, row);
+  const marks: (FileMark | undefined)[] = [];
+  const found = !isPluginRow(row) && !item;
+  const question = found && isDiffering(row) && choosing
+    ? compareChoices(t, row, false, choose, 'connections', { place, marks }) : null;
+  const control = isPluginRow(row) ? pluginRowSwitch(t, row)
+    : !drawnAsAdd(row) ? itemSwitch(t, row)
+    : button({ id: controlId(row, ''), label: isDiffering(row) ? 'Choose copy…' : 'Add to all', size: 'small',
+      disabled: queueOff(kindStops('mcp')) || !canAdd(row), name: addLabel(row, item, tools),
+      attrs: isDiffering(row) ? { 'aria-expanded': String(choosing) } : endsOnHover(addLabel(row, item, tools), () => switchClicks(row)),
+      onclick: () => isDiffering(row) ? choose() : flip(t, row, true) });
+  const turnOn = isPluginRow(row) ? !plugins.some(itemOn) : !item?.on;
+  const effects = (found ? [] : plugins).flatMap(part => {
+    if (turnOn === itemOn(part) || cantSwitch(part)) return [];
+    if (wholeTurn(part)) return [clickWords(part)];
+    return part.tool === 'copilot-cli' ? [copilotByName(part.name, turnOn)] : [];
+  });
+  function perTool(tool: HarnessId) {
+    const through = plugins.find(part => part.tool === tool);
+    if (through) return h('div.connection-placement', {},
+      wholeTurn(through) || tool === 'copilot-cli' ? h('span', {}, clickWords(through)) : null, pluginItemSwitch(through, row));
+    if (isPluginRow(row)) return null;
+    if (row.getsWithPlugin?.includes(tool) || throughPluginHere(row, tool)) return h('span.connection-placement', {}, 'Managed by plugin');
+    const canClear = tool === 'copilot-cli' && !!copilotClearName(row);
+    const quiet = lib.say.quietState(row, item, tool, names[tool], row.ownPart?.[tool], canClear);
+    const action = libraryHarnessSwitch(t, lib, row, tool, quiet);
+    const parts = lib.say.detailLine(row, item, tool, names[tool], row.ownPart?.[tool], canClear);
+    return action || parts.length ? h('div.connection-placement', {},
+      parts.length ? toolLineEl(row, tool, parts) : null, action, lib.toolNote?.(row, tool)) : null;
+  }
+  const canManage = !found || !!plugins.length || !!copilotClearName(row);
+  const chooseTools = isPluginRow(row) ? null : destinations(row, 'connections-', undefined, true);
+  return { control, item, perTool, question, marks, effects, canManage, chooseTools };
+}
+
+/**
+ * Shared entry for Connections and other standalone rows. Supply a distinct prefix when the same item appears twice.
+ * The main switch and plugin-specific actions keep their own paths.
+ */
+function destinations(row: ItemRow, prefix = '', table?: Table, hasScopeLabel = false): HTMLElement | null {
+  const { kind, key } = row, home = state.home, item = inLibrary(itemOf(row));
+  if (!home || kind === 'agents' || pluginOf(row.fromSource?.link ?? '') || (!item && !canAdd(row))) return null;
+  const id = elId(`${prefix}scope`, row), name = nameOf(row), tools = kindSource(home, kind).tools;
+  return scopeButton({ id, row, item, tools, readsFrom: home[kind].readsFrom, disabled: writeOff(kindStops(kind)),
+    preview: change => {
+      const ending = endsOf([{ kind, changes: [change] }]);
+      return ending ? `${sentence(profileStops(ending))}.` : '';
+    },
+    apply: change => {
+      if (acting()) return 'Central Knot is busy. Try again in a moment.';
+      if (state.home?.home !== home.home || writeOff(kindStops(kind))) return 'The home or its access changed. Choose destinations again.';
+      if (table) pinRow(table, row);
+      click({ kind, items: [name], rows: [rowKey(row)], changes: [change], focus: () => id,
+        said: (failed, wrote, recorded) => destinationResult(name, change, rowByKey(kind, key), state.home?.[kind].tools ?? [], failed, wrote, recorded?.[0]) });
+      return undefined;
+    },
+  }, hasScopeLabel);
+}
+
+/** Add to all or choose a copy. Only in… uses the same pass, with the selection made before the first write. */
 function addButton(t: Table, skill: ItemRow, id: string) {
   const item = itemOf(skill), tools = toolsFor(t, skill.kind);
   const question = isDiffering(skill) ? (t.view.comparing === idOf(skill) ? 'open' : 'closed') : undefined;
-  const btn = foundAddButton(skill, item, tools, {
-    id, question, disabled: queueOff(kindStops(skill.kind)) || !canAdd(skill), onClick: () => flip(t, skill, true),
+  return foundAddButton(skill, item, tools, {
+    id, question, all: canAdd(skill) && skill.kind !== 'agents', automatic: !question && !!state.home?.sync.syncEverything,
+    disabled: queueOff(kindStops(skill.kind)) || !canAdd(skill), onClick: () => flip(t, skill, true),
   });
-  if (state.home?.sync.syncEverything && !question) {
-    const label = addLabel(skill, item, tools, undefined, true);
-    btn.setAttribute('title', label);
-    btn.setAttribute('aria-label', label);
-    if (canAdd(skill)) Object.assign(btn, endsOnHover(label, () => switchClicks(skill)));
-  }
-  return btn;
 }
 
 /**
@@ -3962,6 +4055,7 @@ function markLegend(t: Table, list: ItemRow[], plugins: PluginRow[]) {
 /** One row: its switch (in Select's mode, its tick), its name, a mark per tool, and the chevron that opens its details. */
 function row(t: Table, skill: ItemRow, heading: Role) {
   const id = idOf(skill), open = t.view.comparing === id, fileOpen = t.view.openFile?.id === id && !t.view.openFile.occurrenceId, when = dated(t);
+  const scope = t.selectable || t.tool && !drawnAsAdd(skill) ? null : destinations(skill, '', t);
   const live = t.tool && heading !== 'results' ? sectionOf(t, skill) : heading, moved = live !== heading, movedOn = moved && live === 'on';
   return openBox(
     h(`div.ov-row.ov-switch-row${takeFlash(id) ? '.row-flash' : ''}${skill.on ? '' : '.unmanaged'}${open ? '.open' : ''}${fileOpen ? '.ov-file-anchored' : ''}${moved ? `.ov-row-moved${movedOn ? '.ov-row-moved-on' : ''}` : ''}${when ? '.ov-dated' : ''}${t.used ? '.ov-usage' : ''}${tickedLook(t, skill)}`, { role: 'row', 'data-key': id, 'aria-expanded': String(open), onclick: rowClick(t, skill) },
@@ -3969,6 +4063,7 @@ function row(t: Table, skill: ItemRow, heading: Role) {
       nameCell(t, skill, differs(skill), heading),
       when ? whenCell(skill) : null,
       t.used ? usedCell(t, skill, heading) : null,
+      scope ? h('div.ov-destination', { role: 'cell' }, scope) : null,
       h('div.ov-marks', { role: 'cell' }, open && !fileOpen && !differs(skill) ? null : rowMarks(t, skill)),
       h('div.ov-open', { role: 'cell' }, openButton(t, skill))),
     open && underRow(t, id) ? openedPart(t, skill, 'row') : null,
@@ -4831,7 +4926,7 @@ function details(t: Table, skill: ItemRow, placement: Placement = 'row', filesWh
   const box = (...children: (Child | Child[])[]) => h(`div.compare.details.details-grid${placement === 'row' ? '' : '.details-bare'}${differs ? '.details-differs' : ''}${skill.kind === 'mcp' ? '.details-mcp' : ''}`, { role: 'region', 'aria-label': `Details for ${skill.key}` }, ...children);
   // The copy question is asked in one place: by first setup's walkthrough where it is at this row, else here.
   const asked = walkingAt();
-  if (differs) return box(close, excerptLine(t, skill), asked?.kind === skill.kind && asked.key === skill.key ? h('p.compare-note', {}, 'Choosing copies, above, asks which copy to use.') : compareChoices(t, skill, inFiles));
+  if (differs) return box(close, excerptLine(t, skill), skill.kind === 'mcp' ? inlineConnections(skill.key) : null, asked?.kind === skill.kind && asked.key === skill.key ? h('p.compare-note', {}, 'Choosing copies, above, asks which copy to use.') : compareChoices(t, skill, inFiles));
   const remove = libraryDelete(t, lib, skill);
   const status = inFiles ? '' : switchStatus(t, skill);
   const routineOff = libraryPlace(itemOf(skill)) === 'off' && status === 'On puts it in each tool below that can take it.';
@@ -4873,6 +4968,8 @@ function details(t: Table, skill: ItemRow, placement: Placement = 'row', filesWh
       // Its description whole: the closed row cuts it.
       skill.description ? h('p.details-description.details-description-whole', {}, skill.description) : null,
       excerptLine(t, skill),
+      skillSupplier(t, skill, elId('supplier', skill), item),
+      skill.kind === 'mcp' ? inlineConnections(skill.key) : null,
       rowPlugins(skill).map(({ plugin: other, marketName, installs }) => pluginStrip(other, marketName, installs, elId('strip', skill, other)))),
     h('div.details-tools-section', {},
       // What every tool shares of it, any tool-own settings without a state card, and any plugin/Claude Code guidance.
@@ -5075,7 +5172,8 @@ export function skillsBrowser(more: (skill: ItemRow) => { where: Node[]; content
       // The skill's own switch comes first, before its name, as on its row.
       h('div.pane-header.pane-header-switched', {},
         h('div.detail-switch', {}, itemSwitch(t, skill, 'detail-')),
-        h('div.pane-title', {}, fromTag ? h('div.pane-title-line', {}, heading, fromTag) : heading, paneStatus ? h('p', { title: paneStatus }, paneStatus) : null)),
+        h('div.pane-title', {}, fromTag ? h('div.pane-title-line', {}, heading, fromTag) : heading, paneStatus ? h('p', { title: paneStatus }, paneStatus) : null),
+        destinations(skill, 'detail-')),
       // A wide pane puts the skill's details beside its files, as a plugin's page puts its README beside what it holds.
       h('div.scroll.detail-scroll', { id: 'detail-scroll' },
         h('div.detail-files', {}, ...contents),

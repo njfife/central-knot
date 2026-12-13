@@ -11,13 +11,19 @@
   <div id="frame">
     <aside id="sidebar" aria-label="Central Knot">
       <div class="brand"><img class="logo" src="logo.svg" alt="" aria-hidden="true"><span class="wordmark">Central Knot</span></div>
-      <nav id="nav" aria-label="Sections"></nav>
-      <div id="homes" role="group" aria-label="Home being read"></div>
+      <nav id="nav" aria-label="Sections">
+        <div id="primary-pages"></div>
+        <div id="tool-links"></div>
+        <div id="utilities"></div>
+        <div id="more-pages" class="shell-popup" popover role="group" aria-label="More pages"></div>
+      </nav>
+      <div id="homes" class="shell-popup" popover role="group" aria-label="Choose a home"></div>
       <div id="sidebar-end"></div>
       <p id="update-news" class="visually-hidden" aria-live="polite"></p>
     </aside>
     <div id="main">
       <header id="header"></header>
+      <div id="scope-panel" class="shell-popup" popover role="group" aria-label="Managed tools and exceptions"></div>
       <main id="page"></main>
     </div>
   </div>

@@ -176,6 +176,16 @@ test('Before a Library click, the profiles in use it would end are worked out fr
   assert.deepEqual(ending(['pager', { on: false }]), [], 'with no profile in use before, none is ended, whichever comes into use');
 });
 
+test('The profile preview for Add to selected uses the chosen destinations, including keep-outs for tools managed later', () => {
+  const home = viewOf({ library: libraryOf([['skill', 'dev', true]]), rows: { skill: [], mcp: [], agent: [] } });
+  const base = profile('Base', ['skill:dev']), work = { ...profile('Work', ['skill:dev', 'skill:notes']), out: { 'skill:notes': ['pi-cli' as const] } };
+  home.profiles!.profiles = [base, work];
+  home.profiles!.last = 'Base';
+  const after = (except: HarnessId[]) => endedByChanges(home, [{ kind: 'skill', change: { key: 'notes', on: true, except } }]).changed?.name;
+  assert.equal(after([]), 'Base', 'an unrestricted addition matches neither profile');
+  assert.equal(after(['pi-cli', 'codex-cli']), undefined, 'Work matches when notes is added to Claude Code alone');
+});
+
 test('Before a Library click that would end the profile in use, from one projection: the profiles it ends and the name it would then have, the one last switched to, changed, unless another comes into use', () => {
   const home = viewOf({ library: libraryOf([['skill', 'dev', true], ['skill', 'pager', true], ['skill', 'notes', false]]), rows: { skill: [], mcp: [], agent: [] } });
   const everyday = profile('Everyday', ['skill:dev', 'skill:pager']), notes = profile('Notes', ['skill:dev', 'skill:pager', 'skill:notes']);

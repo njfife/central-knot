@@ -13,7 +13,7 @@ import { readFileSync } from 'node:fs';
 import { basename, join, relative } from 'node:path';
 import { tmpdir } from 'node:os';
 import { createServer } from 'node:net';
-import { answerFor, applyCopilotFallback, askedNow, callbackPort, canCheckSignin, cannotRun, cellCheckable, cellKey, cellNow, cellSays, cellTools, checkedNames, checkLine, columnCheckedAt, columnFellBack, columnUnconfirmed, connectedCard, COPILOT_MIN_VERSION, createSigninKeeper, followView, grouped, hasOwnPort, inSessionWhy, isCheckableTool, isLocalRow, isSupportedCopilotVersion, lastSaid, listCommand, mergeSavedSignin, neededInHome, offersSignin, readAnswer, readSavedSignin, readSavedSigninMap, rowNeedsSignin, savedCellKey, shellLine, signInArgs, signInCommand,
+import { reportedAt, answerFor, applyCopilotFallback, askedNow, callbackPort, canCheckSignin, cannotRun, cellCheckable, cellKey, cellNow, cellSays, cellTools, checkedNames, checkLine, columnCheckedAt, columnFellBack, columnUnconfirmed, connectedCard, COPILOT_MIN_VERSION, createSigninKeeper, followView, grouped, hasOwnPort, inSessionWhy, isCheckableTool, isLocalRow, isSupportedCopilotVersion, lastSaid, listCommand, mergeSavedSignin, neededInHome, offersSignin, readAnswer, readSavedSignin, readSavedSigninMap, rowNeedsSignin, savedCellKey, shellLine, signInArgs, signInCommand,
   signinColumns, signinEnd, signinKey, signinRows, signinsNeeded, signinStarted, snapshotVersion, summaryCheckedAt, syncSaved, UNCONFIRMED, type SigninCell, type SigninChecks, type SigninRow, type SigninRun } from '../src/mcpsignin.ts';
 import { harnessIds } from '../src/harnesses.ts';
 import { timeOrDay } from '../src/model.ts';
@@ -2362,4 +2362,45 @@ test('Persisted Copilot CLI unconfirmed state survives read/merge/keeper sanitiz
   applyCopilotFallback(fbCase, { fallback: true, reason: 'unsupported-protocol', version: '1.0.114', unconfirmed: true }, '2026-11-29T10:07:00Z');
   assert.deepEqual(fbCase.saved, []);
   assert.equal(columnUnconfirmed(fbCase, 'copilot-cli'), false);
+});
+
+test('Two enabled entries with the same tool name cannot share an answer or a login', () => {
+  const home = view(['claude-cli'], [fact('other', { 'claude-cli': 'plugin:tracker:issues' })], [install('claude-cli')]);
+  const rows = signinRows(home);
+  const answer = { servers: { 'plugin:tracker:issues': { is: 'needs-sign-in' as const } } };
+  assert.equal(rows.length, 2);
+  assert.deepEqual(askedNow(home, 'claude-cli'), []);
+  for (const row of rows) {
+    assert.equal(cellCheckable('claude-cli', row), false);
+    assert.equal(cellSays('claude-cli', row, answer, true).words, 'Ambiguous name');
+  }
+});
+
+test('A report time belongs to the exact copy and the action whose answer is shown', () => {
+  const tool = 'codex-cli', row = signinRows(view([tool], [fact('docs', { [tool]: 'docs' })]))[0];
+  const copy = cellKey(row, row.cells[tool]!);
+  const checkedAt = '2026-12-09T09:31:00Z', at = '2026-12-09T10:01:00Z', after = '2026-12-09T10:02:00Z';
+  const checks: SigninChecks = { home: '/h', columns: {}, saved: [{ tool, serverKey: copy, outcome: 'needs-sign-in', checkedAt }] };
+  assert.equal(reportedAt(checks, tool, row), checkedAt);
+  const run = signinStarted(checks, tool, row);
+  assert.equal(reportedAt(checks, tool, row), undefined);
+  Object.assign(run, { end: { signedIn: true }, at });
+  assert.equal(reportedAt(checks, tool, row), at);
+  checks.columns[tool] = { at: after, began: after, asked: [copy], answer: { servers: { docs: { is: 'needs-sign-in' } } } };
+  assert.equal(reportedAt(checks, tool, row), after);
+  assert.equal(cellNow(checks, tool, row, true, true).act?.label, 'Sign in');
+  row.cells[tool]!.copy = 'changed';
+  assert.equal(reportedAt(checks, tool, row), undefined);
+  assert.equal(cellNow(checks, tool, row, true, true).words, 'Not checked');
+});
+
+test('An ambiguous tool name hides any finished sign-in overlay and preserves only a live Stop', () => {
+  const checks: SigninChecks = { home: '/h', columns: {} }, row = server('issues'), tool = 'claude-cli';
+  const run = signinStarted(checks, tool, row);
+  row.cells[tool]!.ambiguous = true;
+  const says = () => cellNow(checks, tool, row, true, true);
+  assert.equal(says().act?.label, 'Stop');
+  run.end = { failed: 'stopped' };
+  assert.equal(says().words, 'Ambiguous name');
+  assert.equal(says().act, undefined);
 });

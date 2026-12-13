@@ -19,14 +19,15 @@ import { access, constants, mkdir, readdir, readFile, writeFile } from 'node:fs/
 import { discover, findOtherApps, forgetVersions } from './discovery.ts';
 import { envOverride, harnesses, harnessIds, toolConfigRoot, writeRoot } from './harnesses.ts';
 import { appCandidates, executableCandidates, macPlaces, searchPath, TRAY_ASKS, trayWithin } from './platform.ts';
-import { intoFolder, lookForBuilds, quitBuild, removeBuild, runsOutside, type BuildsContext } from './otherbuilds.ts';
+import { intoFolder, linuxBetaPreferences, lookForBuilds, quitBuild, removeBuild, runsOutside, type BuildsContext } from './otherbuilds.ts';
 import {
   errorCode, forgetStale, keepUnreadable, leftOutNow, managedNow, plainError, readRecord, remember, syncGate, takeOverSync, withoutFolderAnswers,
   writeAccess, writeDurably, type ShareContext,
 } from './share.ts';
 import { everythingEntryAction, setSyncEverything, undoAdded } from './everything.ts';
 import { chooseTools, joiningFile, manageRefused, sameJoin, whatJoiningDoes } from './toolchoice.ts';
-import { pruneHistory, readHistory } from './history.ts';
+import { configurationObserver, pluginActivities } from './activity.ts';
+import { pruneHistory, readHistory, recordActivity } from './history.ts';
 import { applySkills, clearSwitch, restoreSkill, skillChange, skillFolders, skillFoundFile, skillPluginFile, skillVersion, skillVersionFile, skillsView, takeOver } from './skills.ts';
 import { agentTools, mcpTools, noteTools, pluginTools, presentTools, takesPlugins } from './presence.ts';
 import { forgetRefusals, installedPlugins, pluginRecordFiles, sameSource, unreadableRecordFiles } from './plugins.ts';
@@ -40,7 +41,8 @@ import { storedEntry } from './serverstore.ts';
 import { agentToolFile, agentVersion, agentsView, applyAgents, restoreAgent } from './agents.ts';
 import { agentsFolder } from './agentfiles.ts';
 import { isClearedSwitch, libraryEntry } from './historyactions.ts';
-import { applyBase, baseView, instructionsView, instructionVersion, repoBase, saveInstruction, undoBase } from './instructions.ts';
+import { instructionPass, recoverInstruction, type InstructionPass } from './instructionpass.ts';
+import { applyBase, instructionFiles, sharedInstructionFiles, baseView, instructionsView, instructionVersion, repoBase, saveInstruction, undoBase } from './instructions.ts';
 import { clearDraftFolders, draftSources, draftTools, promptNow, writeDraft } from './draftbase.ts';
 import { registerMarketplaces } from './marketplaces.ts';
 import { connectRepo, disconnectRepo, pullRepo, pushRepo, repoItemFile, repoView, undoPulledBase, undoSettingsChange } from './gitrepo.ts';
@@ -67,7 +69,7 @@ import { deleteProfile, profilesWithLast, saveProfile, switchProfile, undoSwitch
 import { applyUndoRestoreId, consumeRestore, homeItems, inferredNow, inUse, nameNow, pluginLive, profileNow, switchable, switchOffer, switchPreview, type LiveItem, type PluginHome, type PluginLive } from './profileplan.ts';
 import { atMostEvery, defaultHistoryDays, historyDayChoices, holdingBuild, holdsUntil, oneTurn } from './model.ts';
 import { keepEntries, linuxPlaces, placeAutostart, readAutostart, signInArgs, signInLabel, signInState, whyNoSignIn } from './signin.ts';
-import type { ActionReport, Appearance, ApplyResult, BuildOutcome, OtherBuild, PartRef, AppPreferences, PluginActionResult, PluginUpdatesView, UpdateView, BaseApply, BaseDraft, BaseUndo, Change, DestinationResult, HarnessId, HistoryDays, HistoryList, HistoryPrune, HistoryWindowSaved, HomeMode, HomeView, PassResult as LibraryPass, ProfilesView, LogFolderOpened, LogTail, Snapshot, SyncNotice } from './types.ts';
+import type { Activity, BaseWritten, InstructionWrite, ActionReport, Appearance, ApplyResult, BuildOutcome, OtherBuild, PartRef, AppPreferences, PluginActionResult, PluginUpdatesView, UpdateView, BaseApply, BaseDraft, BaseUndo, Change, DestinationResult, HarnessId, HistoryDays, HistoryList, HistoryPrune, HistoryWindowSaved, HomeMode, HomeView, PassResult as LibraryPass, ProfilesView, LogFolderOpened, LogTail, Snapshot, SyncNotice } from './types.ts';
 import { machineNames, writesRealHome } from './machine.ts';
 import { autoAddName, CHANGED, changedName, HOOK_SOURCE_UNREADABLE, pageNames, toolList, toolName } from './words.ts';
 import { buildTag, startUpdater, type PendingUpdate } from './updater.ts';
@@ -237,7 +239,7 @@ async function pluginUpdatesSwitched(on: boolean) {
 }
 
 /** Sends the page a message, when there is a window to send it to. */
-function send(channel: 'sync:changed' | 'sync:request' | 'settings:changed' | 'navigate' | 'updates:changed' | 'plugin-updates:changed' | 'plugin-text:changed' | 'session-costs:changed' | 'said' | 'window:shown' | 'search:published', ...args: unknown[]) {
+function send(channel: 'history:changed' | 'sync:changed' | 'sync:request' | 'settings:changed' | 'navigate' | 'updates:changed' | 'plugin-updates:changed' | 'plugin-text:changed' | 'session-costs:changed' | 'said' | 'window:shown' | 'search:published', ...args: unknown[]) {
   if (window && !window.isDestroyed()) window.webContents.send(channel, ...args);
 }
 
@@ -593,8 +595,9 @@ async function syncOnce(home: unknown) {
       const stopped = !access.allowed ? access.reason : 'reason' in gate ? gate.reason : undefined;
       const synced = passes.flatMap(pass => pass.synced ?? []);
       const runChanged = (run: { writes: number; notices?: unknown[] } | undefined) => !!run && (run.writes > 0 || !!run.notices?.length);
-      const did = synced.some(pass => runChanged(pass.skills) || runChanged(pass.servers) || runChanged(pass.agents));
-      return { view, did, ...syncOnceReport(synced, stopped) };
+      const instructions = passes.flatMap(pass => pass.instructions ?? []);
+      const did = instructions.some(pass => !!pass.outcome) || synced.some(pass => runChanged(pass.skills) || runChanged(pass.servers) || runChanged(pass.agents));
+      return { view, did, ...syncOnceReport(synced, stopped, instructions) };
     });
   } finally { syncOnceRunning = false; refreshTray(); }
 }
@@ -670,8 +673,17 @@ interface ServersAndAgentsResult { serverNotices: SyncNotice[]; agentNotices: Sy
  * (`results` and `unread`) of the pass, all three kinds, for a caller that says what it did (a tool's Manage switch). `kept`: a pass for a view whose every kind left the
  * home as it read it (homepass.ts HomePass untouched): each kind's read and the plugins it read, for that view (syncAndView).
  */
-interface BackgroundPass { synced?: HomePass['synced']; seen?: string; skills?: LibraryPass; serversAndAgents?: ServersAndAgentsResult; told?: ReturnType<typeof passTells>;
+interface BackgroundPass { activity?: boolean; instructions?: InstructionPass; synced?: HomePass['synced']; seen?: string; skills?: LibraryPass; serversAndAgents?: ServersAndAgentsResult; told?: ReturnType<typeof passTells>;
   done?: DestinationResult[]; kept?: Pick<ShareContext, 'kept' | 'reads'> }
+
+// Git Pull and its Undo already own the event. Exclude only their confirmed file writes at the next pass.
+const observeConfiguration = configurationObserver();
+const gitWrites = new Map<string, InstructionWrite[]>();
+function repoContext() {
+  const shared = context();
+  shared.instructionWritten = file => gitWrites.set(shared.home, [...gitWrites.get(shared.home) ?? [], file]);
+  return shared;
+}
 
 /** Each reason the move of plugin parts waited that the log has had this launch (pass). */
 const partsWaitsLogged = new Set<string>();
@@ -696,6 +708,13 @@ async function pass(snapshots: Snapshot[], explicit = false, forView = false): P
   // The tools seen before, seeded from the records before this pass adds a tool to them; then what this pass saw (arrivals.ts).
   const before = await toolsSeenBefore(shared, managed);
   const { synced, seen, seenFailed, profilesFailed, partsFailed, partsWait, untouched } = await homePass(shared, managed, syncOn || explicit, pluginNow);
+  const instructions = await instructionPass(shared, snapshots, !!synced, instructionDraftActive)
+    .catch((error: unknown): InstructionPass => {
+      logFailure('instruction sync', error);
+      return { seen: 'unreadable', status: 'blocked', stopped: plainError(error) };
+    });
+  const activity = await observeConfiguration(shared, snapshots, managed, instructions?.outcome, gitWrites.get(shared.home));
+  gitWrites.delete(shared.home);
   if (before) await keepToolsSeen(await observe(shared, before, managed, since, synced));
   partsWaiting = partsWait;
   if (profilesFailed !== undefined) logFailure('moving profiles', profilesFailed);
@@ -704,11 +723,12 @@ async function pass(snapshots: Snapshot[], explicit = false, forView = false): P
   if (seenFailed !== undefined && !seenFailures.has(String(seenFailed))) { seenFailures.add(String(seenFailed)); logFailure('what the page sees', seenFailed); }
   // Why the move of plugin parts waits, once per launch and reason (a home can wait for good: its rows say only "waiting").
   if (partsWait && !partsWaitsLogged.has(partsWait)) { partsWaitsLogged.add(partsWait); log(`plugin parts: waiting to be moved to the library: ${partsWait}`); }
-  if (!synced) return {};
+  const observed = { instructions, activity, seen: [seen, instructions?.seen].join('/') };
+  if (!synced) return observed;
   const { skills, servers, agents } = synced;
   const done = ([['skills', skills], ['mcp', servers], ['agents', agents]] as const)
     .flatMap(([of, kind]) => [...(kind?.results ?? []), ...(kind?.unread ?? [])].map(result => ({ ...result, of })));
-  return { synced, seen, skills: skills ?? { results: [], writes: 0, reloads: [] }, done, told: passTells(synced), serversAndAgents: {
+  return { synced, ...observed, skills: skills ?? { results: [], writes: 0, reloads: [] }, done, told: passTells(synced), serversAndAgents: {
     serverNotices: servers?.notices ?? [], agentNotices: agents?.notices ?? [], settling: !!(servers?.settling || agents?.settling),
     changed: !!(servers?.writes || servers?.notices?.length || agents?.writes || agents?.notices?.length) }, ...(untouched && forView ? { kept: { kept: shared.kept, reads: withoutFolderAnswers(shared.reads) } } : {}) };
 }
@@ -770,6 +790,7 @@ async function syncAndView(explicit = false, runPass = true): Promise<{ view: Ho
   const readId = handoff.id + 1;
   const signinKept = current!.mode === 'fixture' ? [] : await signinKeeper.load(current!.canonical);
   const made: HomeView = {
+    instructionSeen: passed?.instructions?.seen, instructionStatus: passed?.instructions?.status, instructionScope: passed?.instructions?.scope,
     mode: current!.mode, label: current!.label, home: current!.home, snapshots, syncOn, practice: practiceAvailable(), readId, profiles, ...(tookOver ? { tookOver } : {}), ...(settingsUnread ? { settingsUnread } : {}), ...(signinKept.length ? { signinKept } : {}),
     // Apps that run the tools or read their files are looked for only on this computer, like the tools' own apps.
     ...(current!.mode === 'actual' ? { otherApps: await findOtherApps(current!.home) } : {}),
@@ -782,6 +803,10 @@ async function syncAndView(explicit = false, runPass = true): Promise<{ view: Ho
   // What plugins installed whole bring, read with the home so the Library shows it without Plugins.
   // With the view's reads (its pass's, where it gives them), so each tool's installed plugins are read once for these rows and the boxes.
   made.pluginItems = await readPluginItems(pluginItemsContext(shared.overrides, shared.reads), managed);
+  // An explicit plugin selection may exclude only future tools and have no standalone Library item.
+  const pluginScope = (await readPluginRecord(shared.home)).record;
+  made.pluginScopes = pluginScope?.plugins.filter(p => p.on && (p.fixed || p.except.some(tool => managed.includes(tool))))
+    .map(({ source, plugin, marketName, except }) => ({ source, plugin, marketName, selected: managed.filter(tool => !except.includes(tool)) }));
   // Whose own record of its plugins can't be read, as the Plugins page finds it (marketplaces.ts look): what it has isn't known.
   const records = pluginItemsContext(shared.overrides, shared.reads);
   const unreadRec = await Promise.all(managed.filter(takesPlugins).map(async tool => [tool, await unreadableRecordFiles(records, tool)] as const));
@@ -1028,7 +1053,7 @@ function seenChanged({ seen }: BackgroundPass): boolean {
   return true;
 }
 const AFTER_SETTLE_MS = SETTLE_MS + 500;
-const settling = ({ skills, serversAndAgents }: BackgroundPass) => skills?.settling || serversAndAgents?.settling;
+const settling = ({ skills, serversAndAgents, instructions }: BackgroundPass) => instructions?.settling || skills?.settling || serversAndAgents?.settling;
 
 /** Only when a kind reports settling, Sync once waits out the window and reads afresh once. */
 async function explicitPass(snapshots: Snapshot[]): Promise<BackgroundPass[]> {
@@ -1168,11 +1193,12 @@ async function backgroundPass() {
   const stopped = (told?.stopped ?? []).map(stop => `${stop.item}: ${stop.message}`).join('\n');
   if (stopped && stopped !== lastStopped) changed = true;
   lastStopped = stopped;
-  const wrote = !!skills && !!(skills.writes || skills.notices?.length || serversAndAgents?.changed);
+  const wrote = !!passed.instructions?.outcome || !!skills && !!(skills.writes || skills.notices?.length || serversAndAgents?.changed);
   if (wrote || fromSettings) await refreshMenus(await managedNow(context(), snapshots));
   // Nobody saw it: the window is closed, gone or behind other windows (D-36).
   if (wrote && (window.isDestroyed() || !window.isVisible() || !window.isFocused())) { unseen = true; refreshTray(); }
   if (changed || wrote) send('sync:changed');
+  else if (passed.activity) send('history:changed', current.home);
 }
 
 const nudge = (settings = false) => { nudges++; touched = true; settingsTouched ||= settings; clearTimeout(soon); soon = setTimeout(queueBackgroundPass, DEBOUNCE_MS); };
@@ -1209,6 +1235,7 @@ async function startWatching() {
   if (!current || smoke) return;
   const roots = new Set<string>(harnessIds.map(id => writeRoot(harnesses[id], current!.home, overrideFor(id))));
   roots.add(join(current.home, '.agents/skills'));
+  roots.add(join(toolConfigRoot(context(), 'copilot-cli'), 'hooks'));
   // Agents folders too (Pi's is its skills folder, above): an agent edited in one tool spreads like a skill (D-32).
   for (const id of agentTools) roots.add(agentsFolder(context(), id));
   // MCP settings files and each tool's switch file (skillswitch.ts switchPath; a server's is one or the other): their folders are
@@ -1220,12 +1247,19 @@ async function startWatching() {
   const shared = context(), noSwitch = mcpFile(shared, 'claude-cli');
   const settings = [...new Set([...mcpTools.map(id => mcpFile(shared, id)), ...harnessIds.map(id => switchPath(shared, id))])];
   const records = pluginTools.flatMap(tool => pluginRecordFiles(shared, tool)).filter(file => !settings.includes(file));
-  const files = [...settings, ...records], quiet = [noSwitch, ...records];
+  // Reuse these non-recursive watches. The pass also catches edits in nested or newly created folders.
+  const observed = harnessIds.flatMap(tool => {
+    const root = toolConfigRoot(shared, tool);
+    return [...instructionFiles[tool], ...(tool === 'codex-cli' ? ['hooks.json'] : [])].map(file => join(root, file));
+  }).filter(file => !settings.includes(file));
+  const controls = sharedInstructionFiles(shared.home);
+  const files = [...settings, ...records, ...observed, ...controls], quiet = [noSwitch, ...records, ...observed, ...controls];
   for (const folder of new Set(files.map(file => dirname(file)))) {
     const names = new Set(files.filter(file => dirname(file) === folder).map(file => basename(file)));
     try { watchers.push(watch(folder, { persistent: false }, (_event, name) => { if (!name || names.has(name)) nudge(!name || !quiet.includes(join(folder, name))); })); } catch {
       // Not there: polling covers it, and a plugin record's folder is watched for.
       if (records.some(file => dirname(file) === folder)) watchFor(folder);
+      if (controls.some(file => dirname(file) === folder)) { watchFor(folder); watchFor(dirname(folder)); }
     }
   }
   for (const root of roots) {
@@ -1309,6 +1343,8 @@ const ids = (value: unknown) => onlyAllowed(value, harnessIds);
 let drafting: AbortController | undefined;
 /** That draft's run once its turn in the queue has passed: what Quit waits for on Windows (before-quit). */
 let draftRun: Promise<BaseDraft> | undefined;
+const instructionDraftHomes = new Set<string>();
+const instructionDraftActive = () => !!draftRun || (!!current && instructionDraftHomes.has(current.home));
 /** What a write answers when the page shows another home than the one open here. */
 const elsewhere = 'The home on screen is not the one open. Nothing was written. Read it again.';
 
@@ -1362,6 +1398,9 @@ const isToolMap = <T>(value: unknown, valid: (entry: T) => boolean) => !!value &
 const isBaseApply = (value: unknown): value is BaseApply => {
   const request = value as BaseApply;
   return !!request && typeof request.text === 'string' && typeof request.expected === 'string' && isTools(request.tools)
+    && (request.all === undefined || typeof request.all === 'boolean')
+    && (request.revision === undefined || typeof request.revision === 'string')
+    && (request.retainDraft === undefined || typeof request.retainDraft === 'string')
     && isToolMap(request.seen, (seen: { path?: unknown; hash?: unknown }) => typeof seen?.path === 'string' && typeof seen.hash === 'string')
     && (request.adopt === undefined || isTool(request.adopt)) && (request.overwrite === undefined || isTools(request.overwrite))
     && (request.own === undefined || isToolMap(request.own, (text: unknown) => typeof text === 'string'));
@@ -1449,8 +1488,12 @@ function createWindow(show: boolean) {
       });
     } else leaveDock();
   });
-  window.on('closed', () => { log('window closed'); leaveDock(); });
-  window.webContents.on('render-process-gone', (_event, details) => log(`page process gone: ${details.reason}`));
+  window.on('closed', () => { instructionDraftHomes.clear(); log('window closed'); leaveDock(); });
+  window.webContents.on('did-start-loading', () => { instructionDraftHomes.clear(); });
+  window.webContents.on('render-process-gone', (_event, details) => {
+    instructionDraftHomes.clear();
+    log(`page process gone: ${details.reason}`);
+  });
   windowShown = show;
   window.webContents.on('did-finish-load', () => { log('page loaded'); if (windowShown) send('window:shown'); });
   // Coming back to the window is when a change made in the system's own settings (Login Items, Startup apps) shows: the menus
@@ -1503,6 +1546,19 @@ app.whenReady().then(async () => {
   trimLog();
   await loadSyncSetting();
   await loadAppSettings();
+  if (process.platform === 'linux' && !smoke && !custom && !settingsUnread && !testApps && releaseLine(buildTag()) === 'final') {
+    const previous = await linuxBetaPreferences(homedir(), app.getPath('userData'));
+    if (previous) {
+      // Preserve deliberate Off choices before startup can schedule an update or create a second login item.
+      await saveSyncSetting(previous.syncOn);
+      await saveAppSettings({
+        historyDays: isHistoryDays(previous.historyDays) ? previous.historyDays : defaultHistoryDays,
+        pluginUpdates: typeof previous.pluginUpdates === 'boolean' ? previous.pluginUpdates : undefined,
+        pluginText: typeof previous.pluginText === 'boolean' ? previous.pluginText : undefined,
+        startAtSignIn: false,
+      });
+    }
+  }
   void clearDraftFolders();
   // A bundled build unpacks the marketplace it carries before the window asks for it. What was in use stays if that fails.
   if (custom?.marketplace && !smoke) {
@@ -1598,13 +1654,24 @@ app.whenReady().then(async () => {
   // The home looked at again with no pass run, in the queue: a click's check that it still stands as drawn (matrix.ts flipInHarness).
   handle('discovery:look', async () => (current ? (await syncAndView(false, false)).view : null));
   // Writes act only on the home the window says it is showing.
+  const toolsOnly = (value: unknown): value is HarnessId[] => Array.isArray(value) && value.every(tool => harnessIds.includes(tool));
   const changes = (value: unknown): Change[] => (Array.isArray(value) ? value : []).filter((change): change is Change =>
     typeof change?.key === 'string' && typeof change.on === 'boolean' && Array.isArray(change.except)
+    && (change.scopeFrom === undefined || ((change.scopeFrom === null || toolsOnly(change.scopeFrom))
+      && toolsOnly(change.except) && typeof change.seenOn === 'boolean' && change.writeIn === undefined))
     && (change.use === undefined || harnessIds.includes(change.use)) && (change.useHash === undefined || typeof change.useHash === 'string') && (change.seenOn === undefined || typeof change.seenOn === 'boolean')
   ).map(change => ({ key: change.key, on: change.on, except: ids(change.except), use: change.use, useHash: change.useHash, seenOn: change.seenOn,
+    ...(change.scopeFrom !== undefined ? { scopeFrom: change.scopeFrom === null ? null : ids(change.scopeFrom) } : {}),
     ...(harnessIds.includes(change.writeIn as HarnessId) ? { writeIn: change.writeIn } : {}),
     ...(typeof change.version === 'string' ? { version: change.version } : {}), ...(typeof change.deleted === 'boolean' ? { deleted: change.deleted } : {}),
     ...(change.giveBack && typeof change.giveBack === 'object' ? { giveBack: Object.fromEntries(Object.entries(change.giveBack).filter(([tool, hash]) => harnessIds.includes(tool as HarnessId) && typeof hash === 'string')) } : {}) }));
+  // Commands can outlive the page or home they started in. Only their recording takes a queue turn.
+  const completed = (opened: typeof current, facts: Activity[]) => {
+    const at = Date.now();
+    return queued(async () => {
+      if (opened && current === opened && await recordActivity(context(), facts, at)) send('history:changed', opened.home);
+    });
+  };
   // Marketplaces and plugins: their own module, given only what it needs from here.
   const markets = carriedMarket = registerMarketplaces({ handle, handleNow }, {
     home: () => (current ? { home: current.home, overrides: context().overrides, actual: current.mode === 'actual', ready: handoff.home === current.home } : undefined),
@@ -1615,6 +1682,11 @@ app.whenReady().then(async () => {
     pickFolder: async () => { const choice = await dialog.showOpenDialog(window, { title: 'Choose a marketplace folder', properties: ['openDirectory'] }); return choice.canceled ? undefined : choice.filePaths[0]; },
     openExternal: url => shell.openExternal(url),
     share: () => context(),
+    updated: async (home, run, done, stopped, target) => {
+      if (!current || current.home !== home) return;
+      const facts = pluginActivities(done, 'manual', run, stopped, target);
+      if (await recordActivity(context(), facts)) send('history:changed', home);
+    },
     log,
     partsWait: () => partsWaiting,
     // A change to a plugin that worked (an update, an uninstall) settles what failed there by itself before.
@@ -1654,6 +1726,7 @@ app.whenReady().then(async () => {
     const recordPath = join(app.getPath('userData'), 'plugin-updates.json');
     const step = (channel: string, args: unknown[], work: () => Promise<PluginActionResult>): Promise<PluginActionResult> => queued(async () => {
       if (quitting) return { stopped: 'Central Knot was quitting.', reports: [] };
+      if (!pluginUpdatesOn() || !syncOn) return { stopped: 'Automatic plugin updates paused.', reports: [] };
       const running = pluginStep = work();
       try { const result = await running; logOutcome(`${channel} (by itself)`, args, result); return result; }
       finally { if (pluginStep === running) pluginStep = undefined; }
@@ -1664,11 +1737,18 @@ app.whenReady().then(async () => {
     const every = Number(paced) || CHECK_EVERY_MS;
     pluginUpdates = autoUpdates({
       home: () => current?.home, on: pluginUpdatesOn, paused: () => !syncOn, log, now: Date.now, every,
-      pending: home => queued(() => markets.pendingUpdates(home)),
+      pending: (home, compareOnly) => queued(() => markets.pendingUpdates(home, compareOnly)),
+      completed: async ({ home, trigger, done, unread, stopped, stoppedStep, available, waiting }) => {
+        if (!current || current.home !== home) return;
+        const facts: Activity[] = trigger === 'compare'
+          ? [{ kind: 'plugin-check', stopped, unread, available, waiting }]
+          : pluginActivities(done, 'automatic', undefined, stopped, stoppedStep);
+        if (facts.length) await completed(current, facts);
+      },
       api: {
         // An install a tool new here is owed runs as the page's own install does.
-        install: (source, marketName, plugin, tools, home) => step('plugins:install', [source, marketName, plugin, tools, home], () => markets.install(source, marketName, plugin, onlyAllowed(tools, pluginTools), home)),
-        update: (source, marketName, plugin, tools, home) => step('plugins:update', [source, marketName, plugin, tools, home], () => markets.update(source, marketName, plugin, onlyAllowed(tools, pluginTools), home, { reinstall: false })),
+        install: (source, marketName, plugin, tools, home) => step('plugins:install', [source, marketName, plugin, tools, home], () => markets.installJoined(source, marketName, plugin, onlyAllowed(tools, pluginTools), home)),
+        update: (source, marketName, plugin, tools, home) => step('plugins:update', [source, marketName, plugin, tools, home], () => markets.update(source, marketName, plugin, onlyAllowed(tools, pluginTools), home, { reinstall: false, trigger: 'automatic' })),
         items: (source, marketName, plugin, tools, home, bring) => step('plugins:items', [source, marketName, plugin, tools, home, bring], () => markets.items(source, marketName, plugin, tools, home, bring)),
       },
       noteJoined: (tools, home) => queued(() => markets.noteJoined(tools, home)),
@@ -1694,7 +1774,7 @@ app.whenReady().then(async () => {
     }
   }
   handleNow('plugin-updates:view', async () => pluginUpdates?.view() ?? noPluginUpdates);
-  handleNow('plugin-updates:check', async () => pluginUpdates?.check(true) ?? noPluginUpdates);
+  handleNow('plugin-updates:check', async () => pluginUpdates?.compare() ?? noPluginUpdates);
   handleNow('plugin-updates:close', async what => (pluginUpdates && (what === 'updated' || what === 'failed') ? pluginUpdates.close(what) : noPluginUpdates));
   // One plugin item's file or server entry in each tool's copy, read on demand (the home's read leaves file text out).
   handleNow('plugin-items:texts', async (plugin, marketName, kind, name) => (current && [plugin, marketName, name].every(value => typeof value === 'string') && (kind === 'skill' || kind === 'agent' || kind === 'mcp')
@@ -1755,7 +1835,7 @@ app.whenReady().then(async () => {
   // list commands for Claude Code, Codex, Pi and OpenCode; an isolated headless protocol 3 or 4 session for Copilot CLI on macOS and Linux):
   // outside the queue, as it can take 70 s and changes nothing of Central Knot's. `searchPath` is passed as a lookup function so
   // Copilot CLI reserves synchronously before async PATH lookup. CK_SIGNIN_LIMIT_MS: an end-to-end run's shorter limit.
-  handleNow('mcp-signin:check', async (tool, home, names) => {
+  handleNow('mcp-signin:check', async (tool, home, names, off) => {
     const opened = current;
     if (!opened || home !== opened.home || !isTool(tool)) return null;
     const copilotVersion = handoff.home === opened.home ? snapshotVersion(handoff, 'copilot-cli') : undefined;
@@ -1764,6 +1844,7 @@ app.whenReady().then(async () => {
       { home: opened.home, actual: opened.mode === 'actual', toolsHome: homedir(), searchPath, copilotOverride, copilotVersion },
       tool, strings(names) ?? [], Number(process.env.CK_SIGNIN_LIMIT_MS), log,
     );
+    if (answer) void completed(opened, [{ kind: 'check', tool, names: strings(names) ?? [], off: strings(off), answer }]);
     return current === opened ? answer ?? null : null;
   });
   // MCP sign-in started on a click (mcpsigninrun.ts startSignin), outside the queue, as it waits on the browser. What main has of
@@ -1781,8 +1862,21 @@ app.whenReady().then(async () => {
       openUrl: (url: string) => shell.openExternal(url),
     };
   };
-  handleNow('mcp-signin:start', async (tool, home, row, copy) => (current && isTool(tool) && typeof home === 'string' && typeof row === 'string' && typeof copy === 'string'
-    ? startSignin({ tool, home, row, copy }, signinNow, Number(process.env.CK_SIGNIN_START_LIMIT_MS), log) : { notStarted: 'Changed since the page showed it' }));
+  handleNow('mcp-signin:start', async (tool, home, row, copy) => {
+    const opened = current;
+    if (opened && typeof home === 'string' && home !== opened.home) return { notStarted: 'Another home is open' };
+    if (!opened || typeof home !== 'string' || !isTool(tool) || typeof row !== 'string' || typeof copy !== 'string') {
+      return { notStarted: 'Changed since the page showed it' };
+    }
+    let name: string | undefined;
+    const end = await startSignin({ tool, home: opened.home, row, copy }, async () => {
+      const now = await signinNow();
+      name = now.rows.find(entry => entry.id === row)?.cells[tool]?.name ?? name;
+      return now;
+    }, Number(process.env.CK_SIGNIN_START_LIMIT_MS), log);
+    if (name) void completed(opened, [{ kind: 'signin', tool, name, end }]);
+    return end;
+  });
   handleNow('mcp-signin:stop', async home => { if (home === current?.home) stopSignin(); });
   // Compact per-home MCP sign-in outcomes persisted in userData/app-settings.json (skipped for Practice; never writes under `.central-knot/`).
   handleNow('mcp-signin:keep', (home, records) => {
@@ -1800,9 +1894,21 @@ app.whenReady().then(async () => {
     return (await agentToolFile(shared, await managedNow(shared, await readFor(handoff.id)), home, key, tool)) ?? null;
   });
   handle('instructions:view', async (readId, readOnly) => (current && (readOnly !== true || handoff.home === current.home) ? instructionsView(context(), await readFor(readId as number | undefined, readOnly === true), true, readOnly !== true) : null));
-  handle('instructions:save', async (tool, text, expected, home, restoring) => (home === current?.home && isTool(tool) && typeof text === 'string' && typeof expected === 'string'
-    ? saveInstruction(context(), await read(), tool, text, expected, restoring === true)
-    : { stopped: notOpenHome }));
+  handle('instructions:save', async (tool, text, expected, home, restoring, path, location) => {
+    if (!current || home !== current.home || !isTool(tool) || typeof text !== 'string' || typeof expected !== 'string') return { stopped: notOpenHome };
+    const shared = context(), snapshots = await read();
+    let file: BaseWritten | undefined;
+    const result = await saveInstruction(shared, snapshots, tool, text, expected, restoring === true, saved => { file = saved; },
+      typeof path === 'string' ? path : undefined, typeof location === 'string' ? location : undefined);
+    if (file) {
+      const { before, ...written } = file;
+      const changed = await observeConfiguration(shared, snapshots, await managedNow(shared, snapshots), {
+        kind: 'instructions', tool, path: file.path, action: restoring ? 'restored' : 'saved', before, after: text, written: [written], problem: result.problem,
+      });
+      if (changed) send('history:changed', shared.home);
+    }
+    return result;
+  });
   handle('instructions:version', async (tool, id) => (current && (tool === 'base' || isTool(tool)) && typeof id === 'string' ? instructionVersion(context(), tool, id) : undefined));
   // The tools that can write a draft are this computer's own, whichever home is on screen: the draft is written from the text
   // it is given, so the tool never reads that home.
@@ -1832,8 +1938,41 @@ app.whenReady().then(async () => {
   });
   handleNow('instructions:cancel-draft', async () => { drafting?.abort(); });
   const otherHome = { stopped: notOpenHome, written: [], left: [] };
-  handle('instructions:apply-base', async (request, home) => (home === current?.home && isBaseApply(request) ? applyBase(context(), await read(), request) : otherHome));
-  handle('instructions:undo-base', async (undo, home) => (home === current?.home && isBaseUndo(undo) ? undoBase(context(), await read(), undo) : otherHome));
+  // A keystroke can arrive while the pass is reading. Publish the lock immediately and check it again before writing.
+  handleNow('instructions:draft', async (home, active) => {
+    if (!current || home !== current.home) return;
+    const wasActive = instructionDraftActive();
+    if (active === true) instructionDraftHomes.add(current.home); else instructionDraftHomes.delete(current.home);
+    if (wasActive && !instructionDraftActive()) queueBackgroundPass();
+  });
+  handle('instructions:recover', async (home, id, action) => {
+    if (!current || home !== current.home || typeof id !== 'string' || (action !== 'undo' && action !== 'keep')) return otherHome;
+    const shared = context(), snapshots = await read();
+    const result = await recoverInstruction(shared, snapshots, id, action, instructionDraftActive);
+    if (result.activity && await observeConfiguration(shared, snapshots, await managedNow(shared, snapshots), result.activity)) {
+      send('history:changed', shared.home);
+    }
+    return result;
+  });
+  const sharedChange = async (request: BaseApply | BaseUndo) => {
+    const shared = context(), snapshots = await read(), undo = 'baseHash' in request;
+    const before = undo ? (await baseView(shared)).text : undefined;
+    const written: InstructionWrite[] = [];
+    const rememberFile = (file: InstructionWrite) => written.push(file);
+    const result = undo ? await undoBase(shared, snapshots, request, rememberFile) : await applyBase(shared, snapshots, request, undefined, rememberFile);
+    if (result.stopped) return result;
+    const changed = await observeConfiguration(shared, snapshots, await managedNow(shared, snapshots), {
+      kind: 'instructions', action: undo ? 'undo' : 'shared', before: before ?? result.undo?.text ?? null, after: request.text,
+      tool: undo ? undefined : request.adopt,
+      path: !undo && request.adopt ? request.seen[request.adopt]?.path : undefined,
+      written,
+      left: result.left, problem: result.problem,
+    });
+    if (changed) send('history:changed', shared.home);
+    return result;
+  };
+  handle('instructions:apply-base', async (request, home) => (home === current?.home && isBaseApply(request) ? sharedChange(request) : otherHome));
+  handle('instructions:undo-base', async (undo, home) => (home === current?.home && isBaseUndo(undo) ? sharedChange(undo) : otherHome));
   handle('history:restore', async (eventId, home, choice) => (home === current?.home && typeof eventId === 'string'
     ? await (async () => {
       const history = await readHistory(context()), past = history.find(entry => entry.id === eventId);
@@ -1850,7 +1989,7 @@ app.whenReady().then(async () => {
       // A pull that changed only an agent's Claude Code settings has its own Undo (its earlier file, kept whole).
       if (past?.settingsFile) return undoSettingsChange(context(), eventId);
       // A Pull that edited or deleted the base instructions: the base's own Undo puts the earlier base and its tools back.
-      if (past?.base) return undoPulledBase(context(), await read(), eventId);
+      if (past?.base) return undoPulledBase(repoContext(), await read(), eventId);
       // A library item's entry goes to its kind's restore, by the one rule for whose an entry is; any other reaches none.
       const whose = past && libraryEntry(past);
       if (!whose) return { stopped: 'That History entry has nothing Central Knot can undo. Nothing was changed.', results: [], harnessWrites: 0, reloads: [] };
@@ -2022,7 +2161,7 @@ app.whenReady().then(async () => {
   // Connect, Pull, Push and Disconnect take their turn with every other change.
   // Every repo call knows whether Automatic sync is on: while it is off, an MCP server's or agent's deletion waits for it.
   // Base instructions travel as instructions/base.md (repoBase).
-  const repoOptions = () => ({ syncOn, base: repoBase(context(), read) });
+  const repoOptions = () => ({ syncOn, base: repoBase(repoContext(), read) });
   const repoElsewhere = async () => ({ stopped: elsewhere, results: [], view: await repoView(context(), repoOptions()) });
   handleNow('repo:view', async check => (current ? repoView(context(), { ...repoOptions(), check: check === true }) : null));
   handle('repo:connect', async (url, branch, home) => (home === current?.home && typeof url === 'string' && typeof branch === 'string' ? connectRepo(context(), url, branch, repoOptions()) : repoElsewhere()));

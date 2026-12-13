@@ -232,7 +232,7 @@ type HooksFiles = Map<string, Promise<{ value?: Record<string, unknown>; unread:
  * `unread`: each file that is there but couldn't be read as JSON, so what it declares isn't known. Each file is read through
  * `files`, so the tools reading one copy open and parse it once (hooksOf).
  */
-async function pluginHooks(tool: HarnessId | undefined, root: string, folder: string, named: unknown, files: HooksFiles): Promise<{ hooks: DeclaredHook[]; unread: string[] }> {
+async function pluginHooks(tool: HarnessId | undefined, root: string, folder: string, named: unknown, files: HooksFiles) {
   const sectionOf = (value: Record<string, unknown> | undefined) => record(value?.hooks) ?? value ?? {};
   const listed = Array.isArray(named) ? named : named === undefined ? [] : [named];
   const defaults = listed.length && tool !== 'claude-cli' && tool ? [] : tool === 'copilot-cli' ? COPILOT_HOOK_FILES : ['hooks/hooks.json'];
@@ -242,7 +242,10 @@ async function pluginHooks(tool: HarnessId | undefined, root: string, folder: st
     return files.get(file)!;
   };
   const read = await Promise.all(paths.map(async file => ({ file, ...(await readOnce(file)) })));
-  return { hooks: [...read.flatMap(({ file, value }) => readHooks(tool, file, sectionOf(value))), ...listed.flatMap(item => readHooks(tool, folder, sectionOf(record(item))))],
+  // Keep the full parsed declarations for observation, including prompt hooks which have no command.
+  const declarations = [...read.map(({ file, value }) => ({ file, entries: sectionOf(value) })),
+    ...listed.map(item => ({ file: folder, entries: sectionOf(record(item)) }))].filter(({ entries }) => Object.keys(entries).length);
+  return { hooks: declarations.flatMap(({ file, entries }) => readHooks(tool, file, entries)), declarations,
     unread: read.filter(each => each.unread).map(each => each.file) };
 }
 
@@ -400,6 +403,7 @@ export async function pluginContents(folder: string, entry: Record<string, unkno
     commands: await markdownIn(root, folder, listedOr(folder, manifests, 'commands')),
     agents: await markdownIn(root, folder, listedOr(folder, manifests, 'agents'), agentsUnread),
     instructions: await instructionsIn(root, folder),
+    ...(readAs.tool && hooks.declarations.length ? { hookDeclarations: hooks.declarations } : {}),
     hooks: hooks.hooks, hooksByTool: hooks.byTool, ...(hooks.unread.length ? { hooksUnread: hooks.unread } : {}),
     mcpServers: serverList(servers.values),
     mcpUsesPluginRoot: JSON.stringify(servers.values).includes('${CLAUDE_PLUGIN_ROOT}'),

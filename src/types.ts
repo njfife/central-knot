@@ -108,7 +108,14 @@ export type SyncGate =
 
 export interface DestinationResult { item: string; harness?: HarnessId; /** `switched`: disabled or enabled there with the tool's own switch. */ outcome: 'written' | 'kept' | 'held' | 'removed' | 'switched' | 'stayed' | 'failed'; message: string; /** A held or failed removal. */ removal?: boolean; replaced?: true; chooseAgain?: true; /** A refusal made before anything was changed, the record included: the click did nothing. */ unchanged?: true; /** `switched`: which way. */ disabled?: boolean; /** `held`: its copies differ, so it waits for a choice of copy (not a failure). */ differs?: true; /** `written`, but the tool's own settings keep it out there (librarypass.ts Kind.follow). */ switchedOff?: true; /** What the write or removal also changed in the tool's own settings, in words (Kind.follow). */ settingsChanged?: string; /** The kind of the item, where a pass of the whole home tells it (homepass.ts passTells), so two kinds' items of one name stay apart. */ of?: 'skills' | 'mcp' | 'agents'; }
 
-export interface HomeView { mode: HomeMode; label: string; home: string; snapshots: Snapshot[]; /** The home as a whole: its tools, access, its record's gate and what the background did. */ sync: SyncView; /** Skills: those in Central Knot's library (library.ts) and those found in a tool. */ skills: LibraryView; /** MCP servers: those in Central Knot's library (library.ts) and those found in a tool. */ mcp: LibraryView; /** Agents: those in Central Knot's library (library.ts) and those found in a harness. */ agents: LibraryView; /** The Sync switch (SYN-03): off stops background writes; explicit actions still run. */ syncOn: boolean; /** The plugins installed whole in this home's tools, with what each brings. */ pluginItems?: InstalledPlugin[]; /** The tools whose own record of their plugins can't be read (plugins.ts recordReadable): what they have installed isn't known. */ pluginRecordsUnread?: HarnessId[]; /** The specific plugin-record files that couldn't be read for each tool in `pluginRecordsUnread` (plugins.ts unreadableRecordFiles). */ pluginRecordUnreadPaths?: Partial<Record<HarnessId, string[]>>; /** The tools whose own settings currently turn hooks off (pluginitems.ts sessionSettings ownHooksDisabled). */ hooksDisabled?: HarnessId[]; /** This computer's home only: apps found here that run the tools or read their files (T3 Code, VS Code). */ otherApps?: OtherApp[]; /** Other builds of Central Knot on this Mac (otherbuilds.ts): while one is found this build is held (model.ts holdingBuild) and the window shows only the held screen. Unset where they aren't looked for (main.ts buildsContext: only an installed app on a Mac, or a test with its stand-ins) and where an Applications folder can't be read. */ otherBuilds?: OtherBuild[]; /** Where this copy of the app runs from, when that is not the top of an Applications folder (otherbuilds.ts runsOutside): it replaces no build from there. */ runsOutside?: string; /** What this build said on taking the home's record over at this view's look, where it carried the other build's choices (main.ts lookForOthers, takeOverHome): the page says it once. */ tookOver?: string; /** Central Knot's own settings file couldn't be read at this launch (main.ts loadAppSettings): the Overview and Settings say so this launch, until closed on Settings (settingspage.ts keptNote). `keptAs`: where it is kept aside; absent, it is still in place. */ settingsUnread?: { keptAs?: string }; /** Whether this build offers the Practice copy (dev builds and tests only). */ practice: boolean; /** The read this view was built from, to pass back for a request made right after (DesktopApi.plugins). */ readId: number; /** Profiles: named sets of library items to have On (profileplan.ts). */ profiles: ProfilesView; /** Whether session costs are kept for this home and whether a sweep runs (sessionkeep.ts). */ sessionCosts?: SessionCostsView; /** Saved MCP sign-in check outcomes for this home from app-settings.json (mcpsignin.ts); absent for Practice. */ signinKept?: SavedSigninRecord[] }
+export interface HomeView {
+  /** Changes even on a local-only file edit. Used to refresh an open editor without losing its draft. */
+  instructionSeen?: string;
+  instructionStatus?: 'compare' | 'updated' | 'blocked';
+  /** Verified during the same pass as instructionSeen. These are scopes, never evidence of a completed write. */
+  instructionScope?: { selected?: HarnessId[]; local: HarnessId[]; recovery?: { id: string; keep?: HarnessId } };
+  pluginScopes?: { plugin: string; source: string; marketName: string; selected: HarnessId[] }[];
+  mode: HomeMode; label: string; home: string; snapshots: Snapshot[]; /** The home as a whole: its tools, access, its record's gate and what the background did. */ sync: SyncView; /** Skills: those in Central Knot's library (library.ts) and those found in a tool. */ skills: LibraryView; /** MCP servers: those in Central Knot's library (library.ts) and those found in a tool. */ mcp: LibraryView; /** Agents: those in Central Knot's library (library.ts) and those found in a harness. */ agents: LibraryView; /** The Sync switch (SYN-03): off stops background writes; explicit actions still run. */ syncOn: boolean; /** The plugins installed whole in this home's tools, with what each brings. */ pluginItems?: InstalledPlugin[]; /** The tools whose own record of their plugins can't be read (plugins.ts recordReadable): what they have installed isn't known. */ pluginRecordsUnread?: HarnessId[]; /** The specific plugin-record files that couldn't be read for each tool in `pluginRecordsUnread` (plugins.ts unreadableRecordFiles). */ pluginRecordUnreadPaths?: Partial<Record<HarnessId, string[]>>; /** The tools whose own settings currently turn hooks off (pluginitems.ts sessionSettings ownHooksDisabled). */ hooksDisabled?: HarnessId[]; /** This computer's home only: apps found here that run the tools or read their files (T3 Code, VS Code). */ otherApps?: OtherApp[]; /** Other builds of Central Knot on this Mac (otherbuilds.ts): while one is found this build is held (model.ts holdingBuild) and the window shows only the held screen. Unset where they aren't looked for (main.ts buildsContext: only an installed app on a Mac, or a test with its stand-ins) and where an Applications folder can't be read. */ otherBuilds?: OtherBuild[]; /** Where this copy of the app runs from, when that is not the top of an Applications folder (otherbuilds.ts runsOutside): it replaces no build from there. */ runsOutside?: string; /** What this build said on taking the home's record over at this view's look, where it carried the other build's choices (main.ts lookForOthers, takeOverHome): the page says it once. */ tookOver?: string; /** Central Knot's own settings file couldn't be read at this launch (main.ts loadAppSettings): the Overview and Settings say so this launch, until closed on Settings (settingspage.ts keptNote). `keptAs`: where it is kept aside; absent, it is still in place. */ settingsUnread?: { keptAs?: string }; /** Whether this build offers the Practice copy (dev builds and tests only). */ practice: boolean; /** The read this view was built from, to pass back for a request made right after (DesktopApi.plugins). */ readId: number; /** Profiles: named sets of library items to have On (profileplan.ts). */ profiles: ProfilesView; /** Whether session costs are kept for this home and whether a sweep runs (sessionkeep.ts). */ sessionCosts?: SessionCostsView; /** Saved MCP sign-in check outcomes for this home from app-settings.json (mcpsignin.ts); absent for Practice. */ signinKept?: SavedSigninRecord[] }
 
 /** Session-cost keeping state for the open home (sessionkeep.ts). */
 export interface SessionCostsView { home: string; on: boolean; collecting: boolean; refused?: string; /** Monotonic counter raised by `sessionkeep.ts` whenever published state changes; an older `seq` never replaces a newer one for the same home (`app.ts keepUnshown`, `applySessionCosts`). */ seq?: number }
@@ -176,6 +183,7 @@ export interface DesktopApi {
   quitOtherBuild(build: string): Promise<BuildOutcome & { view: HomeView | null }>;
   /** Quits this app (the held screen's Quit). */
   quit(): Promise<void>;
+  onActivity?(callback: (home: string) => void): void;
   onSyncChanged(callback: () => void): void;
   /** Main did something on the person's behalf outside any request (a bundled build added its marketplace to their tools): words for the status bar. */
   onSaid(callback: (text: string) => void): void;
@@ -203,8 +211,8 @@ export interface DesktopApi {
   setPluginUpdates(on: boolean): Promise<AppPreferences>;
   /** Automatic plugin updates: the last check, and the note of what was updated and what couldn't be. */
   pluginUpdates(): Promise<PluginUpdatesView>;
-  /** Checks the marketplaces now and updates what is behind, failed updates included; answers once it is done. */
-  checkPluginUpdates(): Promise<PluginUpdatesView>;
+  /** Compares the current home with fresh listings. No install, update, sync pass or change to the automatic schedule. */
+  checkPluginUpdates(): Promise<PluginUpdatesView & { compared?: PluginsView }>;
   /** Closes one half of the note of what automatic updates did: what was updated, or what couldn't be. */
   closePluginUpdates(what: 'updated' | 'failed'): Promise<PluginUpdatesView>;
   /** Automatic plugin updates changed (a check began or ended). `news`: it updated something, or else an update failed. */
@@ -261,7 +269,7 @@ export interface DesktopApi {
   /** Session-cost keeping or collection state changed for the open home (sessionkeep.ts). */
   onSessionCostsChanged(callback: (view: SessionCostsView) => void): void;
   /** Runs one tool's own MCP sign-in check for the open home of the servers `names` (mcpsigninrun.ts checkSignin); null for another home, cancellation, or a tool that cannot check here. */
-  checkSignin(tool: HarnessId, home: string, names: string[]): Promise<SigninAnswer | null>;
+  checkSignin(tool: HarnessId, home: string, names: string[], off?: string[]): Promise<SigninAnswer | null>;
   /** Starts `tool`'s own sign-in for row `row`'s server, the copy the cell showed (`copy`: mcpsignin.ts cellKey), and answers how it ended (mcpsigninrun.ts startSignin). */
   startSignin(tool: HarnessId, home: string, row: string, copy: string): Promise<SigninEnd>;
   /** Stops the sign-in under way, if the open home is `home` (mcpsigninrun.ts stopSignin). */
@@ -276,7 +284,7 @@ export interface DesktopApi {
   /** A search index was published: built or tagged again for a newer view of `home` (search.ts searchFollower). */
   onSearchPublished(callback: (home: string, readId: number) => void): void;
   /** A skill edit's SKILL.md before and after, for "See change". */
-  eventChange(eventId: string): Promise<{ before: string; after: string } | undefined>;
+  eventChange(eventId: string): Promise<{ before: string; after: string; files?: string[] } | undefined>;
   /** Shows a file in the system file manager (Finder, Explorer); nothing is opened or changed. */
   showFile(path: string): Promise<void>;
   /** A marketplace's own README, from the copy already read. */
@@ -287,7 +295,7 @@ export interface DesktopApi {
   openExternal(url: string): Promise<void>;
   /** `restoring`: an earlier version put back (or a save undone): its base copy is judged again, counting as one Central Knot
    *  wrote only when it matches a base text Central Knot kept; otherwise it stays protected as an edit. */
-  saveInstruction(tool: HarnessId, text: string, expected: string, home: string, restoring?: boolean): Promise<InstructionSave>;
+  saveInstruction(tool: HarnessId, text: string, expected: string, home: string, restoring?: boolean, path?: string, location?: string): Promise<InstructionSave>;
   instructionVersion(tool: HarnessId | 'base', id: string): Promise<string | undefined>;
   /** The base instructions and the tools that get them (INS-03). */
   instructionBase(): Promise<BaseView | null>;
@@ -299,6 +307,8 @@ export interface DesktopApi {
   draftBase(tool: HarnessId, home: string, model: string, shown: string): Promise<BaseDraft>;
   /** Stops the draft being written, if one is. */
   cancelDraft(): Promise<void>;
+  instructionDraft(home: string, active: boolean): Promise<void>;
+  recoverInstruction(home: string, id: string, action: 'undo' | 'keep'): Promise<BaseResult>;
   undoBase(undo: BaseUndo, home: string): Promise<BaseResult>;
   /** Marketplaces and installs; `fresh` fetches every Git marketplace again, `readId` reuses that read when latest, and `local` reads only disk state without writing records, spawning CLIs or fetching catalogs. */
   plugins(fresh?: boolean, readId?: number, local?: boolean): Promise<PluginsView | null>;
@@ -315,13 +325,13 @@ export interface DesktopApi {
   pickMarketplaceFolder(): Promise<string | null>;
   installPlugin(source: string, marketName: string, plugin: string, tools: HarnessId[], home: string): Promise<PluginActionResult>;
   uninstallPlugin(source: string, marketName: string, plugin: string, tool: HarnessId, home: string): Promise<PluginActionResult>;
-  updatePlugin(source: string, marketName: string, plugin: string, tools: HarnessId[], home: string): Promise<PluginActionResult>;
+  updatePlugin(source: string, marketName: string, plugin: string, tools: HarnessId[], home: string, reviewed?: string, run?: string): Promise<PluginActionResult>;
   /**
    * A whole plugin's switch (`on`, `off`), Add, or one tool's box on its page (`keep-out`, `let-in`): recorded first, then run as its table
    * owes (marketplaces.ts turn). `only`: with one tool's `let-in` in Pi, OpenCode or Antigravity, that one item put in (Put only <item> here);
    * with `'take-apart'`, the skill to turn off alone, paired with `confirm` (confirmed material consequences checked before uninstall).
    */
-  turnPlugin(source: string, plugin: string, what: PluginTurn, tool: HarnessId | undefined, home: string, only?: Pick<YourName, 'kind' | 'key'>, confirm?: TakeApartConfirm): Promise<PluginTurnResult>;
+  turnPlugin(source: string, plugin: string, what: PluginTurn, tool: HarnessId | undefined, home: string, only?: Pick<YourName, 'kind' | 'key'>, confirm?: TakeApartConfirm, scope?: PluginScope): Promise<PluginTurnResult>;
   /** The Undo of a turn: its record put back, then `back` run (marketplaces.ts undoTurn). */
   undoPluginTurn(source: string, plugin: string, before: PluginEntry | null, back: PluginOp[], home: string): Promise<{ stopped?: string; done: PluginDone[] }>;
   /** Use the plugin's: one name he has, the plugin's taken over his in one tool (marketplaces.ts take); its Undo is a turn's (undoPluginTurn). */
@@ -366,7 +376,7 @@ export interface DesktopApi {
   /** Turns a whole installed plugin off (`on` false) or back on in one tool, with that tool's own switch. */
   setPluginOn(source: string, marketName: string, plugin: string, tool: HarnessId, on: boolean, home: string): Promise<PluginActionResult>;
   /** A plugin's items in Pi, OpenCode and Antigravity brought up to date from its marketplace's copy (marketplaces.ts items). */
-  pluginItems(source: string, marketName: string, plugin: string, tools: HarnessId[], home: string): Promise<PluginActionResult>;
+  pluginItems(source: string, marketName: string, plugin: string, tools: HarnessId[], home: string, revision?: string, run?: string): Promise<PluginActionResult>;
   /** One skill's or agent's file as each tool's installed copy of a plugin has it, read when its row is opened. */
   pluginItemTexts(plugin: string, marketName: string, kind: PartKind, name: string): Promise<{ tool: HarnessId; text: string }[]>;
   /** One hook's declaring entry and script, a Pi/OpenCode settings entry (plus local file), or an unreadable settings/hooks file main itself found, read on click (hooksource.ts). Nothing is run. */
@@ -381,7 +391,14 @@ export interface DesktopApi {
   hookForget(home: string, ref: HookSourceRef): Promise<void>;
 }
 
-export interface PluginActionResult { stopped?: string; reports: ActionReport[] }
+/** A deliberate placement for one plugin. A named subset excludes even tools not yet managed. */
+export type PluginScope = 'all' | HarnessId[];
+export interface PluginActionResult {
+  /** Set by the update route. Both routes report the source, plugin and tools through the original request. */
+  trigger?: 'automatic' | 'manual';
+  stopped?: string;
+  reports: ActionReport[];
+}
 /**
  * What a click on a whole plugin asks (DesktopApi.turnPlugin): its switch On or Off, Add, one tool's box on its page unticked
  * (`keep-out`: turned off there, kept installed where the tool can, and kept out) or ticked (`let-in`: let in, and turned on or
@@ -539,7 +556,10 @@ export interface Change {
   key: string;
   on: boolean;
   except: HarnessId[];
-  /** A found item whose copies differ: the tool whose copy every tool should use. */
+  /** Previous exceptions as shown at a whole-item switch or destination edit, or null for Add to selected.
+   * A source may be outside the selection. */
+  scopeFrom?: HarnessId[] | null;
+  /** A found item: the tool whose copy the selected destinations should use. */
   use?: HarnessId;
   /** The content ID of the chosen copy as the person saw it. A copy changed since is not used. */
   useHash?: string;
@@ -653,8 +673,44 @@ export interface TookOver {
   addedId?: string;
 }
 
+/** One observed or completed action. Only library records, referenced by id, own library recovery. */
+export type Activity =
+  | { kind: 'hook'; tool: HarnessId; path: string; event: string; plugin?: string; before: string; after: string }
+  | InstructionActivity
+  | { kind: 'check'; tool: HarnessId; names: string[]; off?: string[]; answer: SigninAnswer }
+  | { kind: 'signin'; tool: HarnessId; name: string; end: SigninEnd }
+  | { kind: 'plugin'; trigger: 'automatic' | 'check' | 'manual'; source: string; plugin: string; run: string;
+      reports: PluginActivityReport[]; change?: PluginChange; stopped?: string }
+  | { kind: 'plugin-check'; stopped?: string; unread: string[]; available?: number; waiting?: number };
+
+/** `null` is a missing file. Written paths and hashes come from the writer, never from a subsequent scan. */
+export interface InstructionActivity {
+  kind: 'instructions'; action: 'observed' | 'saved' | 'restored' | 'shared' | 'undo' | 'automatic';
+  tool?: HarnessId; readers?: HarnessId[]; path?: string; before: string | null; after: string | null;
+  written?: InstructionWrite[];
+  left?: BaseResult['left']; problem?: string;
+  /** Automatic sharing only. Recovery is revalidated by Instructions. */
+  recoveryId?: string; local?: HarnessId[];
+  /** Hash of the originating tool file already covered by an automatic change. */
+  sourceHash?: string;
+}
+export type InstructionWrite = Pick<BaseWritten, 'tool' | 'path' | 'afterHash'> & {
+  readers?: HarnessId[]; before?: string | null; after?: string | null;
+};
+export interface LinkedChange extends PartRef {
+  history?: string; answer?: SourceAnswer;
+  destinations: Pick<DestinationResult, 'harness' | 'outcome' | 'message'>[];
+}
+export interface PluginChange { turn: PluginTurn | 'undo'; tool?: HarnessId; scope?: PluginScope; recorded?: boolean }
+export type PluginActivityReport = Pick<ActionReport, 'tool' | 'outcome' | 'message' | 'changed' | 'version' | 'previousVersion' | 'notes' | 'linked'> &
+  { action: PluginOp['action'] };
+
 /** One entry in History: what changed, which content won, and what is kept to Undo or Restore it. */
 export interface HistoryEvent {
+  /** Non-library outcomes. The key is activity:<id>, distinguished by kind (historyactions.ts entryKind). */
+  activity?: Activity;
+  /** Library destinations that could not take this change, captured by the pass that tried it. */
+  skipped?: { tool: HarnessId; reason: string }[];
   id: string;
   at: string;
   key: string;
@@ -683,7 +739,7 @@ export interface HistoryEvent {
    * 'managing': a tool's Manage switch was turned (`managing`; key `tool:<id>`, item the tool's name), which has no Undo.
    * 'everything': Add found items automatically switched on or off (`everything`; key `home:everything`, item `words.ts autoAddName`,
    *   older entries `'Synchronize everything'`, both shown by kind in `historypage.ts entryName`); everything.ts's header says what each offers. */
-  kind: 'edit' | 'conflict' | 'deleted' | 'kept-edit' | 'restored' | 'chosen' | 'added' | 'switched' | 'removed' | 'profile' | 'took-over' | 'written' | 'on' | 'off' | 'current' | 'managing' | 'everything';
+  kind: 'edit' | 'conflict' | 'deleted' | 'kept-edit' | 'restored' | 'chosen' | 'added' | 'switched' | 'removed' | 'profile' | 'took-over' | 'written' | 'on' | 'off' | 'current' | 'managing' | 'everything' | 'activity';
   /**
    * 'everything': `ruleOn`, whether Synchronize everything is on once this entry is made (a switch: which way it was switched). A
    * switch-on's one Undo is an 'everything' entry too, with `undo` (the switch-on's `undoneBy` names it): whether it switched the
@@ -708,11 +764,13 @@ export interface HistoryEvent {
   only?: HarnessId;
   /**
    * 'on' / 'off' (`cause` 'switch'): keep-outs before and after when a person's switch changed `on` together with `except`, or
-   * (`exceptOnly`) when it changed only `except`, in more than one harness at once (kind 'off' when it kept any out, else 'on').
+   * (`exceptOnly`) when a destination edit changed only `except` (kind 'off' when it kept any out, else 'on').
    */
   wasExcept?: HarnessId[];
   nowExcept?: HarnessId[];
   exceptOnly?: true;
+  /** An explicit destination edit, including while Off. Its Undo restores the whole set without flipping On/Off. */
+  scopeOn?: boolean;
   /** 'on' (`cause` 'switch', one tool): managed tools that also read that tool's skills folder at the click (skills.ts readers). */
   alsoRead?: HarnessId[];
   /**
@@ -913,7 +971,9 @@ export type InstallState = { state: 'installed'; path: string; live?: boolean;
   /** The tool's own switch has the whole plugin turned off there (a mark: the plugin is still installed). */
   off?: true;
   /** The tool keeps settings of its own for it, which its uninstall deletes and an install doesn't bring back (`unknown` when its settings file couldn't be read: plugins.ts ownSettings). */
-  ownSettings?: true | 'unknown' } | { state: 'not-installed' } | { state: 'not-known'; reason: string; unreadable?: true }
+  ownSettings?: true | 'unknown' } | { state: 'not-installed' } | { state: 'not-known'; reason: string; unreadable?: true;
+    /** One native id matches multiple listings, with no known marketplace source. */
+    ambiguous?: { id: string; version?: string } }
   /** The tool has a different marketplace under the same name: Central Knot neither reads nor changes its plugins. */
   | { state: 'held'; reason: string };
 
@@ -922,9 +982,18 @@ export interface Outcome { component: string; result: 'works' | 'limited' | 'ign
 
 export interface NativeRun { tool: HarnessId; command: string; ok: boolean; output: string; changed: { path: string; before: string | null; after: string | null }[] }
 
-export interface ActionReport { tool: HarnessId; outcome: 'installed' | 'uninstalled' | 'updated' | 'skill-off' | 'skill-on' | 'part-off' | 'part-on' | 'plugin-off' | 'plugin-on' | 'held' | 'failed' | 'not-known'; message: string; runs: NativeRun[]; /** This action changed what the tool has (Undo reverses only these). */ changed?: boolean;
+export interface ActionReport {
+  /** Facts from this update, kept with its result for the activity feed. */
+  linked?: LinkedChange[];
+  tool: HarnessId; outcome: 'installed' | 'uninstalled' | 'updated' | 'skill-off' | 'skill-on' | 'part-off' | 'part-on' | 'plugin-off' | 'plugin-on' | 'held' | 'failed' | 'not-known'; message: string; runs: NativeRun[]; /** This action changed what the tool has (Undo reverses only these). */ changed?: boolean;
   /** An install: loaded live from its marketplace folder (plugins.ts install). */ live?: true;
   /** An install or update: the version the tool records now. */ version?: string;
+  /** Update facts for the activity feed, including partial failures. Unreported versions remain unknown. */
+  previousVersion?: string;
+  /** The requested automatic write became ineligible before its turn. No failure or retry. */
+  skipped?: boolean;
+  offeredVersion?: string;
+  itemChanges?: (DestinationResult & { kind: ItemKind; history?: string })[];
   /** An update of a copy that differed at the same version: done by the tool's own update, or by uninstalling and installing again. */ byContent?: 'update' | 'reinstall';
   /** A failed update with nobody watching: the tool's own update kept its copy, and only a reinstall (never made unasked) would change that. */ kept?: true;
   /** A failed install: the tool's own separate readable copy of this already-added marketplace doesn't list this plugin (plugins.ts install). */ staleMarketplace?: true;
@@ -1030,7 +1099,7 @@ export interface MarketplaceView {
  * and no longer linked (`removed`), one of its own he deleted (`deleted`), one not brought in, with why (`not-brought`), or one he
  * has of the same content, his as it is (`alike`).
  */
-export interface PluginItemLine { kind: ItemKind; key: string; name: string; state: 'linked' | 'update' | 'going' | 'new' | 'removed' | 'deleted' | 'not-brought' | 'alike'; on?: boolean; except?: HarnessId[]; why?: string; stagedByPutOnly?: true; canCreate?: true }
+export interface PluginItemLine { kind: ItemKind; key: string; name: string; restored?: true; localEdit?: true; state: 'linked' | 'update' | 'going' | 'new' | 'removed' | 'deleted' | 'not-brought' | 'alike'; on?: boolean; except?: HarnessId[]; why?: string; stagedByPutOnly?: true; canCreate?: true }
 /**
  * A plugin's items as its page shows them: its lines; of its `of` items (those linked to it and the names he has), how many are
  * there in each tool with no installer, as the page's look reads them, his of the same content counting (`on`); whether Update has
@@ -1042,7 +1111,10 @@ export interface PluginItemLine { kind: ItemKind; key: string; name: string; sta
  * whatever else is so, said under that tool's box (pluginstatus.ts yourSaid).
  */
 export interface PluginItemClash { tool: HarnessId; kind: ItemKind; key: string; name: string; clash: 'own' | 'shared' }
-export interface PluginItemsView { lines: PluginItemLine[]; on: Partial<Record<HarnessId, number>>; /** Of those on, how many the tool's own settings keep out (it doesn't load them): the `keptOut` marks in `onNames`. */ keptOut?: Partial<Record<HarnessId, number>>; /** The items counted in `on`, in each tool, by name: his of the same content (`yours`), and those its own settings keep out (`keptOut`, so counted) marked. */ onNames: Partial<Record<HarnessId, { name: string; yours?: true; keptOut?: true }[]>>; /** Its items each tool holds the kind of (presence.ts holds). */ of: Partial<Record<HarnessId, number>>; ready?: true; due?: true; problem?: string; notIn?: Partial<Record<HarnessId, { reasons: string[]; tickHelps: boolean; nonClash?: string[] }>>; clashes?: PluginItemClash[]; yours?: Partial<Record<HarnessId, YourName[]>> }
+export interface PluginItemsView {
+  /** Compared source hashes and placement choices. A stale manual review cannot apply a different version. */
+  revision?: string;
+  lines: PluginItemLine[]; on: Partial<Record<HarnessId, number>>; /** Of those on, how many the tool's own settings keep out (it doesn't load them): the `keptOut` marks in `onNames`. */ keptOut?: Partial<Record<HarnessId, number>>; /** The items counted in `on`, in each tool, by name: his of the same content (`yours`), and those its own settings keep out (`keptOut`, so counted) marked. */ onNames: Partial<Record<HarnessId, { name: string; yours?: true; keptOut?: true }[]>>; /** Its items each tool holds the kind of (presence.ts holds). */ of: Partial<Record<HarnessId, number>>; ready?: true; due?: true; problem?: string; notIn?: Partial<Record<HarnessId, { reasons: string[]; tickHelps: boolean; nonClash?: string[] }>>; clashes?: PluginItemClash[]; yours?: Partial<Record<HarnessId, YourName[]>> }
 /**
  * A name of a plugin's he has his own of, in one tool (PluginItemsView yours): Use the plugin's is offered there, but where it is
  * the same content (`same`) or the take can't land there (`held`: why, librarypass.ts takeHeld; `shared`: his through the shared skills folder).
@@ -1116,6 +1188,8 @@ export interface PluginContents {
   hooks: DeclaredHook[];
   /** The hooks each tool would run of this copy, by its own rule (catalogdetail.ts pluginHooks): every tool with plugins for a copy read for every tool, the one `ReadAs.tool` names otherwise. */
   hooksByTool: Partial<Record<HarnessId, DeclaredHook[]>>;
+  /** Raw declarations in a tool’s copy, for observing changes beyond the fields used at launch. */
+  hookDeclarations?: { file: string; entries: Record<string, unknown> }[];
   /** Each hooks file it has that couldn't be read as JSON: what those declare isn't known (catalogdetail.ts pluginHooks). */
   hooksUnread?: string[];
   /** Item kinds whose files or manifest couldn't be completely read: absence of an unfound item of that kind isn't known. */
@@ -1144,6 +1218,8 @@ export interface OfferedPart {
 }
 /** A plugin's contents and README, read when its page opens; for a plugin kept elsewhere, from its own repository. */
 export interface PluginDetail extends PluginContents {
+  /** Identity of the offered files and installed copies compared for a native update. */
+  reviewRevision?: string;
   readme?: string;
   /** Why its files couldn't be read. */
   problem?: string;
@@ -1311,6 +1387,8 @@ export interface LibraryFacts {
    * chosen: a plugin there brings one of the contents, or the tool can't hold one of them (an SSE server, in Codex).
    */
   choiceWrites?: Record<string, HarnessId[]>;
+  /** Additional readable link/shared-folder sources for a found skill. Never count these as tool-owned copies. */
+  linkedCopies?: Partial<Record<HarnessId, ToolCopy>>;
   /**
    * Skills: how a tool has it another way (a link, a folder Central Knot doesn't own, another tool's folder it reads, a plugin;
    * where a plugin's part is turned off there and the tool has no copy in its own folder, the fallback copy), as its line
@@ -1413,6 +1491,11 @@ export interface InstructionFile {
   text: string;
   /** Of the text opened, so a save writes only over what was seen. '' when there is no file yet. */
   hash: string;
+  /** Fingerprint of the physical file and readers, checked at save time. */
+  location?: string;
+  leftOutReads?: HarnessId;
+  /** An unreadable file or a link also read by an unmanaged tool cannot be written. */
+  blocked?: string;
   /** Who reads this file. */
   readers: string;
   notes: string[];
@@ -1457,6 +1540,8 @@ export interface BaseHeld {
   chosen: boolean;
   /** Its copy: the same as the base, the older base Central Knot last wrote there, edited in the file (anything else), or none. */
   state: 'same' | 'older' | 'edited' | 'missing';
+  /** Only a previously written, intact shared copy can supply an automatic edit. */
+  issue?: 'missing' | 'markers' | 'unknown' | 'restored' | 'competing';
   own: string;
   copy?: string;
   /** Its whole text is exactly the base text Central Knot left as plain text when the tool was taken off the list. Adding the
@@ -1469,15 +1554,26 @@ export interface InstructionVersion { id: string; at: string; firstLine: string;
 export interface InstructionSave { stopped?: string; saved?: boolean; problem?: string }
 
 /** The base instructions: one text Central Knot keeps in every chosen tool's file, after that tool's own text. */
-export interface BaseView { path: string; text: string; hash: string; tools: HarnessId[]; versions: InstructionVersion[];
+export interface BaseView {
+  problem?: string;
+  /** A new shared editor starts with all present and future managed tools. Older lists are fixed. */
+  all?: boolean;
+  revision?: string;
+  last?: InstructionSync;
+  path: string; text: string; hash: string; tools: HarnessId[]; versions: InstructionVersion[];
   /** The tools on this computer that can write a draft of the base (INS-06): each has a CLI, or a desktop app carrying one. */
   drafters: HarnessId[] }
 /** Set the base and its tools. `expected`: the base's hash when opened. `adopt`: the tool whose own text became the base.
  *  `overwrite`: tools whose edited copy is replaced by the base. `own`: for a draft a tool wrote, each chosen tool's own text
  *  as the draft sorted it, which replaces that tool's own text. */
-export interface BaseApply { text: string; expected: string; tools: HarnessId[];
+export interface BaseApply {
+  all?: boolean;
+  revision?: string;
+  /** A shared draft being passed over in a comparison goes on the same shelf as other earlier versions. */
+  retainDraft?: string;
+  text: string; expected: string; tools: HarnessId[];
   /** The files the review showed, by tool: the path and the hash it held then ('' for no file). Only these are written. */
-  seen: Partial<Record<HarnessId, { path: string; hash: string }>>;
+  seen: Partial<Record<HarnessId, { path: string; hash: string; location?: string }>>;
   adopt?: HarnessId; overwrite?: HarnessId[]; own?: Partial<Record<HarnessId, string>> }
 /**
  * A draft of the base written by one of the person's tools (INS-06): `stopped` says why there is none, `cancelled` that the
@@ -1494,18 +1590,51 @@ export interface BaseResult { stopped?: string; /** Stopped because the base or 
   /** Not written: its copy was edited there (for an undo: the file changed since), the write failed, or (an undo) the tool is left out of Central Knot now. */
   left: { tool: HarnessId; why: 'edited' | 'failed' | 'left-out' }[];
   /** Something after the files were written could not be finished, said with the result. */ problem?: string;
+  activity?: InstructionSync;
   undo?: BaseUndo }
 /** One file written: where, the text before (null: the write created it) and the hash of the text after. */
-export interface BaseWritten { tool: HarnessId; path: string; before: string | null; afterHash: string }
+export interface BaseWritten { tool: HarnessId; path: string; location?: string; before: string | null; afterHash: string }
 /**
  * What Central Knot keeps beside base.md: which tools get the base; for each, the hash of the base copy it last wrote into that
  * tool's file (a copy matching it but not the base is just older; anything else was edited there); and, for each tool taken off
  * the list whose file then held nothing but the base, the hash of the plain text left there (only that exact text moves back
  * into the block when the tool is added again).
  */
-export interface BaseList { tools: HarnessId[]; written: Partial<Record<HarnessId, string>>; leftPlain: Partial<Record<HarnessId, string>> }
+export interface BaseList {
+  all?: boolean;
+  last?: InstructionSync;
+  /** Physical file identity when the copy was last saved. A newly bound override is a different source. */
+  locations?: Partial<Record<HarnessId, string>>;
+  /** A restored tool copy stays local until the next explicit update. */
+  restored?: Partial<Record<HarnessId, string>>;
+  tools: HarnessId[]; written: Partial<Record<HarnessId, string>>; leftPlain: Partial<Record<HarnessId, string>> }
+/** The actual outcome of an instruction pass. Keep the latest with the base for checked recovery across restarts.
+ * The activity feed can retain earlier outcomes, but an older id can never recover over a subsequent change. */
+export interface InstructionSync {
+  id: string;
+  /** Compatible with the configuration observer. The origin was observed, written contains only confirmed writes. */
+  kind: 'instructions';
+  action: 'automatic' | 'undo' | 'shared';
+  tool?: HarnessId;
+  path?: string;
+  sourceHash?: string;
+  readers?: HarnessId[];
+  written: InstructionWrite[];
+  local: HarnessId[];
+  recoveryId?: string;
+  problem?: string;
+  at: string;
+  trigger: 'outside' | 'catch-up' | 'undo' | 'keep';
+  before: string;
+  after: string;
+  origins: HarnessId[];
+  recipients: HarnessId[];
+  excluded: HarnessId[];
+  left: BaseResult['left'];
+  addition?: string;
+}
 /** Everything an apply changed, to put back: the base and its tools, and each file it wrote, by path. */
-export interface BaseUndo { text: string; list: BaseList;
+export interface BaseUndo { revision?: string; text: string; list: BaseList;
   /** The base's hash right after the apply: Undo runs only while it still holds that. */ baseHash: string; files: BaseWritten[] }
 
 /** How Central Knot looks: as macOS (or the system) is set, or always light or dark. */
@@ -1532,7 +1661,7 @@ export interface AppPreferences { appearance: Appearance; signIn: SignIn; histor
  */
 export interface PluginTextView { read: number; of: number; elsewhere: number; reading: boolean; on: boolean }
 /** One line of what automatic plugin updates did: when, which plugin of which marketplace, and the words. `warn`: it needs reading (a step failed, or has a note). */
-export interface PluginUpdateLine { at: number; source: string; plugin: string; text: string; warn?: true; /** A failed update that is tried again by itself. */ again?: true }
+export interface PluginUpdateLine { at: number; source: string; plugin: string; text: string; reloads?: ReloadChange[]; warn?: true; /** A failed update that is tried again by itself. */ again?: true }
 /**
  * Automatic plugin updates as the main process has them, for the open home. `on`: the switch in Settings; `paused`:
  * Automatic sync is off, so nothing is updated by itself whatever the switch says. `checking`: a check is under way.
@@ -1545,7 +1674,8 @@ export interface PluginUpdateLine { at: number; source: string; plugin: string; 
  */
 export interface PluginUpdatesView {
   on: boolean; paused: boolean; checking: boolean;
-  checked?: { at: number; updated: number; failed: number; unread: string[]; offline?: true; stopped?: string; partway?: true };
+  checked?: { at: number; /** Manual comparisons count distinct plugins and pending new-tool placements separately. */
+    trigger?: 'compare'; changedSince?: true; available?: number; waiting?: number; updated: number; failed: number; unread: string[]; offline?: true; stopped?: string; partway?: true };
   updated: PluginUpdateLine[]; failed: PluginUpdateLine[]; failedAdvice?: string[]; first: boolean;
 }
 /** Why this copy can't update itself (see updates.ts for each one's words). */
