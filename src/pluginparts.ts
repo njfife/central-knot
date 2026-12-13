@@ -458,7 +458,10 @@ export function takeApartControl(host: TakeApartHost): [() => void, HTMLElement 
   if (market.asking !== asks) return [() => setOpen(true), null];
   const freshSnap = takeApartFresh?.key === asks ? takeApartFresh : undefined;
   if (!market.details.has(detailKey)) readAgainNow(entry.source, plugin, !!freshSnap?.changed);
-  const read = market.details.get(detailKey), reading = !read || read.reading || !!freshSnap?.reading;
+  // The marketplace can refresh while this question is open. Its old install state cannot
+  // authorize the change, and a pending read does not mean Take apart is unavailable.
+  const read = market.details.get(detailKey);
+  const reading = market.read.state === 'reading' || !read || read.reading || !!freshSnap?.reading;
   const freshHome = !reading && !freshSnap?.failed ? freshSnap?.home : undefined, freshDetail = reading ? undefined : read.value;
   const freshInstall = findInstalledPlugin(freshHome?.pluginItems, 'claude-cli', plugin, entry.name, undefined, entry.source);
   const freshName = freshInstall?.items.find(each => each.kind === 'skill' && !!each.path && installedPartKey('skill', each.path, plugin) === skillKey)?.name ?? skillName;

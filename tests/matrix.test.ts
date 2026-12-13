@@ -11220,6 +11220,14 @@ test('W23 R1 item 2: Take apart discards obsolete ownership read on row close (n
         assert.ok(freshAsk, 're-clicking Take apart opens fresh question');
         assert.match(textOf(freshAsk), /Claude Code loads listed-kit whole/);
         assert.equal(findById(lib, `take-apart-${key}-claude-cli-confirm`)?.disabled, false, 'Confirm enabled after fresh preflight');
+        // A background refresh can start while the user is reviewing the question.
+        market.read.state = 'reading';
+        lib = drawLib();
+        assert.equal(findById(lib, `take-apart-${key}-claude-cli-confirm`)?.disabled, true);
+        assert.match(textOf(findNode(lib, el => el.classList.contains('take-apart-ask'))!), /Comparing Claude Code’s copy…/);
+        market.read.state = 'ready';
+        lib = drawLib();
+        assert.equal(findById(lib, `take-apart-${key}-claude-cli-confirm`)?.disabled, false, 'the reviewed choice returns after refresh');
         press(findById(lib, `take-apart-${key}-claude-cli-cancel`));
       });
 

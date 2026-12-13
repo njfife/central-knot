@@ -43038,6 +43038,21 @@ async function takeApartFlow() {
   const deploy = 'deploy-suite@ck-test-market/deploy-check';
   const claudeInstalled = (plugin = 'release-helper') => !!jsonOrNothing(join(home, '.claude/plugins/installed_plugins.json'))?.plugins?.[`${plugin}@ck-test-market`];
   const claudeAloneMarks = (plugin = 'release-helper') => jsonOrNothing(join(home, '.central-knot/plugins.json'))?.plugins?.find(each => each.plugin === plugin)?.alone ?? {};
+  // Comparison can restart between measuring the prompt and confirming it. Check the live
+  // button and click in one browser call. Once dispatched, never repeat the action.
+  const confirmTakeApart = async selector => {
+    for (let tries = 0; tries < 150; tries++) {
+      const clicked = await a.run(`(() => {
+        const button = document.querySelector(${JSON.stringify(selector)});
+        if (!button || button.matches(':disabled, [aria-disabled="true"]')) return false;
+        button.click();
+        return true;
+      })()`);
+      if (clicked) return a.settle();
+      await wait(100);
+    }
+    throw new Error(`Take apart never became available for ${selector}: ${await a.text('.details .take-apart-ask')}`);
+  };
   const askVisible = () => a.run(`(() => {
     const ask = document.querySelector('.details .uninstall-ask');
     const claude = [...document.querySelectorAll('.details .details-tool')].find(el => el.querySelector('.details-tool-label strong')?.textContent === 'Claude Code');
@@ -43156,8 +43171,7 @@ async function takeApartFlow() {
   const beforeActClaudeSettings = readNow(join(home, '.claude/settings.json'));
   const beforeActInstalled = readNow(join(home, '.claude/plugins/installed_plugins.json'));
   await a.click(relSwitch);
-  await until(() => a.exists(`${relConfirm}:not([disabled])`));
-  await a.click(relConfirm);
+  await confirmTakeApart(relConfirm);
   await until(() => !claudeInstalled('release-helper') && existsSync(join(home, '.claude/skills/changelog-check/SKILL.md')) && existsSync(join(home, '.claude/agents/release-reviewer.md')), 300);
   await until(async () => (await a.exists('#header [data-outcome] #outcome-undo')) && ((await header()) ?? '').includes('taken apart'), 150);
   await idle();
@@ -43302,7 +43316,7 @@ async function takeApartFlow() {
   const tabSwitch = await line('claude-cli', 'line-skills', '-claude-cli');
   await until(() => a.run(`document.querySelector(${JSON.stringify(tabSwitch)})?.getAttribute('role') === 'switch'`));
   await a.click(tabSwitch);
-  const tabConfirm = '.details .uninstall-ask [id$="-confirm"]';
+  const tabConfirm = '.details .take-apart-ask [id$="-confirm"]';
   await until(() => a.exists(`${tabConfirm}:not([disabled])`));
   await a.run(`new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))`);
   same('W23-4 (base-89): Claude Code Skills tab Take apart ask at 1316×822 WITH pre-existing banner keeps description, Claude Code row, and expanded prompt in view BEFORE any manual scroll',
@@ -43322,7 +43336,7 @@ async function takeApartFlow() {
     [await measureHarnessAsk(), await a.run(CUT_OFF)], [{ ok: true, banner: false, colsPos: 'static', headInView: true, askInView: true, descInView: true }, []]);
   await fullSize(a);
   await shotPair(a, 'tab-take-apart-ask', focusClaudeLine);
-  await a.click(tabConfirm);
+  await confirmTakeApart(tabConfirm);
   await until(() => !claudeInstalled('release-helper') && existsSync(join(home, '.claude/skills/changelog-check/SKILL.md')) && existsSync(join(home, '.claude/agents/release-reviewer.md')), 300);
   const tabUndoSel = '.details .details-tool-result [id^="line-undo-"], #header [data-outcome] #outcome-undo, #header [data-outcome] #result-undo, #header [data-outcome] [id^="undo-"]';
   await until(() => a.exists(tabUndoSel), 150);
@@ -43681,8 +43695,7 @@ async function takeApartFlow() {
   await a.click(byId(rowPart('open', 'skills', notes)));
   await until(() => a.exists(`${relSwitch}[role="switch"]:not([disabled])`));
   await a.click(relSwitch);
-  await until(() => a.exists(`${relConfirm}:not([disabled])`));
-  await a.click(relConfirm);
+  await confirmTakeApart(relConfirm);
   await until(() => !claudeInstalled('release-helper') && existsSync(join(home, '.claude/skills/changelog-check/SKILL.md')), 300);
   await until(() => a.exists('#header [data-outcome] #outcome-undo'), 150);
   await idle();
