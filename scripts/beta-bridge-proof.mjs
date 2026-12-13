@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { setTimeout as wait } from 'node:timers/promises';
 import { standInMac } from '../tests/macstandins.ts';
-import { bridgeTag, bridgeZip, stableZip } from './beta-bridge.ts';
+import { bridgeTag, bridgeZip, stableZip, verifyLauncher } from './beta-bridge.ts';
 import { connect } from './cdp.mjs';
 import { serveReleases } from './update-fixture.mjs';
 
@@ -20,6 +20,7 @@ const beta = 'Central Knot Beta.app', final = 'Central Knot.app', installed = jo
 const staged = join(root, 'package', beta), zip = join(root, 'package', bridgeZip);
 const plist = path => JSON.parse(execFileSync('/usr/bin/plutil', ['-convert', 'json', '-o', '-', join(path, 'Contents/Info.plist')]));
 assert.equal(plist(staged).CKProofRoot, root);
+verifyLauncher(join(staged, 'Contents'));
 assert.ok(![home, data, join(root, 'mac'), join(root, 'managed')].some(existsSync), 'Use fresh proof folders');
 for (const port of [9481, 9482]) {
   const probe = spawnSync('/usr/sbin/lsof', ['-nP', '-iTCP:' + port, '-sTCP:LISTEN']);

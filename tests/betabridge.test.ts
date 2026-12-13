@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { newerRelease, updateIndicator } from '../src/updates.ts';
-import { bridgeTag, bridgeZip, stableZip, verifyPayload } from '../scripts/beta-bridge.ts';
+import { bridgeTag, bridgeZip, stableZip, verifyLauncher, verifyPayload } from '../scripts/beta-bridge.ts';
 
 test('a Mac beta selects the bridge in Update even when the stable release is already public', () => {
   const asset = (name: string) => ({ name, size: 123, browser_download_url: 'https://example.org/' + name });
@@ -42,6 +42,19 @@ test('only the verified stable ZIP can go into the bridge', t => {
   const zip = join(dir, stableZip);
   writeFileSync(zip, 'an unrelated zip');
   assert.throws(() => verifyPayload(zip), /SHA-256/);
+});
+
+test('before signing, the bridge requires the updater restart helper even after a successful app swap', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'ck-launcher-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  for (const name of ['Squirrel', 'Mantle', 'ReactiveObjC']) {
+    const folder = join(dir, 'Frameworks', name + '.framework');
+    mkdirSync(folder, { recursive: true });
+    const executable = join(folder, name);
+    writeFileSync(executable, 'placeholder');
+    chmodSync(executable, 0o755);
+  }
+  assert.throws(() => verifyLauncher(dir), /ShipIt/);
 });
 
 test('Mac bridge installation, failure and retry in a temporary folder', { skip: process.platform !== 'darwin' }, () => {

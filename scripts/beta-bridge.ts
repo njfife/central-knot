@@ -3,7 +3,7 @@
 // Keep the signed, stapled 1.0.0 ZIP intact. Nothing is fetched by the installed bridge.
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { accessSync, constants, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { lineApp, macDownload, tagVersion } from '../src/updates.ts';
@@ -37,6 +37,30 @@ function test() {
   } finally { rmSync(root, { force: true, recursive: true }); }
 }
 
+// On macOS 11+ the old Squirrel process launches ShipIt from the *new* bundle after
+// the swap. Preserve its signed frameworks, relative load paths and symlinks from the
+// pinned archive. Without them the update installs successfully but never reopens.
+const launcherFrameworks = ['Squirrel.framework', 'Mantle.framework', 'ReactiveObjC.framework'];
+function copyLauncher(contents: string) {
+  const scratch = mkdtempSync(join(tmpdir(), 'ck-shipit-'));
+  try {
+    run('/usr/bin/ditto', '-x', '-k', join(contents, 'Resources/Stable.zip'), scratch);
+    const source = join(scratch, 'Central Knot.app/Contents/Frameworks');
+    mkdirSync(join(contents, 'Frameworks'));
+    for (const name of launcherFrameworks) {
+      run('/usr/bin/ditto', join(source, name), join(contents, 'Frameworks', name));
+    }
+  } finally { rmSync(scratch, { recursive: true, force: true }); }
+}
+
+export function verifyLauncher(contents: string) {
+  const frameworks = join(contents, 'Frameworks');
+  for (const name of launcherFrameworks) accessSync(join(frameworks, name, name.split('.')[0]), constants.X_OK);
+  const helper = join(frameworks, 'Squirrel.framework/Resources/ShipIt');
+  accessSync(helper, constants.X_OK);
+  run('/usr/bin/codesign', '--verify', '--strict', '-R=anchor apple generic and identifier "ShipIt" and certificate leaf[subject.OU] = "4K96M39DLN"', helper);
+}
+
 function packageBridge(archive: string, signing: boolean, proof?: string) {
   if (proof) {
     if (!/^\/private\/tmp\/ck-[a-zA-Z0-9.-]+$/.test(proof) || proof !== realpathSync(proof)) throw new Error('Use a private proof directory.');
@@ -55,6 +79,8 @@ function packageBridge(archive: string, signing: boolean, proof?: string) {
     copyFileSync('assets/icon.icns', join(resources, 'AppIcon.icns'));
     copyFileSync(archive, join(resources, 'Stable.zip'));
     verifyPayload(join(resources, 'Stable.zip'));
+    copyLauncher(contents);
+    verifyLauncher(contents);
     const info = {
       CFBundleName: beta.name, CFBundleDisplayName: beta.name, CFBundleIdentifier: beta.bundleId,
       CFBundleExecutable: beta.name, CFBundlePackageType: 'APPL', CFBundleIconFile: 'AppIcon.icns',
@@ -74,6 +100,7 @@ function packageBridge(archive: string, signing: boolean, proof?: string) {
     throw new Error('The staged bridge does not match this build.');
   }
   verifyPayload(join(resources, 'Stable.zip'));
+  verifyLauncher(contents);
   const identity = process.env.CK_SIGN_IDENTITY;
   if (!identity) throw new Error('CK_SIGN_IDENTITY must name the Developer ID Application certificate.');
   run('/usr/bin/codesign', '--force', '--timestamp', '--options', 'runtime', '--sign', identity, app);
