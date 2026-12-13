@@ -1,6 +1,6 @@
 // MAP.md, the code map at the repository's root, kept true: a cold-start agent reads it first, so it names every file under
 // src/ and scripts/ once and nothing that is gone. How MAP.md is read here:
-// - A reference is text in backticks whose first word is a file (.ts, .mts, .mjs, .js, .css, .html, .sh, .md or .yml): a bare
+// - A reference is text in backticks whose first word is a file (.ts, .mts, .mjs, .js, .css, .html, .sh, .swift, .md or .yml): a bare
 //   name (`library.ts`) is in src/ and a bare .md at the root; one with a slash (`scripts/e2e.mjs`) is from the root. Each
 //   must exist.
 // - One more word in the backticks is a name that file declares (`library.ts decide`, `librarypass.ts Disk.held`).
@@ -17,7 +17,7 @@ const root = fileURLToPath(new URL('..', import.meta.url));
 const MAP = 'MAP.md';
 const mapLines = readFileSync(join(root, MAP), 'utf8').split('\n');
 
-const FILE = /^[\w./-]+\.(ts|mts|mjs|js|css|html|sh|md|yml)$/;
+const FILE = /^[\w./-]+\.(ts|mts|mjs|js|css|html|sh|swift|md|yml)$/;
 const NAME = /^[A-Za-z_$][\w$]*(\.[A-Za-z_$][\w$]*)?$/;
 const SPLIT = ' · ';
 

@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import { linuxDownload } from '../src/updates.ts';
 import { PRODUCT, STANDARD_BUILD } from '../src/values.ts';
 import { releaseTagHere } from './release-tag.mjs';
+import { bridgeTag } from './beta-bridge.ts';
 
 const root = join(import.meta.dirname, '..');
 
@@ -24,7 +25,14 @@ export const version = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8
  * can't be a release (release-tag.mjs), nor can a tag whose pre-release part names no line (v0.6.0-alpha1: said plainly, and
  * nothing is built). A build with no tag never offers updates.
  */
-export const tagHere = release => { try { return releaseTagHere(release); } catch (error) { return plainly(error.message); } };
+export function tagHere(release) {
+  let tag;
+  try { tag = releaseTagHere(release); } catch (error) { return plainly(error.message); }
+  // Only the one-time native Mac installer may claim this tag. Normal CI packages remain untagged.
+  if (tag !== bridgeTag) return tag;
+  if (release || process.env.CK_RELEASE_TAG) plainly('Use scripts/beta-bridge.ts for the Mac beta transition.');
+  return '';
+}
 
 /** dist/ as the plain standard app: no custom build's files, the standard name. */
 const plainBuild = () => execFileSync(process.execPath, ['scripts/build.mjs'], { stdio: 'inherit', env: { ...process.env, CK_CUSTOM_BUILD: '', CK_APP_NAME: '' } });
