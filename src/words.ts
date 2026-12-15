@@ -245,3 +245,25 @@ export function profileUseParts(line: string): ProfileWords | undefined {
  */
 export const drawnProfileLine = (line: string | undefined): string | undefined => (line?.endsWith(CHANGED) ? undefined : line);
 
+/** Actionable diagnosis when macOS's selected Git/Xcode shim is blocked by the Xcode license agreement (plugins.ts gitSetupFailure). */
+export const XCODE_LICENSE_PROBLEM = 'Git on this Mac is blocked by the Xcode license for the selected shim. Install Xcode if needed for that toolchain, open Xcode or run "sudo xcodebuild -license" in Terminal, then retry without restarting. Full Xcode isn’t universally required (Command Line Tools also provide Git).';
+
+/** Actionable diagnosis when macOS's selected Apple developer tools are missing or invalid (plugins.ts gitSetupFailure). */
+export const XCODE_TOOLS_PROBLEM = 'Git on this Mac isn’t ready because the selected developer tools are missing or invalid. Install Command Line Tools ("xcode-select --install")—full Xcode isn’t required—or install Xcode from the App Store if your toolchain needs it, then retry without restarting.';
+
+/** Whether a failure message came from a macOS Git/Xcode setup block (shared by plugins.ts and renderer recovery/deduplication). */
+export const isGitSetupProblem = (text: string | undefined): boolean =>
+  !!text && (text.includes(XCODE_LICENSE_PROBLEM) || text.includes(XCODE_TOOLS_PROBLEM));
+
+/** Whether two failure messages carry the same macOS Git/Xcode setup explanation (to avoid repeating it twice on one screen). */
+export const sameGitSetupProblem = (a: string | undefined, b: string | undefined): boolean =>
+  !!a && !!b && ((a.includes(XCODE_LICENSE_PROBLEM) && b.includes(XCODE_LICENSE_PROBLEM))
+    || (a.includes(XCODE_TOOLS_PROBLEM) && b.includes(XCODE_TOOLS_PROBLEM)));
+
+/** Mac-only note added inside Git address `(?)` help cards (sourcespage.ts, pluginparts.ts, repopage.ts). */
+export const MAC_GIT_SETUP_HINT = 'Full Xcode isn’t required: Command Line Tools ("xcode-select --install") work with macOS’s /usr/bin/git. If the selected toolchain uses Xcode, install Xcode from the App Store if needed and accept its agreements in Xcode or with "sudo xcodebuild -license" in Terminal.';
+
+/** Returns `base` alone off macOS, or `[base, MAC_GIT_SETUP_HINT]` on macOS so Git setup help stays behind `(?)` and Mac-only. */
+export const withMacGitSetup = (base: string, isMac: boolean): string | readonly string[] =>
+  (isMac ? [base, MAC_GIT_SETUP_HINT] : base);
+
