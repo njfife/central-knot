@@ -13,7 +13,7 @@ import { findInstalledPlugin } from './plugincell.ts';
 import { installedPartKey, prepareTakeApart, stoppedPartsWords, takeApartAskLines, takeApartConfirm, takeApartPlan, type LineFacts, type SiblingFacts, type TakeApartPlan } from './pluginline.ts';
 import { pluginKey, resultLines, succeeded, type PluginOp } from './pluginplan.ts';
 import { addMarketplace, applyPluginOps, clickOn, declineMarketplace, lineBusy, market, onlyInstructionsNow, onlyLines, openLink, outcomeReplacesRun, pickMarketplaceFolder, pluginBusy, pluginsResultPlace, readAgainNow, runDisplay, shownDetail, turnPlugin, viewCurrent, type OutcomeCompletion, type PluginClick } from './pluginstate.ts';
-import { ONLY_INSTRUCTIONS, addWords, boxOf, cantInstallAgain, cantUninstall, copyStale, foundIn, inUseIn, installId, installsIn, itemsAllIn, itemsIn, marketTitle, offersUninstall, otherVersions, otherVersionsLine, outdated, pageOfPart, stateOf, switchOn, switchPartial, switchWords, toolMark, uninstallAsk, uninstallFacts, updateItemTools, updateTools, versionToCompare, viewStopped, waitsToMove, type InstalledMarketPlugin, type MarketPlugin, type ToolMark } from './pluginstatus.ts';
+import { ONLY_INSTRUCTIONS, activeAloneLines, addWords, boxOf, cantInstallAgain, cantUninstall, copyStale, foundIn, hasCompatibleItemsForTool, inUseIn, installId, installsIn, itemsAllIn, itemsIn, marketTitle, offersUninstall, otherVersions, otherVersionsLine, outdated, pageOfPart, stateOf, switchOn, switchPartial, switchWords, toolMark, uninstallAsk, uninstallFacts, updateItemTools, updateTools, versionToCompare, viewStopped, waitsToMove, type InstalledMarketPlugin, type MarketPlugin, type ToolMark } from './pluginstatus.ts';
 import type { PluginItemAt } from './pluginswitch.ts';
 import { pluginUpdates } from './pluginupdateview.ts';
 import { pluginLink } from './sourcelink.ts';
@@ -202,7 +202,9 @@ function workingCell(entry: MarketplaceView, plugin: PluginView, tool: HarnessId
 /** A tool's box while its click waits its turn in the page's list: the list's clock mark (pluginparts.ts clickNote), or undefined. */
 function waitingCell(entry: MarketplaceView, plugin: PluginView, tool: HarnessId, id: string) {
   const click = clickOn(entry.source, plugin.name);
-  if (click?.state !== 'waiting' || (click.tool && click.tool !== tool)) return undefined;
+  if (click?.state !== 'waiting') return undefined;
+  const scopedBatch = Array.isArray(click.scope) && (click.what === 'place-items' || click.what === 'remove-items');
+  if ((click.tool && click.tool !== tool) || (scopedBatch && !click.scope!.includes(tool))) return undefined;
   return h('div.ov-cell', { role: 'cell' }, h('span.cell-button.cell-box.cell-waiting', { id, 'data-click': 'waiting', 'aria-label': `${names[tool]}: ${click.said.waiting}`, title: click.said.waiting, onclick: stopClick }, icon('clock', 14)));
 }
 
@@ -217,14 +219,20 @@ export function markCell(view: PluginsView, entry: MarketplaceView, plugin: Plug
   if (live) return live;
   const { mark, words, box, off } = boxVerdict(view, entry, plugin, tool, offered, true);
   const items = itemsThere(mark, tool), some = items && !itemsAllIn(entry, plugin.name, tool);
-  const { look, glyph } = some
+  const aloneCount = takesPlugins(tool) && mark === 'cannot' ? activeAloneLines(entry, plugin.name, tool).length : 0;
+  const { look, glyph } = some || aloneCount > 0
     ? { ...(mark === 'stays' ? MARK_LOOKS.stays : MARK_LOOKS.items), glyph: () => icon('minus', 16) }
     : MARK_LOOKS[mark];
   if (box.held || off || selecting) {
-    const label = box.held ? words : off ? `${words} ${off}` : words;
-    const selectWord = selecting ? (some ? 'Some' : mark === 'installed' || mark === 'outdated' || mark === 'items' ? 'On' : undefined) : undefined;
-    return h('div.ov-cell', { role: 'cell' }, h(`span.cell-button.cell-mark.cell-plain.${look}`, { id, role: 'img', title: label, 'aria-label': label, 'data-state': mark },
-      selectWord ? h('span.cell-select-state', { 'aria-hidden': 'true' }, selectWord) : glyph()));
+    const label = aloneCount > 0
+      ? `${names[tool]}: ${plural(aloneCount, 'individual item')} placed alone. ${words}`
+      : box.held && box.installOnly && hasCompatibleItemsForTool(plugin, tool) ? `${words} Open ${plugin.name} to place compatible individual items.`
+      : box.held ? words : off ? `${words} ${off}` : words;
+    const selectWord = selecting ? (some || aloneCount > 0 ? 'Some' : mark === 'installed' || mark === 'outdated' || mark === 'items' ? 'On' : undefined) : undefined;
+    return h('div.ov-cell', { role: 'cell' }, h(`span.cell-button.cell-mark.cell-plain.${look}`, {
+      id, role: 'img', title: label, 'aria-label': label, 'data-state': mark,
+      ...(aloneCount > 0 ? { 'data-alone': String(aloneCount) } : {}),
+    }, selectWord ? h('span.cell-select-state', { 'aria-hidden': 'true' }, selectWord) : glyph()));
   }
   const label = `${words} ${boxDoes(view, entry, plugin.name, tool, mark, box.ticked)}`;
   const busy = pluginBusy(entry.source, plugin.name);
@@ -252,8 +260,9 @@ export function toolBox(view: PluginsView, entry: MarketplaceView, plugin: Plugi
   // An uninstalled native tool with verified On standalone items renders presentation-only mixed while keeping box.ticked false (clicking still sends let-in).
   const items = itemsThere(mark, tool), standaloneMixed = standaloneOn > 0 && !(box.ticked || box.held || mark === 'kept-off');
   const some = (items && !itemsAllIn(entry, plugin.name, tool)) || standaloneMixed;
-  const aloneLead = standaloneMixed ? `${plural(standaloneOn, 'item')} ${standaloneOn === 1 ? 'is' : 'are'} placed alone here.` : '';
-  const label = `${box.held ? words : [words, aloneLead, off ?? boxDoes(view, entry, plugin.name, tool, mark, box.ticked)].filter(Boolean).join(' ')}${notes ? ` ${notes}` : ''}`;
+  const aloneLead = standaloneOn > 0 && !box.ticked && mark !== 'kept-off'
+    ? `${plural(standaloneOn, box.held ? 'individual item' : 'item')} ${standaloneOn === 1 ? 'is' : 'are'} placed alone here.` : '';
+  const label = `${box.held ? [aloneLead, words].filter(Boolean).join(' ') : [words, aloneLead, off ?? boxDoes(view, entry, plugin.name, tool, mark, box.ticked)].filter(Boolean).join(' ')}${notes ? ` ${notes}` : ''}`;
   const { look, glyph } = boxLook(some ? 'some' : !(box.ticked || box.held || mark === 'kept-off') ? 'unticked' : 'ticked', items ? 'items' : mark);
   return workingCell(entry, plugin, tool, id) ?? waitingCell(entry, plugin, tool, id) ?? h('div.ov-cell', { role: 'cell' }, h(`button.cell-button.cell-box.${look}`, { type: 'button', id, role: 'checkbox', 'aria-checked': some ? 'mixed' : String(box.ticked),
     'aria-label': label, title: label, 'data-state': mark, disabled: !!off || pluginBusy(entry.source, plugin.name),
@@ -557,7 +566,7 @@ export function clickWords(click: PluginClick): { text: string; failed: boolean 
   const tools = (list: HarnessId[]) => (list.length > 2 ? `${list.length} tools` : andList(list.map(tool => names[tool])));
   const missed = [...new Set(bad.flatMap(line => (line.tool ? [line.tool] : [])))].sort(byToolOrder);
   if (!ok.length) {
-    if (!failed && click.scope && click.ran.recorded) return { text: 'Destinations saved.', failed: false };
+    if (!failed && click.what === 'on' && click.scope && click.ran.recorded) return { text: 'Destinations saved.', failed: false };
     return { text: click.only && click.tool ? (failed ? `Not put in ${names[click.tool]}` : 'Nothing changed')
       : missed.length ? `Didn’t go through in ${tools(missed)}.` : click.ran.stopped ? 'Not done' : 'Nothing changed', failed };
   }

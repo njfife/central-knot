@@ -44336,11 +44336,234 @@ async function destinationsFlow() {
   } finally { await a.quit(); }
 }
 
+/**
+ * Retest item 2 (plugin alignment & batch standalone UI): synthetic Codex-only marketplace with skills, a personal
+ * copy conflict in Claude Code, a Copilot-incompatible >1024-char skill, a blocked ${CLAUDE_PLUGIN_ROOT} MCP server,
+ * and a hook. Exercises before/after native vs individual-item coverage, Only in…, Sync to all, grouped problem band +
+ * inline batch recovery, Plugin page batch bar + Details toggle, single-click batch placement, repeated click safety,
+ * batch removal, Undo, zero overflow across 860×560 light & 1316×822 dark, and zero page errors.
+ */
+async function pluginAlignmentFlow() {
+  const home = join(scratch, 'align-home'), data = join(scratch, 'align-data'), tools = join(scratch, 'align-tools');
+  const market = join(scratch, 'align-market');
+  const plugDir = join(market, 'plugins/synth-skills');
+  for (const dir of [
+    data, join(tools, '.local/bin'),
+    join(home, '.claude/skills'), join(home, '.copilot/skills'), join(home, '.codex/skills'),
+    join(home, '.pi/agent/skills'), join(home, '.config/opencode/skills'), join(home, '.gemini/config/skills'),
+    join(market, '.agents/plugins'), join(plugDir, '.codex-plugin'), join(plugDir, 'hooks'),
+  ]) mkdirSync(dir, { recursive: true });
+
+  writeFileSync(join(market, '.agents/plugins/marketplace.json'), JSON.stringify({
+    name: 'synth-codex-market',
+    plugins: [{
+      name: 'synth-skills',
+      description: 'Synthetic skill bundle with Codex manifest only.',
+      version: '1.0.0',
+      source: { source: 'local', path: './plugins/synth-skills' },
+    }],
+  }, null, 2));
+  writeFileSync(join(plugDir, '.codex-plugin/plugin.json'), JSON.stringify({ name: 'synth-skills', version: '1.0.0' }, null, 2));
+  skill(join(plugDir, 'skills'), 'alpha', text('alpha', 'Alpha synthetic skill.'));
+  skill(join(plugDir, 'skills'), 'beta', text('beta', 'Beta synthetic skill.'));
+  skill(join(plugDir, 'skills'), 'gamma', text('gamma', 'Gamma synthetic skill.'));
+  skill(join(plugDir, 'skills'), 'mine', text('mine', 'Plugin version of mine.'));
+  skill(join(plugDir, 'skills'), 'long-desc', `---\nname: long-desc\ndescription: ${'Synthetic long skill description exceeding Copilot CLI’s 1024-character limit. '.repeat(15).trim()}\n---\n\nLong description body.\n`);
+  writeFileSync(join(plugDir, '.mcp.json'), JSON.stringify({
+    mcpServers: { 'root-mcp': { command: 'node', args: ['${CLAUDE_PLUGIN_ROOT}/server.js'] } },
+  }, null, 2));
+  writeFileSync(join(plugDir, 'hooks/hooks.json'), JSON.stringify({
+    hooks: { PreToolUse: [{ hooks: [{ type: 'command', command: 'echo synth-check' }] }] },
+  }, null, 2));
+
+  // Pre-existing personal copy of `mine` in Claude Code that must NEVER be overwritten.
+  const personalMine = text('mine', 'Personal mine skill body.');
+  skill(join(home, '.claude/skills'), 'mine', personalMine);
+
+  // Stand-in CLIs in isolated tools folder (no real system CLIs touched).
+  const writeCli = (name, body) => { const p = join(tools, '.local/bin', name); writeFileSync(p, body, { mode: 0o755 }); };
+  writeCli('claude', '#!/bin/sh\n[ "$1" = "--version" ] && echo "2.1.330 (Claude Code)" && exit 0\nexit 9\n');
+  writeCli('copilot', '#!/bin/sh\n[ "$1" = "--version" ] && echo "GitHub Copilot CLI 1.0.114." && exit 0\nexit 9\n');
+  writeCli('pi', '#!/bin/sh\n[ "$1" = "--version" ] && echo "pi 1.6.0" && exit 0\nexit 9\n');
+  writeCli('opencode', '#!/bin/sh\n[ "$1" = "--version" ] && echo "1.19.6" && exit 0\nexit 9\n');
+  writeCli('agy', '#!/bin/sh\n[ "$1" = "--version" ] && echo "1.5.14" && exit 0\nexit 9\n');
+  // Stand-in Codex CLI supporting `plugin marketplace add` and `plugin add` / `plugin remove` into isolated $HOME/.codex.
+  writeCli('codex', `#!/bin/sh
+[ "$1" = "--version" ] && echo "codex-cli 0.171.0" && exit 0
+exec ${JSON.stringify(process.execPath)} -e '
+const fs = require("fs"), p = require("path"), args = process.argv.slice(1);
+const cfg = p.join(process.env.HOME, ".codex/config.toml");
+fs.mkdirSync(p.dirname(cfg), { recursive: true });
+const cur = fs.existsSync(cfg) ? fs.readFileSync(cfg, "utf8") : "";
+if (args[0] === "plugin" && args[1] === "marketplace" && args[2] === "add") {
+  const src = args[3];
+  if (!cur.includes("[marketplaces.synth-codex-market]")) fs.writeFileSync(cfg, cur + "\\n[marketplaces.synth-codex-market]\\nsource = " + JSON.stringify(src) + "\\n");
+  process.exit(0);
+}
+if (args[0] === "plugin" && args[1] === "add") {
+  const dst = p.join(process.env.HOME, ".codex/plugins/cache/synth-codex-market/synth-skills/local");
+  fs.cpSync(${JSON.stringify(plugDir)}, dst, { recursive: true });
+  if (!cur.includes("[plugins.\\"synth-skills@synth-codex-market\\"]")) fs.writeFileSync(cfg, cur + "\\n[plugins.\\"synth-skills@synth-codex-market\\"]\\nenabled = true\\n");
+  process.exit(0);
+}
+if (args[0] === "plugin" && args[1] === "remove") {
+  fs.rmSync(p.join(process.env.HOME, ".codex/plugins/cache/synth-codex-market/synth-skills"), { recursive: true, force: true });
+  fs.writeFileSync(cfg, cur.replace(/\\n?\\[plugins\\."synth-skills@synth-codex-market"\\]\\nenabled = (true|false)\\n?/g, "\\n"));
+  process.exit(0);
+}
+process.exit(9);
+' "$@"
+`);
+  writeFileSync(join(data, 'app-settings.json'), JSON.stringify({ home: { mode: 'custom', path: home }, pluginUpdates: false }));
+
+  const a = await launch(data, [], tools);
+  try {
+    const waitFor = async selector => {
+      for (let tries = 0; tries < 120 && !(await a.exists(selector)); tries++) await wait(100);
+      check('available ' + selector, await a.exists(selector), [await a.text('.page'), a.pageErrors]);
+    };
+    const settleBusy = async () => {
+      for (let tries = 0; tries < 150 && (await a.run(`document.body.dataset.busy === 'true' || !!document.querySelector('.cell-working, .cell-waiting')`)); tries++) await wait(100);
+      await a.settle();
+    };
+    const checkNoOverflow = async label => {
+      const over = await a.run(`(() => {
+        const scroller = document.getElementById('plugins-scroll');
+        const page = document.querySelector('.page');
+        return {
+          doc: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+          scroll: scroller ? scroller.scrollWidth - scroller.clientWidth : 0,
+          page: page ? page.scrollWidth - page.clientWidth : 0,
+        };
+      })()`);
+      check(`${label}: no horizontal overflow`, over.doc <= 1 && over.scroll <= 1 && over.page <= 1, over);
+    };
+
+    const checkResponsive = async label => {
+      for (const [width, height] of [[860, 560], [1316, 822]]) {
+        await sizeTo(a, width, height);
+        await checkNoOverflow(`${label} (${width}x${height})`);
+      }
+      await fullSize(a);
+    };
+
+    const addRes = await a.run(`window.centralKnot.addMarketplace(${JSON.stringify(market)}).then(result => result.problem ?? 'added')`);
+    same('synthetic Codex-only marketplace added', addRes, 'added');
+    await a.click('#nav-plugins');
+    await waitFor('.market-hint');
+    const hintText = (await a.text('.market-hint')) ?? '';
+    check('market hint explains Codex-only once and points to compatible individual items',
+      hintText.includes('Only Codex reads this marketplace') && /compatible individual items/i.test(hintText), hintText);
+    await shotPair(a, 'align-market-before');
+    await checkResponsive('marketplace before');
+
+    // Open Only in… before syncing: Claude Code & Copilot CLI explain Individual items only + direct batch button.
+    const scopeId = '#scope-0-synth-skills';
+    await waitFor(scopeId);
+    await a.click(scopeId);
+    await waitFor(scopeId + '-choices');
+    const choicesText = (await a.text(scopeId + '-choices')) ?? '';
+    const hasOnlyInBatch = await a.exists(scopeId + '-compat-place');
+    check('Only in panel clearly distinguishes Whole plugin, Supported items, and Individual items only with why',
+      choicesText.includes('Individual items only') && choicesText.includes('Codex manifest only') && hasOnlyInBatch, choicesText);
+    await shotPair(a, 'align-only-in');
+    await checkResponsive('Only in panel');
+    await a.click(scopeId + '-all');
+    await settleBusy();
+    await waitFor('#plugins-undo');
+
+    // Sync to all puts items in Pi, OpenCode, Antigravity, whole in Codex, holds Claude Code & Copilot CLI grouped once with inline batch recovery.
+    const probText = (await a.text('.plugin-problems')) ?? '';
+    const hasInlineCompat = await a.exists('#plugins-compat-place-result');
+    same('Sync to all groups shared Codex-only held reason once across Claude Code and Copilot CLI',
+      probText.split('Only Codex reads this marketplace').length - 1, 1);
+    check('problem band names Claude Code and Copilot CLI and offers inline Put compatible items',
+      /Claude Code and Copilot CLI/.test(probText) && hasInlineCompat, probText);
+    same('Sync to all placed Pi/OpenCode/Antigravity skills and kept personal mine untouched in Claude Code',
+      [existsSync(join(home, '.pi/agent/skills/alpha/SKILL.md')), existsSync(join(home, '.config/opencode/skills/alpha/SKILL.md')),
+        existsSync(join(home, '.gemini/config/skills/alpha/SKILL.md')), existsSync(join(home, '.claude/skills/alpha/SKILL.md')),
+        readFileSync(join(home, '.claude/skills/mine/SKILL.md'), 'utf8') === personalMine],
+      [true, true, true, false, true]);
+    await shotPair(a, 'align-sync-all');
+    await checkResponsive('Sync to all problem band');
+
+    // Click inline #plugins-compat-place-result recovery right from the Plugins page, verify landing + Undo back to before state!
+    await a.click('#plugins-compat-place-result');
+    await settleBusy();
+    await waitFor('#plugins-undo');
+    same('inline problem-band Put compatible items places Claude Code & Copilot CLI skills while keeping personal mine',
+      [existsSync(join(home, '.claude/skills/alpha/SKILL.md')), existsSync(join(home, '.copilot/skills/alpha/SKILL.md')),
+        readFileSync(join(home, '.claude/skills/mine/SKILL.md'), 'utf8') === personalMine],
+      [true, true, true]);
+    await a.click('#plugins-undo');
+    await settleBusy();
+    same('Undo after inline batch placement takes individual items back out cleanly',
+      [existsSync(join(home, '.claude/skills/alpha/SKILL.md')), existsSync(join(home, '.copilot/skills/alpha/SKILL.md')),
+        readFileSync(join(home, '.claude/skills/mine/SKILL.md'), 'utf8') === personalMine],
+      [false, false, true]);
+
+    // Open synth-skills plugin page: check before counts + Details behind a click.
+    await a.click('#popen-0-synth-skills');
+    await waitFor('#plugin-compat-bar');
+    const barBefore = (await a.text('#plugin-compat-bar')) ?? '';
+    check('plugin page batch bar shows grouped why and honest before counts',
+      /Claude Code and Copilot CLI/.test(barBefore) && /0 of 4 compatible items on/.test(barBefore) && /1 conflict kept/.test(barBefore), barBefore);
+    await a.click('#plugin-compat-details-toggle');
+    await waitFor('#plugin-compat-details');
+    const detailsText = (await a.text('#plugin-compat-details')) ?? '';
+    check('Details behind a click names conflict mine, incompatible long-desc & root-mcp, and 1 hook',
+      detailsText.includes('mine') && detailsText.includes('long-desc') && detailsText.includes('root-mcp') && /1 hook/.test(detailsText), detailsText);
+    await shotPair(a, 'align-page-before');
+    await checkResponsive('plugin page before batch place');
+
+    // Click Put compatible items in Claude Code and Copilot CLI in ONE batch click!
+    await a.click('#plugin-compat-place-all');
+    await settleBusy();
+    await waitFor('#plugin-compat-remove-all');
+    const barAfter = (await a.text('#plugin-compat-bar')) ?? '';
+    const hasUndo = await a.exists('#plugins-undo');
+    const hasRemoveClaude = await a.exists('#plugin-compat-remove-claude-cli');
+    check('after batch placement, coverage updates to 4 of 4 compatible items on with Remove controls and Undo',
+      /4 of 4 compatible items on/.test(barAfter) && hasUndo && hasRemoveClaude, barAfter);
+    same('batch placement landed only compatible skills, preserved personal mine, and skipped long-desc and blocked MCP',
+      [existsSync(join(home, '.claude/skills/alpha/SKILL.md')), existsSync(join(home, '.claude/skills/long-desc/SKILL.md')),
+        readFileSync(join(home, '.claude/skills/mine/SKILL.md'), 'utf8') === personalMine,
+        existsSync(join(home, '.copilot/skills/alpha/SKILL.md')), existsSync(join(home, '.copilot/skills/mine/SKILL.md')),
+        existsSync(join(home, '.copilot/skills/long-desc/SKILL.md')),
+        existsSync(join(home, '.claude.json')), existsSync(join(home, '.copilot/mcp-config.json'))],
+      [true, true, true, true, true, false, false, false]);
+    const resAfter = (await a.text('#plugins-result')) ?? '';
+    check('result wording says compatible items were put (never whole plugin installed)',
+      /compatible items were put in Claude Code and Copilot CLI/i.test(resAfter), resAfter);
+    await shotPair(a, 'align-page-after');
+    await checkResponsive('plugin page after batch place');
+
+    // Batch remove from Claude Code alone, verify Copilot CLI, Pi, OpenCode & personal mine stay intact, then Undo restores Claude Code!
+    await a.click('#plugin-compat-remove-claude-cli');
+    await settleBusy();
+    await waitFor('#plugin-compat-place-claude-cli');
+    same('batch remove takes out Claude Code standalone items while preserving personal mine, Copilot CLI, Pi and OpenCode',
+      [existsSync(join(home, '.claude/skills/alpha/SKILL.md')), readFileSync(join(home, '.claude/skills/mine/SKILL.md'), 'utf8') === personalMine,
+        existsSync(join(home, '.copilot/skills/alpha/SKILL.md')), existsSync(join(home, '.pi/agent/skills/alpha/SKILL.md')),
+        existsSync(join(home, '.config/opencode/skills/alpha/SKILL.md'))],
+      [false, true, true, true, true]);
+    await a.click('#plugins-undo');
+    await settleBusy();
+    await waitFor('#plugin-compat-remove-claude-cli');
+    same('Undo restores Claude Code standalone items cleanly without disturbing Pi or personal mine',
+      [existsSync(join(home, '.claude/skills/alpha/SKILL.md')), readFileSync(join(home, '.claude/skills/mine/SKILL.md'), 'utf8') === personalMine,
+        existsSync(join(home, '.pi/agent/skills/alpha/SKILL.md'))],
+      [true, true, true]);
+
+    same('no renderer page errors in pluginAlignmentFlow', a.pageErrors, []);
+  } finally { await a.quit(); }
+}
+
 const groups = [
   [recentEventsFlow, practiceFlow, destinationsFlow, suggestedFlow, pluginRowsFitFlow, dockedListFlow, realHomeFlow, libraryFlow, libraryToolbarFlow, selectFlow,
     sessionStripFlow, hookRunFlow, toolPageOffFlow, fromFlow, claudeWholeFlow],
   [releasedStartupFlow, updateFlow, otherAppsFlow, rowsKeepTheirPlacesFlow, headerResultFlow, pluginUpdatesFlow, pluginTextFlow, ownPartsFlow, overviewFlow, searchFlow, sessionsFlow, keepSessionCostsFlow, sessionsWeekFlow],
-  [fewToolsFlow, openCodeFlow, antigravityFlow, freedOtherWaysFlow, thisMacTakeOverFlow, pluginJourneyFlow, pluginSwitchFlow, pluginBulkResultFlow, pluginPageSaysLessFlow, pluginItemSwitchesFlow, pluginRecordHoldsFlow, renamedSkillFlow, profilePluginsFlow, stillLoadsFlow, sameNamePluginFlow, sourcesFlow, draftFlow, sharedInstructionsFlow, sharedCopiesFlow, syncEverythingFlow, staleFlow, clickReadsFlow],
+  [fewToolsFlow, openCodeFlow, antigravityFlow, freedOtherWaysFlow, thisMacTakeOverFlow, pluginJourneyFlow, pluginAlignmentFlow, pluginSwitchFlow, pluginBulkResultFlow, pluginPageSaysLessFlow, pluginItemSwitchesFlow, pluginRecordHoldsFlow, renamedSkillFlow, profilePluginsFlow, stillLoadsFlow, sameNamePluginFlow, sourcesFlow, draftFlow, sharedInstructionsFlow, sharedCopiesFlow, syncEverythingFlow, staleFlow, clickReadsFlow],
   [shellFlow, backFlow, backPlaceFlow, libraryLinesFlow, pluginAloneFlow, tabWholeTurnFlow, takeApartFlow, harnessFlow, manageFlow, arrivalFlow, otherBuildFlow, listDiffersFlow, repoBaseFlow, usageFlow, mcpConnectionsFlow, mcpSigninFlow, mcpSigninPiOpenCodeFlow, firstSetupFlow, skillFileFlow, crashFlow],
 ];
 // crashFlow needs a home the app writes, and a round to kill in.

@@ -62,11 +62,14 @@ function pluginResult(a: Extract<Activity, { kind: 'plugin' }>): Description {
   const changes = items.flatMap(item => [[item.name, item.kind === 'mcp' ? 'MCP' : item.kind, item.answer && labels[item.answer]].filter(Boolean).join(' · '),
     ...item.destinations.map(d => [d.harness && toolName(d.harness), d.message || d.outcome].filter(Boolean).join(' · '))]);
   const where = change?.tool && toolName(change.tool);
+  const whereScope = Array.isArray(change?.scope) ? list(change.scope.map(toolName)) : where;
   const choice = change && {
     on: Array.isArray(change.scope) ? 'Only in ' + list(change.scope.map(toolName)) : change.scope === 'all' ? 'Sync to all' : 'Turned on',
     off: 'Turned off', add: 'Added', 'keep-out': 'Kept out of ' + where, 'let-in': 'Allowed in ' + where,
     uninstall: where ? 'Uninstalled from ' + where : 'Uninstalled', 'tool-off': 'Turned off in ' + where,
-    'take-apart': 'Split into items', undo: 'Change undone',
+    'take-apart': 'Split into items', 'place-items': whereScope ? 'Put compatible items in ' + whereScope : 'Put compatible items',
+    'remove-items': whereScope ? 'Removed individual items from ' + whereScope : 'Removed individual items',
+    undo: 'Change undone',
   }[change.turn];
   const outcome = change ? failed ? 'Change incomplete' : changed || change.recorded ? choice : 'No changes reported'
     : failed ? installing ? 'Install incomplete' : 'Update incomplete' : changed ? installing ? 'Installed' : 'Updated' : 'No changes reported';

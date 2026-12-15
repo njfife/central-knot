@@ -3,6 +3,7 @@
 // automatic updates (pluginupdates.ts). What a switch owes each tool is pluginrecord.ts's. Also the item lists' scratch for one
 // click (PluginDraft). Pure functions over plain data, so a run can be read, tested and changed without the page or the engine.
 import { ownSettingsWords, partWords, toolSaid, versionDiffers } from './pluginstatus.ts';
+import { takesPlugins } from './presence.ts';
 import type { ItemKind } from './library.ts';
 import type { ItemState } from './pluginlibrary.ts';
 import type { PluginEntry } from './pluginrecord.ts';
@@ -214,13 +215,27 @@ export function resultLines(ran: PluginDone[], undo = false, { after = false } =
     const [off, on] = part ? ['part-off', 'part-on'] as const : ['skill-off', 'skill-on'] as const;
     const onWith = undo ? [] : mine.filter(entry => heldWith(entry).length);
     // A plugin's items in Pi, OpenCode and Antigravity (pluginlibrary.ts): what each tool has of them now, said apart from installs.
-    const itemRuns = (outcome: ActionReport['outcome'], changed: boolean) => mine.filter(entry => isItems(entry.action) && entry.report.outcome === outcome && !!entry.report.changed === changed)
+    // Native plugin tools (`takesPlugins`) placing or removing standalone individual items use explicit "compatible/individual items" phrasing so they never read as a whole-plugin install.
+    const itemRuns = (outcome: ActionReport['outcome'], changed: boolean, native: boolean) => mine
+      .filter(entry => isItems(entry.action) && takesPlugins(entry.tool) === native && entry.report.outcome === outcome && !!entry.report.changed === changed)
       .sort((first, second) => byToolOrder(first.tool, second.tool));
-    const items = (outcome: ActionReport['outcome'], changed: boolean) => itemRuns(outcome, changed).map(entry => names[entry.tool]);
+    const items = (outcome: ActionReport['outcome'], changed: boolean, native = false) => itemRuns(outcome, changed, native).map(entry => names[entry.tool]);
     // What putting its items in or taking them out also changed in a tool's own settings (pluginlibrary.ts reportIn's notes) follows.
-    const noted = (outcome: ActionReport['outcome']) => itemRuns(outcome, true).flatMap(entry => entry.report.notes ?? []).map(note => `; ${note.replace(/\.$/, '')}`).join('');
-    const itemGroups: Group[] = [[items('installed', true), undo ? `${ITEMS} are back in` : `${ITEMS} were put in`, noted('installed')], [items('uninstalled', true), undo ? `${ITEMS} are out of` : `${ITEMS} were taken out of`, `${undo ? ' again' : ''}${noted('uninstalled')}`],
-      [items('updated', true), `${ITEMS} were updated in`, noted('updated')], [items('installed', false), `${ITEMS} are already in`], [items('uninstalled', false), `${ITEMS} are already out of`], [items('updated', false), `${ITEMS} are already up to date in`]];
+    const noted = (outcome: ActionReport['outcome'], native = false) => itemRuns(outcome, true, native).flatMap(entry => entry.report.notes ?? []).map(note => `; ${note.replace(/\.$/, '')}`).join('');
+    const itemGroups: Group[] = [
+      [items('installed', true, false), undo ? `${ITEMS} are back in` : `${ITEMS} were put in`, noted('installed', false)],
+      [items('uninstalled', true, false), undo ? `${ITEMS} are out of` : `${ITEMS} were taken out of`, `${undo ? ' again' : ''}${noted('uninstalled', false)}`],
+      [items('updated', true, false), `${ITEMS} were updated in`, noted('updated', false)],
+      [items('installed', false, false), `${ITEMS} are already in`],
+      [items('uninstalled', false, false), `${ITEMS} are already out of`],
+      [items('updated', false, false), `${ITEMS} are already up to date in`],
+      [items('installed', true, true), undo ? 'individual items are back in' : 'compatible items were put in', noted('installed', true)],
+      [items('uninstalled', true, true), undo ? 'individual items are out of' : 'individual items were taken out of', `${undo ? ' again' : ''}${noted('uninstalled', true)}`],
+      [items('updated', true, true), 'individual items were updated in', noted('updated', true)],
+      [items('installed', false, true), 'compatible items are already in'],
+      [items('uninstalled', false, true), 'individual items are already out of'],
+      [items('updated', false, true), 'individual items are already up to date in'],
+    ];
     const turnedOff = mine.filter(entry => entry.action === 'remove' && entry.report.outcome === 'plugin-off' && !!entry.report.changed)
       .sort((first, second) => byToolOrder(first.tool, second.tool)).map(entry => names[entry.tool]);
     const offAgain = tools('plugin-off', true).filter(tool => !turnedOff.includes(tool));
@@ -324,8 +339,10 @@ export function resultParts(lines: ResultLine[], undo: boolean, { short = false,
         if (index) parts.push(index === group.length - 1 ? ' and ' : ', ');
         parts.push({ plugin: line.plugin, source: line.source });
       });
+      const isItemsLead = text.startsWith(ITEMS) || text.startsWith('compatible items') || text.startsWith('individual items');
       if (undo && !first.skill && !first.part && group.length === 1 && text.startsWith(`${ITEMS} are `)) parts.push(`’s ${text.slice(4)}`);
-      else parts.push(`${undo && !first.skill && !first.part && !text.startsWith(ITEMS) ? ' ' : ': '}${body}`);
+      else if (undo && !first.skill && !first.part && group.length === 1 && text.startsWith('individual items are ')) parts.push(`’s ${text}`);
+      else parts.push(`${undo && !first.skill && !first.part && !isItemsLead ? ' ' : ': '}${body}`);
     }
   });
   return [...parts, '.'];

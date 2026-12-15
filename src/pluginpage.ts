@@ -36,7 +36,7 @@ import { COLUMN_GROUPS, boxVerdict, canTakeApartIn, claudeTakeApartIndex, clearP
 import { inlineMarkdown } from './markdown.ts';
 import { pluginKey, type PluginOp } from './pluginplan.ts';
 import type { PluginItemAt } from './pluginswitch.ts';
-import { DIRECTORY, LOADED_LIVE, MARK_WORDS, ONLY_INSTRUCTIONS, PREVIEW_ONLY, boxOf, itemsIn, itemsOnWords, noLongerOffered, copyStale, installed, limitNote, markWords, marketplaceVersionNote, notInWhy, offeredVersion, pageOfPart, partWords, recordUnread, stateOf, unavailable, untestedBuild, versionDiffers, versionToCompare, waitingWords, waitsToMove, viewStopped, whyNotCarried, toolSaid, yourSaid, type ToolMark } from './pluginstatus.ts';
+import { DIRECTORY, LOADED_LIVE, MARK_WORDS, ONLY_INSTRUCTIONS, PREVIEW_ONLY, activeAloneLines, blocked, boxOf, itemsIn, itemsOnWords, noLongerOffered, copyStale, installed, limitNote, markWords, marketplaceVersionNote, notInWhy, offeredVersion, pageOfPart, partWords, pluginCoverage, recordUnread, stateOf, unavailable, untestedBuild, versionDiffers, versionToCompare, waitingWords, waitsToMove, viewStopped, whyNotCarried, toolSaid, yourSaid, type ToolMark } from './pluginstatus.ts';
 import { hasCowork, holds, pluginTools, takesPlugins } from './presence.ts';
 import { cellLook, gridHelpCard, rowReasons, type CellLook, type DrawnBox, type LinkedCellData } from './plugincell.ts';
 import { applyPluginOps, clickOn, hasCurrentDetail, lineBusy, market, onlyInstructionsNow, openLink, pluginBusy, readPlugins, shownDetail, toggleOpened, turnFromLine, turnPlugin, usePlugins, type LineAim } from './pluginstate.ts';
@@ -186,10 +186,21 @@ function wholeCell(ctx: PageCtx, pageKey: string, tool: HarnessId, components?: 
   // `line` with its reason `off`, not held), or can't be pressed for another reason, says what the copy is too, its version with it;
   // why no box can act in this view (viewStopped) and an instructions-only plugin's reason are said once for every tool (wholeRow).
   let fact: HTMLElement | null = null, said: (string | undefined)[];
+  const standalone = standaloneOnCount(view, entry, plugin.name, tool);
+  const compatTool = ctx.compat?.tools.find(t => t.tool === tool);
   if (why.length) said = why;
   else if (box.held && (yours.length || shared.length)) said = [];
-  else if (box.held) said = [lineText, box.off && !sameWords(tool, box.off, box.line) ? box.off : undefined, other];
-  else {
+  else if (box.held) {
+    said = [lineText, box.off && !sameWords(tool, box.off, box.line) ? box.off : undefined, other];
+    const placedCount = compatTool ? compatTool.placed.length : standalone || activeAloneLines(entry, plugin.name, tool).length;
+    const compatTotal = compatTool ? compatTool.placed.length + compatTool.eligible.length : 0;
+    if (placedCount > 0) {
+      const tip = compatTotal > 0
+        ? `${placedCount} of ${compatTotal} compatible individual items on in ${names[tool]}.`
+        : `${plural(placedCount, 'individual item')} on in ${names[tool]}.`;
+      fact = h('span.plugin-whole-fact', { title: tip, 'aria-description': tip }, compatTotal > 0 ? `${placedCount} of ${compatTotal}` : `${placedCount} on`);
+    }
+  } else {
     const found = toolFact(ctx, pageKey, tool, mark, words, components);
     fact = found.fact;
     said = box.line && box.off ? [box.line, box.off, found.whole ?? other]
@@ -202,7 +213,7 @@ function wholeCell(ctx: PageCtx, pageKey: string, tool: HarnessId, components?: 
   // At a wide window no cell shows its tool's name (the head does, hidden from screen readers): Uninstall… names it.
   uninstall?.setAttribute('aria-label', `Uninstall from ${names[tool]}…`);
   return {
-    cell: h('div.skill-switch.plugin-whole-cell', { 'data-tool': tool, 'data-tool-label': names[tool] }, toolBox(view, entry, plugin, tool, marketIndex, compareTo, off ? undefined : notes, verdict, standaloneOnCount(view, entry, plugin.name, tool)), fact,
+    cell: h('div.skill-switch.plugin-whole-cell', { 'data-tool': tool, 'data-tool-label': names[tool] }, toolBox(view, entry, plugin, tool, marketIndex, compareTo, off ? undefined : notes, verdict, standalone), fact,
       // While its question is open, a hidden Uninstall… keeps the row's height.
       uninstall ?? (question ? h('span.plugin-uninstall.plugin-uninstall-slot', { 'aria-hidden': 'true' }, 'Uninstall…') : null)),
     why: off && notes ? toolSaid(tool, notes) : undefined,
@@ -273,6 +284,7 @@ function wholeRow(ctx: PageCtx, pageKey: string, components?: Components): { lea
     waiting.length ? h('p.plugin-whole-hint', { id: 'plugin-parts-waiting' }, waitingWords(view, entry, plugin.name, waiting)) : null,
     // A plugin of instruction files alone: ticking a box would install files no tool reads.
     onlyIns ? h('p.plugin-whole-hint', { id: 'plugin-only-instructions' }, ONLY_INSTRUCTIONS) : null,
+    compatBatchBar(ctx, pageKey),
     ...(cells.length ? view.tools.flatMap(tool => yourLines(ctx, tool)) : []),
     cells.find(cell => cell.question)?.question ?? null,
   ].filter((el): el is HTMLElement => !!el);
@@ -313,12 +325,16 @@ function drawnBoxes(view: PluginsView, entry: MarketplaceView, plugin: PluginVie
   const suppressBoxes = onlyIns && !view.tools.some(each => installed(entry, plugin.name, each) || itemsIn(entry, plugin.name, each)) && !entry.switches?.[plugin.name]?.entry?.on;
   const click = clickOn(entry.source, plugin.name);
   return Object.fromEntries(view.tools.map(tool => {
-    const box = boxOf(view, entry, plugin.name, tool, markOf(view, entry, plugin, tool, compareTo));
+    const marked = markOf(view, entry, plugin, tool, compareTo);
+    const box = boxOf(view, entry, plugin.name, tool, marked);
+    const blk = marked.mark === 'cannot' && takesPlugins(tool) ? blocked(view, entry, tool) : undefined;
+    const installBlockedOnly = !view.switchProblem && !!blk && unavailable(view, entry, plugin.name, tool) === blk;
     const working = market.working?.source === entry.source && market.working.plugin === plugin.name && market.working.tools.includes(tool);
     const reason = suppressBoxes ? ONLY_INSTRUCTIONS : working ? 'Running that tool’s own command…'
       : click?.state === 'waiting' && (!click.tool || click.tool === tool) ? click.said.waiting
       : box.off ?? (onlyIns && !box.ticked ? ONLY_INSTRUCTIONS : pluginBusy(entry.source, plugin.name) ? 'Waiting for another plugin change…' : undefined);
-    return [tool, { canAct: !reason, reason, boxBlocked: !box.installOnly && (box.held || (!!box.off && view.canWrite)), boxOff: box.off }];
+    // Whole-install-only blocks still allow individual item classification even on preview/read-only homes (switches stay disabled via cantChange).
+    return [tool, { canAct: !reason, reason, boxBlocked: !box.installOnly && !installBlockedOnly && (box.held || (!!box.off && view.canWrite)), boxOff: box.off }];
   }));
 }
 
@@ -539,6 +555,189 @@ function partCandidateKey(kind: ItemKind, part: FilePart, pluginName: string): s
   return itemKey(kind === 'agent' ? nameOfFile(leaf) : leaf);
 }
 
+interface CompatToolBatch {
+  tool: HarnessId;
+  why: string;
+  shortWhy: string;
+  eligible: { kind: ItemKind; name: string }[];
+  eligibleWritable: number;
+  placed: { kind: ItemKind; name: string }[];
+  conflicts: { kind: ItemKind; name: string; why: string }[];
+  incompatible: { kind: ItemKind; name: string; why: string }[];
+  unseen: { kind: ItemKind; name: string; why: string }[];
+}
+interface CompatBatchSummary {
+  tools: CompatToolBatch[];
+  nonItemNote?: string;
+  nonItemShort?: string;
+  canWrite: boolean;
+  currentDetail: boolean;
+}
+
+/**
+ * Pure per-tool batch plan for whole-plugin-blocked native tools (`individual-only`), computed strictly from live
+ * `decideCell` verdicts over actual offered/linked rows plus unmatched active standalone rows (never raw manifest counts).
+ */
+function compatBatchPlan(ctx: PageCtx, matched: Record<ItemKind, Map<FilePart, MatchedPart>>, unmatched: readonly PluginItemLine[]): CompatBatchSummary | undefined {
+  const { view, entry, plugin, detail } = ctx;
+  const onlyIns = onlyInstructionsNow(entry, plugin);
+  if (!detail || !detail.offered || detail.offeredItems === undefined || detail.problem || plugin.gone || noLongerOffered(entry, plugin) || waitsToMove(entry, plugin.name) || onlyIns) return undefined;
+  const targets = pluginCoverage(view, entry, plugin, onlyIns, detail).filter(c => c.mode === 'individual-only');
+  if (!targets.length) return undefined;
+  const currentDetail = hasCurrentDetail(pluginKey(entry.source, plugin.name));
+  const tools: CompatToolBatch[] = targets.map(tc => {
+    const eligible: CompatToolBatch['eligible'] = [];
+    let eligibleWritable = 0;
+    const placed: CompatToolBatch['placed'] = [];
+    const conflicts: CompatToolBatch['conflicts'] = [];
+    const incompatible: CompatToolBatch['incompatible'] = [];
+    const unseen: CompatToolBatch['unseen'] = [];
+    const isConflictLine = (line?: PluginItemLine) =>
+      !!line && (line.state === 'alike' || (line.state === 'not-brought' && (line.why === 'you keep your own' || line.why === 'another source has it')));
+    for (const kind of ['skill', 'agent', 'mcp'] as const) {
+      const kindView = app.home?.[pageOfPart[kind]];
+      const kindUnread = !!kindView?.unread?.includes(tc.tool);
+      for (const match of matched[kind].values()) {
+        // Skip non-item docs (e.g. README inside agents/) that have neither an authoritative offered entry nor a Library line.
+        if (!match.offered && !match.line) continue;
+        const cell = decideCell(ctx, 'unified', kind, tc.tool, { match, canOffer: true, currentDetail });
+        const itemName = match.offered?.name ?? match.line?.name ?? match.part.name;
+        const itemKeyVal = match.offered?.key ?? match.line?.key;
+        const libItem = itemKeyVal && kindView?.library && Object.hasOwn(kindView.library, itemKeyVal) ? kindView.library[itemKeyVal] : undefined;
+        const facts = itemKeyVal ? kindView?.items.find(each => each.key === itemKeyVal) : undefined;
+        if (libItem?.deleted) {
+          incompatible.push({ kind, name: itemName, why: 'Deleted in Library (use the item switch to bring it back)' });
+          continue;
+        }
+        if (cell.look.look === 'switch') {
+          if (cell.look.act === 'linked' && cell.look.state === 'on') placed.push({ kind, name: itemName });
+          else {
+            eligible.push({ kind, name: itemName });
+            if (!cell.look.disabled) eligibleWritable++;
+          }
+        } else if (kindUnread || !!facts?.unseen?.[tc.tool] || cell.look.hover === 'Reading…' || cell.look.hover.includes('couldn’t be read')) {
+          unseen.push({ kind, name: itemName, why: cell.look.hover });
+        } else if (
+          (cell.look.look === 'quiet' && (cell.look.dataCell === 'own-copy' || cell.look.dataCell === 'another-way'))
+          || (cell.look.look === 'dash' && (cell.look.dataCell === 'own-copy' || isConflictLine(match.line) || cell.look.hover.startsWith('Another source has ')))
+        ) {
+          conflicts.push({ kind, name: itemName, why: cell.look.hover });
+        } else {
+          incompatible.push({ kind, name: itemName, why: cell.look.hover });
+        }
+      }
+    }
+    // Include any residual active standalone items dropped by a newer catalog so Remove N matches removeBatchAlone 100%.
+    for (const line of unmatched) {
+      const owned = ownedStandalone(view, entry, plugin.name, line, tc.tool);
+      if (owned && owned.item.on && owned.cell === 'switch' && !switchDrawn(owned.row, owned.item, tc.tool).out) {
+        placed.push({ kind: line.kind, name: line.name });
+      }
+    }
+    return { tool: tc.tool, why: tc.why ?? '', shortWhy: tc.shortWhy ?? tc.why ?? '', eligible, eligibleWritable, placed, conflicts, incompatible, unseen };
+  });
+  if (!tools.some(t => t.eligible.length + t.placed.length + t.conflicts.length + t.incompatible.length + t.unseen.length > 0)) return undefined;
+  const outputStylesCount = detail.outputStyles?.length ?? 0;
+  const nonItems = [
+    detail.hooks.length ? plural(detail.hooks.length, 'hook') : '',
+    detail.commands.length ? plural(detail.commands.length, 'command') : '',
+    detail.lspServers.length ? plural(detail.lspServers.length, 'language server') : '',
+    outputStylesCount ? plural(outputStylesCount, 'output style') : '',
+    detail.bin ? 'bin/ programs' : '',
+  ].filter(Boolean);
+  const singleNonItem = nonItems.length === 1 && !detail.bin
+    && (detail.hooks.length === 1 || detail.commands.length === 1 || detail.lspServers.length === 1 || outputStylesCount === 1);
+  const nonItemShort = nonItems.length ? `${andList(nonItems)} ${singleNonItem ? 'doesn’t' : 'don’t'} transfer with individual items` : undefined;
+  const nonItemNote = nonItemShort ? `${nonItemShort} (only whole-plugin installs load them).` : undefined;
+  return { tools, nonItemNote, nonItemShort, canWrite: view.canWrite && !viewStopped(view), currentDetail };
+}
+
+/** On-page batch coverage bar for whole-plugin-blocked native tools, with key effects visible and item breakdown behind Details. */
+function compatBatchBar(ctx: PageCtx, pageKey: string): HTMLElement | null {
+  const plan = ctx.compat;
+  if (!plan?.tools.length) return null;
+  const { view, entry, plugin } = ctx;
+  const busy = pluginBusy(entry.source, plugin.name) || !!acting();
+  const disabled = busy || !plan.canWrite || !plan.currentDetail;
+  const disabledWhy = !plan.canWrite ? (viewStopped(view) ?? PREVIEW_ONLY) : !plan.currentDetail ? 'Reading plugin files…' : undefined;
+  const groupedWhy = [...groupBy(plan.tools, t => t.shortWhy || t.why || 'unavailable').values()].map(group => {
+    const why = group[0]!.shortWhy || group[0]!.why;
+    return `Whole plugin unavailable in ${andList(group.map(t => names[t.tool]))}${why ? ` (${why})` : ''}.`;
+  }).join(' ');
+  const withEligible = plan.tools.filter(t => t.eligible.length > 0);
+  const withPlaced = plan.tools.filter(t => t.placed.length > 0);
+  const allEligibleBlocked = withEligible.length > 0 && withEligible.every(t => t.eligibleWritable === 0);
+  const detailsOpen = shownFolds?.key === pageKey && !!shownFolds.folds.compat;
+  const toggleDetails = () => {
+    if (shownFolds?.key === pageKey) shownFolds.folds.compat = !detailsOpen;
+    rerender();
+  };
+  const coverageLine = (t: CompatToolBatch) => {
+    const totalCompat = t.placed.length + t.eligible.length;
+    const parts = [
+      totalCompat > 0 ? `${t.placed.length} of ${totalCompat} compatible ${totalCompat === 1 ? 'item' : 'items'} on` : '0 compatible items',
+      t.conflicts.length ? `${plural(t.conflicts.length, 'conflict')} kept` : '',
+      t.incompatible.length ? `${t.incompatible.length} incompatible` : '',
+      t.unseen.length ? `${t.unseen.length} unreadable` : '',
+    ].filter(Boolean).join(' · ');
+    return h('div.plugin-compat-tool', { 'data-compat-tool': t.tool }, h('strong', {}, `${names[t.tool]}: `), parts);
+  };
+  const putAllTip = disabledWhy ?? `Places compatible individual items in ${andList(withEligible.map(t => names[t.tool]))}. Existing personal copies stay untouched; Undo reverses it.`;
+  const removeAllTip = disabledWhy ?? `Removes individual items placed from ${plugin.name} in ${andList(withPlaced.map(t => names[t.tool]))}. Personal copies stay untouched; Undo puts them back.`;
+  return h('div.plugin-compat-bar', { id: 'plugin-compat-bar', role: 'region', 'aria-label': 'Compatible individual items' },
+    h('div.plugin-compat-head', {}, icon('layers', 14, 'tone-faint'), h('span.plugin-compat-why', {}, groupedWhy)),
+    h('div.plugin-compat-coverage', {},
+      ...plan.tools.map(coverageLine),
+      plan.nonItemShort ? h('div.plugin-compat-tool', {}, `${plan.nonItemShort}.`) : null),
+    h('div.plugin-compat-actions', {},
+      withEligible.length > 1 ? button({
+        variant: 'primary', size: 'small', id: 'plugin-compat-place-all',
+        label: `Put compatible items in ${andList(withEligible.map(t => names[t.tool]))}`,
+        disabled: disabled || allEligibleBlocked, attrs: { title: putAllTip, 'aria-description': putAllTip },
+        onclick: () => turnPlugin(entry, plugin.name, 'place-items', undefined, undefined, undefined, withEligible.map(t => t.tool)),
+      }) : null,
+      ...withEligible.map(t => {
+        const tip = disabledWhy ?? `Put ${t.eligible.map(i => i.name).join(', ')} in ${names[t.tool]}. Personal copies stay untouched; Undo reverses it.`;
+        return button({
+          variant: withEligible.length === 1 ? 'primary' : 'outline', size: 'small', id: `plugin-compat-place-${t.tool}`,
+          label: `Put ${t.eligible.length} in ${names[t.tool]}`,
+          disabled: disabled || t.eligibleWritable === 0, attrs: { title: tip, 'aria-description': tip },
+          onclick: () => turnPlugin(entry, plugin.name, 'place-items', t.tool),
+        });
+      }),
+      withPlaced.length > 1 ? button({
+        variant: 'outline', size: 'small', id: 'plugin-compat-remove-all',
+        label: `Remove from ${andList(withPlaced.map(t => names[t.tool]))}`,
+        disabled, attrs: { title: removeAllTip, 'aria-description': removeAllTip },
+        onclick: () => turnPlugin(entry, plugin.name, 'remove-items', undefined, undefined, undefined, withPlaced.map(t => t.tool)),
+      }) : null,
+      ...withPlaced.map(t => {
+        const tip = disabledWhy ?? `Remove ${plural(t.placed.length, 'individual item')} from ${names[t.tool]}. Personal copies stay untouched; Undo puts them back.`;
+        return button({
+          variant: 'outline', size: 'small', id: `plugin-compat-remove-${t.tool}`,
+          label: `Remove ${t.placed.length} from ${names[t.tool]}`,
+          disabled, attrs: { title: tip, 'aria-description': tip },
+          onclick: () => turnPlugin(entry, plugin.name, 'remove-items', t.tool),
+        });
+      }),
+      button({
+        variant: 'link', size: 'micro', id: 'plugin-compat-details-toggle',
+        label: detailsOpen ? 'Hide details' : 'Details',
+        attrs: { 'aria-expanded': String(detailsOpen) },
+        onclick: toggleDetails,
+      })),
+    detailsOpen ? h('div.plugin-compat-details', { id: 'plugin-compat-details' },
+      plan.tools.map(t => h('div.plugin-compat-detail-tool', {},
+        h('strong', {}, names[t.tool]),
+        t.placed.length ? h('div', {}, `Active: ${andList(t.placed.map(i => i.name))}`) : null,
+        t.eligible.length ? h('div', {}, `Ready to place: ${andList(t.eligible.map(i => i.name))}`) : null,
+        t.conflicts.length ? h('div.plugin-compat-detail-skip', {}, `Conflicts kept untouched: ${t.conflicts.map(c => `${c.name} (${c.why.replace(/\.$/, '')})`).join('; ')}`) : null,
+        t.incompatible.length ? h('div.plugin-compat-detail-skip', {}, `Incompatible: ${t.incompatible.map(i => `${i.name} (${i.why.replace(/\.$/, '')})`).join('; ')}`) : null,
+        t.unseen.length ? h('div.plugin-compat-detail-skip', {}, `Unreadable right now: ${t.unseen.map(u => `${u.name} (${u.why.replace(/\.$/, '')})`).join('; ')}`) : null)),
+      plan.nonItemNote ? h('div.plugin-compat-detail-note', {}, plan.nonItemNote) : null,
+      h('div.plugin-compat-detail-note', {}, 'Existing personal copies are never silently replaced. Undo reverses batch placement or removal.')) : null);
+}
+
 interface PageCtx {
   view: PluginsView;
   entry: MarketplaceView;
@@ -556,6 +755,8 @@ interface PageCtx {
   takeApart?: ReturnType<typeof claudeTakeApartIndex>;
   /** Each name of his on its row in the item grid, by the row's `kind:key`, then tool; the rest are in the strip (yoursOnRows, once per draw). */
   yours: ReturnType<typeof yoursOnRows>;
+  /** Pure batch plan for whole-plugin-blocked native tools, derived from unified `decideCell` verdicts. */
+  compat?: CompatBatchSummary;
 }
 
 interface MatchedPart { part: FilePart; offered?: OfferedPart; key?: string; isOffered: boolean; uniqueOffer: boolean; line?: PluginItemLine; file?: FileMark }
@@ -1280,8 +1481,8 @@ function contentsBlock(ctx: PageCtx, reading: boolean, files: { kind: typeof NAM
   return { jumps, grid, el: restChildren.length ? section(...restChildren) : null, gridLines: grid ? gridHelpCard(plugin.name, seen) : [] };
 }
 
-/** Open/closed state the person gave `What works where` or `Readme` while this plugin's page is shown; cleared on any draw that isn't this page (afterPluginPageDrawn). */
-let shownFolds: { key: string; folds: Partial<Record<'outcomes' | 'readme', boolean>> } | undefined;
+/** Open/closed state the person gave `What works where`, `Readme`, or compatible-items `Details` while this plugin's page is shown; cleared on any draw that isn't this page (afterPluginPageDrawn). */
+let shownFolds: { key: string; folds: Partial<Record<'outcomes' | 'readme' | 'compat', boolean>> } | undefined;
 let drawnPlugin: string | undefined;
 
 /** After each draw of the page (renderer.ts renderWindow): fold state, preview tracking, and open item file live only while that plugin's page is drawn. */
@@ -1373,6 +1574,7 @@ export function pluginPage(view: PluginsView, entry: MarketplaceView, marketInde
     boxes: drawnBoxes(view, entry, plugin, compareTo), claudeBox,
     takeApart: claudeTakeApartIndex(app.home, entry, plugin, claudeBox, detail ?? undefined, !!canTakeApartIn(entry, plugin.name, 'claude-cli', claudeBox, market.read.state === 'ready')),
     yours: yoursOnRows(entry, plugin.name, matched) };
+  ctx.compat = compatBatchPlan(ctx, matched, unmatched);
   // The plugin's row is the first row of the page's first item grid where that grid has every tool's column, else of a grid of its
   // own before it, so no tool loses its box: Its items has only the tools some residual line has cells in. Its grid's head leads
   // with it, filled once every grid is drawn (leadHead: the key names what the Items grid drew).

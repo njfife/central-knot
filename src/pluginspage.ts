@@ -18,9 +18,9 @@ import { checkControl, hasPlacement, installedList, installedPage, placement, pl
 import { pluginPage } from './pluginpage.ts';
 import { COLUMN_GROUPS, addBox, clickNote, dotted, gridMarkOf, libraryLink, pluginSwitch, pluginTitle, readme, markCell, suggestions, updateLine, updateOps, updateReach } from './pluginparts.ts';
 import { noUndoNote, pluginKey, resultParts, resultSentence, shortOf, staleMarketplaceNotes, undoTitle, type LastRun, type ResultLine, type RunPlace } from './pluginplan.ts';
-import { FIND_FROM, NO_LONGER_OFFERED, blocked, bulkPluginCheck, categoriesOf, copyStale, foundIn, installed, installedFrom, marketTitle, noLongerOffered, offeredVersion, summaryOf, switchPartial, versionToCompare, viewStopped, whyNotCarried, type ToolMark } from './pluginstatus.ts';
+import { FIND_FROM, NO_LONGER_OFFERED, blocked, bulkPluginCheck, categoriesOf, copyStale, foundIn, installed, installedFrom, marketTitle, noLongerOffered, offeredVersion, pluginCoverage, remainingCompatItems, summaryOf, switchPartial, versionToCompare, viewStopped, whyNotCarried, type ToolMark } from './pluginstatus.ts';
 import { counted } from './pluginswitch.ts';
-import { ACTIVITIES, activeFold, activeSelect, addCarriedTo, checkCarriedFeed, browse, canUndo, clearNotice, closeRun, current, forgetMarketplace, hasCurrentDetail, hasExplicitMarketTarget, isLibraryPrepTurn, lastLines, market, matchesOpenPlugin, onlyInstructionsNow, openLink, outcomeReplacesRun, overRun, pluginLabel, pluginLabeler, pluginsResultPlace, runDisplay, runReloads, shownDetail, shownPlugins, startPluginSelect, stopPluginSelect, togglePluginFold, turnPluginsBulk, undoLabel, undoLast, undoOps, type PluginFold, type PluginSelect } from './pluginstate.ts';
+import { ACTIVITIES, activeFold, activeSelect, addCarriedTo, checkCarriedFeed, browse, canUndo, clearNotice, closeRun, current, forgetMarketplace, hasCurrentDetail, hasExplicitMarketTarget, isLibraryPrepTurn, lastLines, market, matchesOpenPlugin, onlyInstructionsNow, openLink, outcomeReplacesRun, overRun, pluginBusy, pluginLabel, pluginLabeler, pluginsResultPlace, runDisplay, runReloads, shownDetail, shownPlugins, startPluginSelect, stopPluginSelect, togglePluginFold, turnPlugin, turnPluginsBulk, undoLabel, undoLast, undoOps, type PluginFold, type PluginSelect } from './pluginstate.ts';
 import { headingState, selectedWords, tickHeading, tickRow, turnLabel } from './selection.ts';
 import { takesPlugins } from './presence.ts';
 import { listResult, problemLines, reloadLines, wholeToggle } from './matrix.ts';
@@ -495,9 +495,11 @@ function pluginsTab(view: PluginsView, entry: MarketplaceView, marketIndex: numb
     ? withToolCount(h('div.ov.plugin-table', { role: 'table', 'aria-label': `Plugins in ${entry.name}` }, head,
       shown.flatMap(plugin => pluginRow(view, entry, marketIndex, plugin, fold, cantOf(plugin), sel ? { sel, eligible } : undefined, firstItems))), view.tools.length)
     : null;
+  const blockedNative = pluginColumns.filter(tool => !!blocked(view, entry, tool));
+  const compatHint = blockedNative.length && view.canWrite && !viewStopped(view) ? ` Open a plugin with skills, agents, or MCP servers to place compatible individual items in ${andList(blockedNative.map(tool => names[tool]))}.` : '';
   return [
     sel ? selectBar(entry, shown, states, sel) : null,
-    reasons.length && someCan ? h('p.market-hint', {}, icon('circle-alert', 13, 'tone-warning'), h('span', {}, `${reasons.join(' ')} `,
+    reasons.length && (someCan || (blockedNative.length && view.canWrite && !viewStopped(view))) ? h('p.market-hint', {}, icon('circle-alert', 13, 'tone-warning'), h('span', {}, `${reasons.join(' ')}${compatHint} `,
       button({ variant: 'link', size: 'micro', label: 'See Harnesses', id: `market-tools-${marketIndex}`, onclick: () => {
         const target = pluginColumns.find(tool => !!blocked(view, entry, tool) && !!app.home && harnessManaged(app.home, tool))
           ?? view.tools.find(tool => !!app.home && harnessManaged(app.home, tool))
@@ -828,13 +830,76 @@ function runLine(last: LastRun | undefined, place: RunPlace, lines: ResultLine[]
   return { warned: false, el: h('div.toolbar-result', { role: 'status', id: 'plugins-result', 'data-outcome': '' }, icon('check', 14, 'tone-success'), h('span.toolbar-result-text', { title: outcome.text }, outcome.text), action, toggle, dismiss(clearNotice, 'report-dismiss')) };
 }
 
+/** Groups identical marketplace-held compatibility blocks across tools of the same plugin so shared blocks read once while preserving distinct runtime failures per tool. */
+function groupedFailureLines(failures: ResultLine[], last: LastRun | undefined, label: (item: { source: string; plugin: string }) => string): (string | HTMLElement)[] {
+  const isHeldLine = (line: ResultLine) => !!line.tool && !line.skill && !line.part && !line.only
+    && !!last?.done.some(step => step.source === line.source && step.plugin === line.plugin && step.tool === line.tool && step.report.outcome === 'held');
+  const bareOf = (each: ResultLine) => {
+    const prefix = each.tool ? `${names[each.tool]}: ` : '';
+    return prefix && each.text.startsWith(prefix) ? each.text.slice(prefix.length) : each.text;
+  };
+  const out: (string | HTMLElement)[] = [];
+  const consumed = new Set<ResultLine>();
+  for (const line of failures) {
+    if (consumed.has(line)) continue;
+    if (isHeldLine(line)) {
+      const bare = bareOf(line);
+      const peers = failures.filter(each => !consumed.has(each) && isHeldLine(each) && each.source === line.source && each.plugin === line.plugin && bareOf(each) === bare);
+      if (peers.length > 1) {
+        for (const peer of peers) consumed.add(peer);
+        const toolNamesList = [...new Set(peers.map(peer => peer.tool!))].sort(byToolOrder).map(tool => names[tool]);
+        out.push(h('span', {}, h('strong.item-name', {}, label(line)), `: ${andList(toolNamesList)}: ${bare}`));
+        continue;
+      }
+    }
+    consumed.add(line);
+    out.push(h('span', {}, h('strong.item-name', {}, label(line)), `: ${line.text}`));
+  }
+  return out;
+}
+
+/** Inline batch recovery action in the problem band ONLY when a single plugin's whole-plugin install was held in native tools that can still take compatible individual items. */
+function problemCompatAction(last: LastRun | undefined, failures: ResultLine[]): HTMLElement | null {
+  const view = market.view;
+  if (!last || last.undo || !view || !view.canWrite || viewStopped(view) || !failures.length) return null;
+  const heldWhole = last.done.filter(step => step.action === 'install' && step.report.outcome === 'held');
+  if (!heldWhole.length) return null;
+  const keys = [...new Set(heldWhole.map(step => pluginKey(step.source, step.plugin)))];
+  if (keys.length !== 1) return null;
+  const first = heldWhole[0]!;
+  const entry = view.marketplaces.find(m => m.source === first.source);
+  const plugin = entry?.plugins.find(p => p.name === first.plugin);
+  if (!entry || !plugin || entry.stale || entry.problem || plugin.gone || onlyInstructionsNow(entry, plugin)) return null;
+  const heldTools = new Set(heldWhole.map(step => step.tool));
+  const detail = shownDetail(pluginKey(entry.source, plugin.name));
+  const placeTools = pluginCoverage(view, entry, plugin, false, detail)
+    .filter(c => {
+      if (c.mode !== 'individual-only' || !c.canPlaceAlone || !heldTools.has(c.tool)) return false;
+      const rem = remainingCompatItems(entry, plugin, c.tool, detail, app.home);
+      return rem !== undefined ? rem > 0 : c.aloneCount === 0;
+    })
+    .map(c => c.tool);
+  if (!placeTools.length) return null;
+  const where = andList(placeTools.map(tool => names[tool]));
+  const tip = `Place compatible individual items of ${plugin.name} in ${where} (existing personal copies stay untouched; Undo reverses it).`;
+  return button({
+    variant: 'outline', size: 'small', id: 'plugins-compat-place-result',
+    label: 'Put compatible items',
+    disabled: !!acting() || pluginBusy(entry.source, plugin.name),
+    attrs: { title: tip, 'aria-label': `Put compatible items of ${plugin.name} in ${where}`, 'aria-description': tip },
+    onclick: () => turnPlugin(entry, plugin.name, 'place-items', placeTools.length === 1 ? placeTools[0] : undefined, undefined, undefined, placeTools.length > 1 ? placeTools : undefined),
+  });
+}
+
 /** What went wrong in the last run, or why a marketplace couldn't be added, with the result's × when it stands `alone`; omits a duplicate warning icon when line 1 already warns. */
 function problemBand(problem: string | undefined, lines: ResultLine[], alone: boolean, last?: LastRun, warnedAbove = false) {
   const failures = lines.filter(line => !line.ok), notes = last?.notes ?? [], advice = staleMarketplaceNotes(lines);
   if (!problem && !failures.length && !notes.length && !advice.length) return null;
   const of = last ?? problem, whole = of !== undefined && app.shownWhole === of, label = pluginLabeler([...lines, ...(last?.done ?? [])]);
+  const compatAction = problemCompatAction(last, failures);
   return h('div.band.plugin-problems', { role: 'alert' }, warnedAbove ? null : icon('triangle-alert', 14, 'tone-warning'),
-    problemLines([...failures.map(line => [h('strong.item-name', {}, label(line)), `: ${line.text}`]), ...notes, ...(problem ? [problem] : [])], of, advice, !whole),
+    problemLines([...groupedFailureLines(failures, last, label), ...notes, ...(problem ? [problem] : [])], of, advice, !whole),
+    compatAction,
     alone && whole ? wholeToggle(of, 0) : null, alone ? dismiss(closeRun, 'report-dismiss') : null);
 }
 
