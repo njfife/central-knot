@@ -3122,11 +3122,14 @@ let textNow: PluginTextView | undefined;
 const coverageWords = (text = textNow) => (!text?.of || (text.on && text.read >= text.of) ? undefined
   : !text.on ? `reading plugins is off, ${text.read} of ${text.of} read`
   : text.reading ? `still reading plugins, ${text.read} of ${text.of}: more may show` : `${text.read} of ${plural(text.of, 'plugin')} read: more may show`);
+export const coverageTitle = (text = textNow) => (text?.failures?.length
+  ? `${text.failures.slice(0, 3).map(item => `${item.sourceLabel} — ${item.operation}: ${item.reason}`).join('\n')}${text.failures.length > 3 ? `\n+${text.failures.length - 3} more in Settings` : ''}`
+  : '');
 /** Those words (coverageWords) and the way to its switch on Settings: on the group's heading, or under "Nothing matches". */
 function coverageLine() {
-  const words = coverageWords();
+  const words = coverageWords(), tip = coverageTitle();
   const toSettings = () => { showPage('settings'); requestAnimationFrame(() => document.getElementById('setting-plugin-text')?.scrollIntoView({ block: 'center' })); };
-  return words ? [h('span', { id: 'catalog-coverage' }, words), h('button.inline-link', { type: 'button', id: 'catalog-settings', onclick: toSettings }, 'Settings')] as const : undefined;
+  return words ? [h('span', { id: 'catalog-coverage', ...(tip ? { title: tip } : {}) }, words), h('button.inline-link', { type: 'button', id: 'catalog-settings', onclick: toSettings }, 'Settings')] as const : undefined;
 }
 /** Whether a listed marketplace has plugins to read: a Library with nothing yet then offers Find (pages.ts libraryPage). */
 export const pluginsListed = () => !!textNow?.of;
@@ -3135,7 +3138,7 @@ function takeText(view: PluginTextView) {
   const before = { words: coverageWords(), listed: pluginsListed() };
   textNow = view;
   const line = document.getElementById('catalog-coverage'), words = coverageWords();
-  if (line && words) line.textContent = words;
+  if (line && words) { line.textContent = words; const tip = coverageTitle(view); if (tip) line.title = tip; else line.removeAttribute('title'); }
   // While a keystroke's answer is awaited, what is below the toolbar is inert (findTyped): that answer's draw brings the line.
   else if (state.page === 'library' && !document.querySelector('.ov-page [inert]') && (!!words !== !!before.words || pluginsListed() !== before.listed)) rerender();
 }

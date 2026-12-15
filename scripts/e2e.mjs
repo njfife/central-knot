@@ -18675,6 +18675,88 @@ async function pluginTextFlow() {
   same('the four kept in the marketplace are kept as text; nothing of the one Git could not reach', kept().map(entry => entry.plugin).sort(), ['document-tools', 'issue-tracker', 'release-helper', 'starter-skills']);
   check('a skill is kept by its name and description', kept().find(entry => entry.plugin === 'document-tools')?.items.some(item => item.kind === 'skill' && item.name === 'pdf-reader' && item.description), kept().find(entry => entry.plugin === 'document-tools'));
   await pictures('failed', [[860, 600]], ['dark']);
+  check('failed read shows Try again on-page and secondary failure details behind a closed fold', await a.exists('#plugin-text-retry')
+    && await a.run(`document.getElementById('plugin-text-retry')?.disabled`) === false
+    && await a.run(`document.getElementById('setting-plugin-text-failures')?.open`) === false
+    && /^1 source couldn’t be read · next retry /.test((await a.text('#setting-plugin-text-failures-toggle')) ?? ''),
+    [await a.text('#setting-plugin-text-failures-toggle'), await a.exists('#plugin-text-retry')]);
+  await a.click('#setting-plugin-text-failures-toggle');
+  await a.settle();
+  const failDetail = (await a.text('#setting-plugin-text-failures')) ?? '';
+  check('opening failure fold names source, operation, reason and scheduled retry time',
+    /github\/copilot-plugins/.test(failDetail)
+    && /Checking server capabilities:/.test(failDetail)
+    && /Can’t reach the repository/.test(failDetail)
+    && /Next automatic retry /.test(failDetail), failDetail);
+  const until = async (test, ms) => { const end = Date.now() + ms; while (Date.now() < end) { if (await test()) return true; await wait(100); } return false; };
+  const logText = () => readNow(join(data, 'central-knot.log'));
+  const failBeforeRetry = (await a.text('.setting-failure-retry'))?.trim() ?? '';
+  check('first failed read logged retry_min=10 before Try again',
+    /\[ck op=plugin-text status=failed[^\]]*retry_min=10\b/.test(logText())
+    && !/\[ck op=plugin-text status=failed[^\]]*retry_min=20\b/.test(logText()), logText().slice(-600));
+  // Clicking Try again reaches main (plugin-text:retry), runs a real retry pass, doubles backoff to 20 min, and updates the UI retry time.
+  await a.click('#plugin-text-retry');
+  const retriedInLog = await until(async () => /\[ck op=plugin-text status=failed[^\]]*retry_min=20\b/.test(logText())
+    && await a.run(`document.getElementById('plugin-text-retry')?.disabled === false`), 15000);
+  await a.settle();
+  const failAfterRetry = (await a.text('.setting-failure-retry'))?.trim() ?? '';
+  check('Try again actually runs a retry pass through IPC, doubles backoff to retry_min=20, and advances the displayed retry time',
+    retriedInLog && await saying(/^Read 4 of 5 plugins\. 1 couldn’t be read\.$/)
+    && await a.exists('#setting-plugin-text-failures')
+    && failAfterRetry !== '' && failAfterRetry !== failBeforeRetry,
+    { retriedInLog, failBeforeRetry, failAfterRetry, logTail: logText().slice(-600) });
+  if (a.inspect) {
+    const main = await a.main();
+    const push = view => main.run(`(contents => (Object.getPrototypeOf(contents).send.call(contents, 'plugin-text:changed', ${JSON.stringify(view)}), true))(electron.BrowserWindow.getAllWindows()[0].webContents)`);
+    const retryAt = Date.now() + 10 * 60_000;
+    await push({
+      read: 332, of: 334, elsewhere: 262, reading: false, on: true,
+      failures: [
+        {
+          operation: 'Checking server capabilities',
+          sourceLabel: 'SAP/open-ux-tools',
+          source: 'https://github.com/SAP/open-ux-tools.git',
+          at: 'HEAD',
+          plugins: ['open-ux-tools'],
+          marketplaces: ['sap-tools'],
+          reason: 'Git capability-check packet trace (stderr) exceeded the 4 MB output limit and was cut. Automatic retries will keep hitting this limit unless the command outputs less.',
+          truncated: { what: 'Git capability-check packet trace (stderr)', limitBytes: 4 * 1024 * 1024 },
+          retryAt,
+        },
+        {
+          operation: 'Checking server capabilities',
+          sourceLabel: 'sumup/sumup-skills',
+          source: 'https://github.com/sumup/sumup-skills.git',
+          at: 'HEAD',
+          plugins: ['sumup-skills'],
+          marketplaces: ['community'],
+          reason: 'No access, or no repository there: the server doesn’t say which. Check the address and that your account can read it.',
+          retryAt,
+        },
+      ],
+    });
+    await saying(/^Read 332 of 334 plugins\. 2 couldn’t be read\.$/);
+    const twoDetail = (await a.text('#setting-plugin-text-failures')) ?? '';
+    check('multi-source failure fold shows exact 4 MB truncation without repo-size inference and preserves access/missing ambiguity',
+      /SAP\/open-ux-tools/.test(twoDetail)
+      && /Git capability-check packet trace \(stderr\) exceeded the 4 MB output limit and was cut\./.test(twoDetail)
+      && !/repository.*(size|large|big)/i.test(twoDetail)
+      && /sumup\/sumup-skills/.test(twoDetail)
+      && /No access, or no repository there: the server doesn’t say which\./.test(twoDetail), twoDetail);
+    await pictures('failed-open', [[860, 600], [1280, 800], [1316, 819], [1728, 1117]], ['dark', 'light']);
+    if (shots) {
+      await a.send('Emulation.setDeviceMetricsOverride', { width: 1316, height: 819, deviceScaleFactor: 2, mobile: false });
+      await a.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'dark' }] });
+      await a.click('#sidebar-toggle');
+      await a.run(`document.querySelector('#setting-plugin-text')?.scrollIntoView({ block: 'center' })`);
+      await wait(300);
+      await a.shot('plugin-text-failed-open-1316-rail-dark');
+      await a.click('#sidebar-toggle');
+      await a.send('Emulation.clearDeviceMetricsOverride');
+      await a.send('Emulation.setEmulatedMedia', { features: [] });
+    }
+    main.close();
+  } else console.log('pluginTextFlow: skipped in-process multi-source failure view push on packaged run');
   await a.quit();
 
   // GitHub's plugins repository, standing in, served as Git serves a folder (it filters, as GitHub does).
@@ -18684,9 +18766,10 @@ async function pluginTextFlow() {
   for (const args of [['init', '--quiet', '--initial-branch=main'], ['add', '-A'], ['-c', 'user.name=Tester', '-c', 'user.email=tester@example.com', 'commit', '--quiet', '-m', 'spark'], ['config', 'uploadpack.allowFilter', 'true']]) spawnSync('git', ['-C', spark, ...args]);
   a = await launch(data, [], real, { ...onlyHere, CK_PLUGIN_TEXT: 'on', GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: `url.file://${join(hosts, 'github.com')}/.insteadOf`, GIT_CONFIG_VALUE_0: 'https://github.com/' });
   await toSettings();
-  const until = async (test, ms) => { const end = Date.now() + ms; while (Date.now() < end) { if (await test()) return true; await wait(100); } return false; };
   // plugintext.ts updates Settings (show) before run() finishes save() to plugin-text.json; wait for the saved fifth entry too.
-  check('launched again, the fifth is read too', await saying(/^Read 5 of 5 plugins\.$/) && await until(() => kept().some(entry => entry.plugin === 'spark' && entry.items.some(item => item.name === 'spark-app')), 10000), [await said(), kept().map(entry => entry.plugin)]);
+  check('launched again, the fifth is read too, and failure fold and Try again clear', await saying(/^Read 5 of 5 plugins\.$/)
+    && !(await a.exists('#plugin-text-retry')) && !(await a.exists('#setting-plugin-text-failures'))
+    && await until(() => kept().some(entry => entry.plugin === 'spark' && entry.items.some(item => item.name === 'spark-app')), 10000), [await said(), kept().map(entry => entry.plugin)]);
   // This home has nothing of its own: with a marketplace listed, the Library still offers Find, which finds what is read.
   await openKind(a, 'all');
   check('with nothing of any kind, on All, the Library’s own empty words, under Find', await until(() => a.exists('#find'), 10000) && (await a.text('.empty-title')) === 'Nothing in the Library yet', await a.text('.empty-title'));
@@ -18850,6 +18933,9 @@ esac
     await until(async () => { await findText('waybill'); return (await coverage()) === '4 of 5 plugins read: more may show' && (await groupCount()) === '28'; }, 30000), [await coverage(), await groupCount()]);
   same('the group’s heading says its count is of matches and how much is read, with the way to Settings (no go-elsewhere note)',
     [await heading(), await a.exists('[data-section="catalog"] #catalog-settings')], ['In plugins you don’t have28 matches·4 of 5 plugins read: more may show·Settings', true]);
+  check('the coverage note tooltip names the unreadable source and operation on hover',
+    /slow\.example\.test\/acme\/slowpoke — Checking server capabilities:/.test((await a.run(`document.getElementById('catalog-coverage')?.getAttribute('title')`)) ?? ''),
+    await a.run(`document.getElementById('catalog-coverage')?.getAttribute('title')`));
   // His own results are what they would be with no plugin text: "repair" in one skill of his, "pipeline" in another, both in devkit's.
   await findText('repair pipeline');
   same('"repair pipeline": both his skills still, and devkit’s, which holds both words, in the group; heading reads In your Library beside catalog hits and kind tooltip scopes to your Library',

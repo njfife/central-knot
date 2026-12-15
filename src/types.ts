@@ -221,6 +221,8 @@ export interface DesktopApi {
   setPluginText(on: boolean): Promise<AppPreferences>;
   /** How much of what marketplace plugins hold has been read. */
   pluginText(): Promise<PluginTextView>;
+  /** Tries unread plugin-text sources again now (plugintext.ts retry). */
+  retryPluginText(): Promise<void>;
   /** The reading moved on: a plugin read, a run begun or ended. */
   onPluginTextChanged(callback: (view: PluginTextView) => void): void;
   /** The main process asks for a page (the Settings… menu item). */
@@ -1655,11 +1657,40 @@ export interface SignIn { on: boolean; available: boolean; reason?: { key: SignI
  */
 export interface AppPreferences { appearance: Appearance; signIn: SignIn; historyDays: HistoryDays; pluginUpdates: boolean; pluginText: boolean; tray?: boolean; /** A custom build's own lines about itself (bundle.ts aboutBuild); none for the standard app. */ build?: string[] }
 /**
+ * One failed plugin-text read (plugintext.ts): which operation failed, which repository/source and plugin(s) were affected,
+ * why (when known, preserving server ambiguity without guessing), what output stream was truncated if an output cap stopped
+ * the command, and when the next automatic retry is actually scheduled (`retryAt` in ms since epoch; omitted when reading is
+ * off or while that source is actively being retried).
+ */
+export interface PluginTextFailure {
+  /** What operation failed (e.g. "Checking server capabilities", "Listing plugin files", "Reading plugin files"). */
+  operation: string;
+  /** Short readable repository label (e.g. "SAP/open-ux-tools" or "example.test/missing"). */
+  sourceLabel: string;
+  /** Repository URL as fetched. */
+  source: string;
+  /** Ref or commit requested (e.g. "HEAD" or pinned SHA). */
+  at: string;
+  /** Affected plugin name(s) from this source. */
+  plugins: string[];
+  /** Marketplace name(s) listing those plugin(s). */
+  marketplaces: string[];
+  /** Why it failed (when known), including what to check or do where applicable; preserves server ambiguity. */
+  reason: string;
+  /** Present only when a Git command hit an output limit: names exactly what output stream was cut and at what byte limit. */
+  truncated?: { what: string; limitBytes: number };
+  /** True when these plugins already have earlier text kept at this source (a daily refresh failed rather than an initial read). */
+  kept?: true;
+  /** When the next automatic retry is actually scheduled (epoch ms); omitted while off or while retrying. */
+  retryAt?: number;
+}
+/**
  * How much of what the listed marketplaces' plugins hold is read (plugintext.ts): `read` of the `of` plugins that can be read have
  * text read at the pin now listed (one whose pin moved and whose new read hasn't landed is not counted); `elsewhere` of them are
- * kept in other repositories (what the first reading downloads); `reading` while a run goes on; `on`: its switch (Settings).
+ * kept in other repositories (what the first reading downloads); `reading` while a run goes on; `on`: its switch (Settings);
+ * `failures`: current failed reads for listed plugins, grouped by source and cause (omitted when none failed).
  */
-export interface PluginTextView { read: number; of: number; elsewhere: number; reading: boolean; on: boolean }
+export interface PluginTextView { read: number; of: number; elsewhere: number; reading: boolean; on: boolean; failures?: PluginTextFailure[] }
 /** One line of what automatic plugin updates did: when, which plugin of which marketplace, and the words. `warn`: it needs reading (a step failed, or has a note). */
 export interface PluginUpdateLine { at: number; source: string; plugin: string; text: string; reloads?: ReloadChange[]; warn?: true; /** A failed update that is tried again by itself. */ again?: true }
 /**

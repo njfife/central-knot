@@ -1616,6 +1616,7 @@ app.whenReady().then(async () => {
     return preferences();
   });
   handleNow('plugin-text:view', async () => pluginText?.view() ?? { read: 0, of: 0, elsewhere: 0, reading: false, on: pluginTextOn() });
+  handleNow('plugin-text:retry', async () => { pluginText?.retry(); });
   sessionKeep = smoke ? undefined : createSessionKeeper({
     context,
     isKept: key => record(appSettings.keepSessionCosts)?.[key] === true,

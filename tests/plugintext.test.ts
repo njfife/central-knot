@@ -13,7 +13,7 @@ import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { searchedParts } from '../src/catalogdetail.ts';
 import { readCatalog, runGit } from '../src/plugins.ts';
-import { pluginTextJob, type PluginText } from '../src/plugintext.ts';
+import { formatByteLimit, logSuccessBatch, pluginTextJob, repoLabel, stepFailure, type PluginText } from '../src/plugintext.ts';
 import type { PluginTextView } from '../src/types.ts';
 import { withLock } from './fslock.ts';
 
@@ -188,7 +188,11 @@ test('What is fetched for a plugin kept in another repository is what the reader
     assert.equal(alpha.commit, w.pin);
     assert.deepEqual(names(kept.text('inside')), ['skill tidy-desk'], 'a plugin kept in its marketplace comes from the catalog’s own read');
     assert.deepEqual(names(kept.text('solo')), ['skill quiet-hours'], 'an unpinned one is read at its tip');
-    assert.deepEqual(kept.views.at(-1), { read: 3, of: 4, elsewhere: 3, reading: false, on: true }, 'the repository that is not there is the one not read');
+    const lastView = kept.views.at(-1)!;
+    assert.deepEqual({ read: lastView.read, of: lastView.of, elsewhere: lastView.elsewhere, reading: lastView.reading, on: lastView.on }, { read: 3, of: 4, elsewhere: 3, reading: false, on: true }, 'the repository that is not there is the one not read');
+    assert.equal(lastView.failures?.length, 1);
+    assert.equal(lastView.failures![0]!.sourceLabel, 'example.test/missing');
+    assert.equal(lastView.failures![0]!.operation, 'Checking server capabilities');
     const file = JSON.parse(await readFile(join(w.dataDir, 'plugin-text.json'), 'utf8'));
     assert.equal(file.format, 1);
     assert.deepEqual(file.plugins.map((entry: PluginText) => entry.plugin).sort(), ['alpha', 'inside', 'solo']);
@@ -206,7 +210,13 @@ test('A repository that is gone, or a server that declines a filtered fetch, lea
     await kept.run();
     assert.deepEqual(kept.job.texts().map(entry => entry.plugin).sort(), ['alpha', 'inside', 'solo']);
     assert.match(kept.logs.join('\n'), /absent: its folder is not in the repository at that commit\./, 'a folder that is not there is a read that failed, not one with nothing in it');
-    assert.deepEqual(kept.views.at(-1), { read: 3, of: 6, elsewhere: 5, reading: false, on: true });
+    const lastView = kept.views.at(-1)!;
+    assert.deepEqual({ read: lastView.read, of: lastView.of, elsewhere: lastView.elsewhere, reading: lastView.reading, on: lastView.on }, { read: 3, of: 6, elsewhere: 5, reading: false, on: true });
+    assert.deepEqual(lastView.failures?.map(f => [f.sourceLabel, f.operation, f.plugins]), [
+      ['example.test/missing', 'Checking server capabilities', ['gone']],
+      ['example.test/plain', 'Checking server capabilities', ['unfiltered']],
+      ['example.test/tools', 'Listing plugin files', ['absent']],
+    ]);
     assert.match(kept.logs.join('\n'), /missing\.git at HEAD: No access, or no repository there.*Tried again in 10 minutes\./);
     assert.match(kept.logs.join('\n'), /plain\.git at HEAD: its server declines a filtered fetch, and a whole copy is never taken\./);
     assert.ok((w.proxy.sent.get('plain.git') ?? 0) < 20_000, `the declining server sent ${w.proxy.sent.get('plain.git')} bytes, not its 300 kB`);
@@ -228,7 +238,10 @@ test('A repository is fetched only once its server has said it filters: one that
     await kept.run();
     assert.equal(w.proxy.asked.get('plain.git'), 1, 'one request in all: the question, answered 502');
     assert.match(kept.logs.join('\n'), /plain\.git at HEAD: .*Tried again in 10 minutes\./);
-    assert.deepEqual(kept.views.at(-1), { read: 0, of: 1, elsewhere: 1, reading: false, on: true });
+    const lastView = kept.views.at(-1)!;
+    assert.deepEqual({ read: lastView.read, of: lastView.of, elsewhere: lastView.elsewhere, reading: lastView.reading, on: lastView.on }, { read: 0, of: 1, elsewhere: 1, reading: false, on: true });
+    assert.equal(lastView.failures?.length, 1);
+    assert.equal(lastView.failures![0]!.sourceLabel, 'example.test/plain');
   } finally { await w.close(); }
 });
 
@@ -366,7 +379,9 @@ test('Refresh during a pin change, then the marketplace’s last alias removed: 
     await until(() => w.proxy.waiting.length > 0, 'the late fetch to be held');
     // Until the new pin is read, the text read at the old one is still given (for finding a skill, better than none); the count leaves it out.
     assert.equal(kept.text('alpha')?.commit, w.pin);
-    assert.deepEqual(kept.job.view(), { read: 2, of: 4, elsewhere: 3, reading: true, on: true });
+    const midView = kept.job.view();
+    assert.deepEqual({ read: midView.read, of: midView.of, elsewhere: midView.elsewhere, reading: midView.reading, on: midView.on }, { read: 2, of: 4, elsewhere: 3, reading: true, on: true });
+    assert.deepEqual(midView.failures?.map(f => f.sourceLabel), ['example.test/missing']);
     sources = [];
     kept.tell(false);
     const before = kept.ended(), told = kept.keptThen.length;
@@ -483,7 +498,9 @@ test('A marketplace whose catalog the Plugins page fetched first is read when th
     assert.deepEqual(kept.views.at(-1), { read: 0, of: 0, elsewhere: 0, reading: false, on: true }, 'no copy of its catalog yet');
     assert.equal((await readCatalog({ home: w.base, dataDir: w.dataDir, binaries: {} }, source)).problem, undefined, 'the page’s own read');
     await kept.run(() => kept.tell(false));
-    assert.deepEqual(kept.views.at(-1), { read: 3, of: 4, elsewhere: 3, reading: false, on: true });
+    const afterView = kept.views.at(-1)!;
+    assert.deepEqual({ read: afterView.read, of: afterView.of, elsewhere: afterView.elsewhere, reading: afterView.reading, on: afterView.on }, { read: 3, of: 4, elsewhere: 3, reading: false, on: true });
+    assert.deepEqual(afterView.failures?.map(f => f.sourceLabel), ['example.test/missing']);
   } finally { await w.close(); }
 });
 
@@ -548,7 +565,9 @@ test('Two spellings of one marketplace are one: each plugin is kept once', { ski
     const kept = jobOver(w.dataDir, () => [w.market, alias]);
     await kept.run();
     assert.deepEqual(kept.job.texts().map(entry => entry.plugin).sort(), ['alpha', 'inside', 'solo']);
-    assert.deepEqual(kept.views.at(-1), { read: 3, of: 4, elsewhere: 3, reading: false, on: true });
+    const aliasView = kept.views.at(-1)!;
+    assert.deepEqual({ read: aliasView.read, of: aliasView.of, elsewhere: aliasView.elsewhere, reading: aliasView.reading, on: aliasView.on }, { read: 3, of: 4, elsewhere: 3, reading: false, on: true });
+    assert.deepEqual(aliasView.failures?.map(f => f.sourceLabel), ['example.test/missing']);
   } finally { await w.close(); }
 });
 
@@ -686,4 +705,657 @@ test('runGit keeps what came before its output limit, and a timeout of zero is n
   assert.match(cut.output, /^git versio\n\(output cut: more than .* MB\)$/);
   // A command that takes 300 ms (a git alias for sleep): with no limit it ends well.
   assert.equal((await runGit(['-c', 'alias.wait=!sleep 0.3', 'wait'], 0)).code, 0);
+});
+
+test('stepFailure inspects structured RunResult.reason before Git text matching and keeps exact-cap stream ambiguity honest', () => {
+  const fourMb = 4 * 1024 * 1024, thirtyTwoMb = 32 * 1024 * 1024;
+  // Proven stderr overflow with misleading fix-404 / access-denied text in output.
+  const errOnly = stepFailure({
+    code: 1, reason: 'overflow',
+    output: 'refs/heads/fix-404\naccess denied\n(output cut: more than 4 MB)',
+    stdout: Buffer.alloc(46), stderr: Buffer.alloc(fourMb),
+  }, 'probe', fourMb, true);
+  assert.equal(errOnly.cause, 'output-limit');
+  assert.deepEqual(errOnly.truncated, { what: 'Git capability-check packet trace (stderr)', limitBytes: fourMb, stream: 'stderr' });
+  assert.match(errOnly.reason, /Git capability-check packet trace \(stderr\) exceeded the 4 MB output limit and was cut\. Automatic retries will keep hitting this limit unless the command outputs less\./);
+  assert.doesNotMatch(errOnly.reason, /no access|not found|repository.*(size|large|big)/i);
+
+  // Proven stdout overflow on 32 MB command output, and stderr overflow on cat-file uses diagnostic label (not content).
+  const outOnly = stepFailure({
+    code: 1, reason: 'overflow',
+    output: '404 not found\n(output cut: more than 32 MB)',
+    stdout: Buffer.alloc(thirtyTwoMb), stderr: Buffer.alloc(0),
+  }, 'read-files', thirtyTwoMb);
+  assert.equal(outOnly.cause, 'output-limit');
+  assert.deepEqual(outOnly.truncated, { what: 'Git plugin-file content output (stdout)', limitBytes: thirtyTwoMb, stream: 'stdout' });
+  assert.match(outOnly.reason, /32 MB output limit/);
+
+  const catErrOnly = stepFailure({
+    code: 1, reason: 'overflow',
+    output: '(output cut: more than 32 MB)',
+    stdout: Buffer.alloc(128), stderr: Buffer.alloc(thirtyTwoMb),
+  }, 'read-files', thirtyTwoMb);
+  assert.equal(catErrOnly.cause, 'output-limit');
+  assert.deepEqual(catErrOnly.truncated, { what: 'Git plugin-file read diagnostic output (stderr)', limitBytes: thirtyTwoMb, stream: 'stderr' });
+
+  // Both streams at exact limitBytes: a stream of exactly limitBytes need not have been cut when the other overflowed,
+  // so report "stdout or stderr" (stream: 'output') rather than falsely claiming both were cut.
+  const ambiguous = stepFailure({
+    code: 1, reason: 'overflow',
+    output: 'refs/heads/fix-404\n(output cut: more than 4 MB)',
+    stdout: Buffer.alloc(fourMb), stderr: Buffer.alloc(fourMb),
+  }, 'probe', fourMb, true);
+  assert.equal(ambiguous.cause, 'output-limit');
+  assert.deepEqual(ambiguous.truncated, { what: 'Git capability-check output (stdout or stderr)', limitBytes: fourMb, stream: 'output' });
+  assert.doesNotMatch(ambiguous.reason, /stdout and stderr/i);
+
+  // Structured timeout: probe reports network reachability; post-probe steps report the 60-second step timeout honestly.
+  const probeTimeout = stepFailure({ code: 'timeout', reason: 'timeout', output: 'fatal: 404 repository not found', stdout: Buffer.alloc(0), stderr: Buffer.alloc(0) }, 'probe', fourMb, true);
+  assert.equal(probeTimeout.cause, 'network');
+  const treeTimeout = stepFailure({ code: 'timeout', reason: 'timeout', output: 'fatal: 404 repository not found', stdout: Buffer.alloc(0), stderr: Buffer.alloc(0) }, 'tree', thirtyTwoMb);
+  assert.equal(treeTimeout.cause, 'timeout');
+  assert.equal(treeTimeout.reason, 'Git timed out after 60 seconds during this step.');
+  assert.doesNotMatch(treeTimeout.reason, /Can’t reach the repository/i);
+
+  // Structured missing git and spawn errors beat leaked output text too.
+  assert.equal(stepFailure({ code: 'missing', reason: 'missing', output: 'fatal: 404 repository not found', stdout: Buffer.alloc(0), stderr: Buffer.alloc(0) }, 'probe', fourMb, true).cause, 'git-missing');
+  const spawnFail = stepFailure({ code: 1, reason: 'error', spawnError: 'spawn git EACCES', output: 'fatal: 404 repository not found', stdout: Buffer.alloc(0), stderr: Buffer.alloc(0) }, 'setup', fourMb);
+  assert.equal(spawnFail.cause, 'spawn-error');
+  assert.equal(spawnFail.reason, 'spawn git EACCES');
+
+  // Non-overflow probe error with stripPackets=true strips leaked packet lines containing 404 before gitFailure matching.
+  const stripped = stepFailure({
+    code: 128,
+    output: '12:00:00 packet: git< 0123456789 refs/heads/fix-404\nfatal: unable to access \'https://example.test/r.git/\': The requested URL returned error: 502',
+    stdout: Buffer.alloc(0), stderr: Buffer.alloc(0),
+  }, 'probe', fourMb, true);
+  assert.equal(stripped.cause, 'unclassified');
+  assert.match(stripped.reason, /502/);
+  assert.doesNotMatch(stripped.reason, /No access, or no repository there/i);
+
+  // Post-probe missing branch named fix-404 must report missing-ref, never "No access, or no repository there".
+  const missingRef = stepFailure({
+    code: 128,
+    output: 'fatal: couldn\'t find remote ref fix-404',
+    stdout: Buffer.alloc(0), stderr: Buffer.alloc(0),
+  }, 'tree', thirtyTwoMb, { stripRef: 'fix-404' });
+  assert.equal(missingRef.cause, 'missing-ref');
+  assert.equal(missingRef.reason, 'The requested branch or tag was not found in the repository.');
+  assert.doesNotMatch(missingRef.reason, /No access, or no repository there/i);
+
+  // Post-probe unadvertised commit reports missing-commit, and arbitrary ref named fix-404 is stripped before gitFailure.
+  const missingCommit = stepFailure({
+    code: 128,
+    output: 'error: Server does not allow request for unadvertised object deadbeef',
+    stdout: Buffer.alloc(0), stderr: Buffer.alloc(0),
+  }, 'tree', thirtyTwoMb, { stripRef: 'deadbeef' });
+  assert.equal(missingCommit.cause, 'missing-commit');
+  const strippedRef = stepFailure({
+    code: 128,
+    output: 'fatal: error fetching fix-404: The requested URL returned error: 502',
+    stdout: Buffer.alloc(0), stderr: Buffer.alloc(0),
+  }, 'tree', thirtyTwoMb, { stripRef: 'fix-404' });
+  assert.equal(strippedRef.cause, 'unclassified');
+  assert.doesNotMatch(strippedRef.reason, /No access, or no repository there/i);
+});
+
+test('logSuccessBatch formats single repos, compact batched repos=, mixed statuses, and the 20-to-21 chunk boundary', () => {
+  const single: string[] = [];
+  logSuccessBatch([{ status: 'ok', url: 'https://example.test/a.git', at: 'HEAD', read: 2, of: 2, plugins: ['p1', 'p2'] }], line => single.push(line));
+  assert.equal(single.length, 1);
+  assert.match(single[0]!, /\[ck op=plugin-text status=ok repo=https:\/\/example\.test\/a\.git ref=HEAD read=2 of=2 plugins=p1,p2\]$/);
+
+  const mixed: string[] = [];
+  logSuccessBatch([
+    { status: 'ok', url: 'https://example.test/a.git', at: 'HEAD', read: 1, of: 1, plugins: ['p1'] },
+    { status: 'ok', url: 'https://example.test/b.git', at: 'abc123', read: 2, of: 2, plugins: ['p2', 'p3'] },
+    { status: 'recovered', url: 'https://example.test/c.git', at: 'HEAD', read: 1, of: 1, plugins: ['p4'] },
+  ], line => mixed.push(line));
+  assert.equal(mixed.length, 2);
+  assert.match(mixed[0]!, /read 2 repositories \(3 plugins\)\. \[ck op=plugin-text status=ok repos=https:\/\/example\.test\/a\.git\|HEAD,https:\/\/example\.test\/b\.git\|abc123\]$/);
+  assert.match(mixed[1]!, /recovered https:\/\/example\.test\/c\.git at HEAD: read 1 of 1 plugin\. \[ck op=plugin-text status=recovered repo=https:\/\/example\.test\/c\.git ref=HEAD read=1 of=1 plugins=p4\]$/);
+
+  const twentyOne: string[] = [];
+  const entries = Array.from({ length: 21 }, (_, i) => ({ status: 'recovered' as const, url: `https://example.test/r${i}.git`, at: 'HEAD', read: 1, of: 1, plugins: [`p${i}`] }));
+  logSuccessBatch(entries, line => twentyOne.push(line));
+  assert.equal(twentyOne.length, 2, '21 repos split into 20 + 1 chunk');
+  assert.match(twentyOne[0]!, /recovered 20 repositories \(20 plugins\)\./);
+  assert.match(twentyOne[1]!, /recovered 1 repository \(1 plugin\)\./);
+});
+
+test('Probe and command-output boundaries report exact truncated output without misclassifying leaked refs or inferring repository size', { skip: noPosix }, async () => {
+  const w = await world();
+  try {
+    // 1. Probe output boundary with leaked refs ending in fix-404 and access-denied (keeping original `ls-remote -- url HEAD`).
+    const branchPin = await commit(join(w.base, 'src/branchheavy'), {
+      'skills/fix-404/SKILL.md': '---\nname: fix-404\ndescription: Fixes 404 handling.\n---\n' + 'x'.repeat(2048) + '\n',
+    });
+    const branchUpdates = Array.from({ length: 120 }, (_, i) => `create refs/heads/topic-${i}-fix-404-access-denied ${branchPin}`).join('\n') + '\n';
+    execFileSync('git', ['-C', join(w.base, 'src/branchheavy'), 'update-ref', '--stdin'], { input: branchUpdates });
+    w.serve('branchheavy');
+    const probeMeasure = await runGit(['ls-remote', '--', 'https://example.test/branchheavy.git', 'HEAD'], 15_000, { env: { GIT_TRACE_PACKET: '1' } });
+    assert.equal(probeMeasure.code, 0);
+    const exactProbe = probeMeasure.stderr.length;
+    assert.ok(exactProbe > 8000, `expected sizable probe stderr, got ${exactProbe}`);
+    await put(join(w.market, '.claude-plugin/marketplace.json'), JSON.stringify({ name: 'made-up', plugins: [
+      { name: 'branch-heavy', source: { source: 'url', url: 'https://example.test/branchheavy.git', sha: branchPin } },
+    ] }));
+    // Within probe cap: succeeds cleanly.
+    let okProbeEnds = 0;
+    const okProbeViews: PluginTextView[] = [];
+    const okProbeJob = pluginTextJob({
+      dataDir: join(w.base, 'data-probe-ok'), on: () => true, listings: async () => ({ sources: [w.market], complete: true }),
+      log: () => {}, limits: { probeBytes: exactProbe + 512 },
+      changed: view => { okProbeViews.push(view); if (!view.reading) okProbeEnds++; },
+    });
+    okProbeJob.restart();
+    await until(() => okProbeEnds > 0, 'probe within cap');
+    assert.equal(okProbeViews.at(-1)?.read, 1);
+    assert.equal(okProbeViews.at(-1)?.failures, undefined);
+    await okProbeJob.stop();
+
+    // Past probe cap: fails cleanly with exact truncated packet trace, never implying no access or repository size.
+    const overflowLogs: string[] = [];
+    const overflowViews: PluginTextView[] = [];
+    let overflowEnds = 0;
+    const now0 = Date.UTC(2026, 11, 15, 16, 0, 0);
+    const probeFailJob = pluginTextJob({
+      dataDir: join(w.base, 'data-probe-over'), on: () => true, listings: async () => ({ sources: [w.market], complete: true }),
+      log: line => overflowLogs.push(line), now: () => now0, limits: { probeBytes: exactProbe - 256 },
+      changed: view => { overflowViews.push(view); if (!view.reading) overflowEnds++; },
+    });
+    probeFailJob.restart();
+    await until(() => overflowEnds > 0, 'probe overflow run');
+    const probeFailView = overflowViews.at(-1)!;
+    assert.equal(probeFailView.read, 0);
+    assert.equal(probeFailView.failures?.length, 1, 'structured failure reported on probe overflow');
+    const pf = probeFailView.failures![0]!;
+    assert.equal(pf.operation, 'Checking server capabilities');
+    assert.equal(pf.sourceLabel, 'example.test/branchheavy');
+    assert.deepEqual(pf.plugins, ['branch-heavy']);
+    assert.deepEqual(pf.truncated, { what: 'Git capability-check packet trace (stderr)', limitBytes: exactProbe - 256 });
+    assert.doesNotMatch(pf.reason, /no access|not found|sign-in|repository.*(size|large|big)/i, 'overflow with leaked fix-404/access-denied refs never implies no access or repo size');
+    assert.equal(pf.retryAt, now0 + 10 * 60_000, 'retryAt matches exact 10-minute backoff');
+    assert.ok(overflowLogs.some(line => line.includes('[ck op=plugin-text status=failed') && line.includes('cause=output-limit') && line.includes('step=probe') && line.includes('truncated=1') && line.includes('stream=stderr')), `expected structured overflow log: ${overflowLogs.join('\n')}`);
+    await probeFailJob.stop();
+
+    // 2. Command-output boundary (cat-file / ls-tree) distinct from probeBytes: exact stdout bytes succeeds, 1 byte less fails with exact operation & never says folder missing or no access.
+    const catPin = await commit(join(w.base, 'src/catbound'), {
+      'skills/fix-404/SKILL.md': '---\nname: fix-404\ndescription: Boundary skill with 404 in text.\n---\n' + 'A'.repeat(3000) + '\n',
+    });
+    w.serve('catbound');
+    await put(join(w.market, '.claude-plugin/marketplace.json'), JSON.stringify({ name: 'made-up', plugins: [
+      { name: 'cat-bound', source: { source: 'url', url: 'https://example.test/catbound.git', sha: catPin } },
+    ] }));
+    const blobId = execFileSync('git', ['-C', join(w.base, 'src/catbound'), 'rev-parse', `${catPin}:skills/fix-404/SKILL.md`], { encoding: 'utf8' }).trim();
+    const catExact = execFileSync('git', ['-C', join(w.base, 'src/catbound'), 'cat-file', '--batch'], { input: `${blobId}\n` }).length;
+    // Exact boundary (readBytes === catExact) succeeds.
+    let exactEnds = 0;
+    const exactViews: PluginTextView[] = [];
+    const exactJob = pluginTextJob({
+      dataDir: join(w.base, 'data-cat-exact'), on: () => true, listings: async () => ({ sources: [w.market], complete: true }),
+      log: () => {}, limits: { readBytes: catExact },
+      changed: view => { exactViews.push(view); if (!view.reading) exactEnds++; },
+    });
+    exactJob.restart();
+    await until(() => exactEnds > 0, 'exact cat-file boundary');
+    assert.equal(exactViews.at(-1)?.read, 1, 'exact readBytes boundary succeeds');
+    await exactJob.stop();
+
+    // One byte under exact boundary (readBytes === catExact - 1) fails with Reading plugin files and output-limit.
+    let overEnds = 0;
+    const overViews: PluginTextView[] = [];
+    const overLogs: string[] = [];
+    const overJob = pluginTextJob({
+      dataDir: join(w.base, 'data-cat-over'), on: () => true, listings: async () => ({ sources: [w.market], complete: true }),
+      log: line => overLogs.push(line), now: () => now0, limits: { readBytes: catExact - 1 },
+      changed: view => { overViews.push(view); if (!view.reading) overEnds++; },
+    });
+    overJob.restart();
+    await until(() => overEnds > 0, '1-byte-over cat-file boundary');
+    const ov = overViews.at(-1)!;
+    assert.equal(ov.read, 0);
+    assert.equal(ov.failures?.length, 1);
+    assert.equal(ov.failures![0]!.operation, 'Reading plugin files');
+    assert.deepEqual(ov.failures![0]!.truncated, { what: 'Git plugin-file content output (stdout)', limitBytes: catExact - 1 });
+    assert.doesNotMatch(ov.failures![0]!.reason, /no access|not found|folder is not in the repository|repository.*(size|large|big)/i);
+    assert.ok(overLogs.some(line => line.includes('cause=output-limit') && line.includes('step=read-files') && line.includes('stream=stdout')));
+    await overJob.stop();
+
+    // ls-tree overflow never falsely reports "its folder is not in the repository at that commit".
+    const treeExact = execFileSync('git', ['-C', join(w.base, 'src/catbound'), 'ls-tree', '-r', '-z', catPin]).length;
+    let treeEnds = 0;
+    const treeViews: PluginTextView[] = [];
+    const treeJob = pluginTextJob({
+      dataDir: join(w.base, 'data-tree-over'), on: () => true, listings: async () => ({ sources: [w.market], complete: true }),
+      log: () => {}, now: () => now0, limits: { readBytes: treeExact - 1 },
+      changed: view => { treeViews.push(view); if (!view.reading) treeEnds++; },
+    });
+    treeJob.restart();
+    await until(() => treeEnds > 0, 'ls-tree overflow');
+    const tv = treeViews.at(-1)!;
+    assert.equal(tv.read, 0);
+    assert.equal(tv.failures?.[0]?.operation, 'Listing plugin files');
+    assert.deepEqual(tv.failures?.[0]?.truncated, { what: 'Git file-listing output (stdout)', limitBytes: treeExact - 1 });
+    assert.doesNotMatch(tv.failures?.[0]?.reason ?? '', /folder is not in the repository|no access/i);
+    await treeJob.stop();
+  } finally { await w.close(); }
+});
+
+test('Ambiguous access/missing failure, partial progress across restart, manual retry, automatic retry and post-recovery counts', { skip: noPosix }, async () => {
+  const w = await world();
+  try {
+    let clock = Date.UTC(2026, 11, 15, 16, 0, 0);
+    await w.writeMarket(w.pin, [
+      { name: 'sumup-skills', source: { source: 'url', url: 'https://example.test/sumup-skills.git' } },
+    ]);
+    // Session 1: tools and solo temporarily return 502 while missing and sumup-skills return 404 -> only in-marketplace "inside" succeeds (1 of 5).
+    w.proxy.failNext.set('tools.git', 0);
+    w.proxy.failNext.set('solo.git', 0);
+    const s1 = jobOver(w.dataDir, () => [w.market], () => clock);
+    await s1.run();
+    const v1 = s1.views.at(-1)!;
+    assert.equal(v1.read, 1);
+    assert.equal(v1.of, 5);
+    assert.equal(v1.failures?.length, 4);
+    const sumupFail = v1.failures!.find(f => f.sourceLabel === 'example.test/sumup-skills')!;
+    assert.ok(sumupFail, 'sumup-skills failure reported');
+    assert.equal(sumupFail.operation, 'Checking server capabilities');
+    assert.match(sumupFail.reason, /No access, or no repository there: the server doesn’t say which/);
+    assert.equal(sumupFail.retryAt, clock + 10 * 60_000);
+    assert.ok(s1.logs.some(line => line.includes('[ck op=plugin-text status=summary read=1 of=5 failed=4]')));
+    // Turning off clears retryAt so UI never claims an active schedule while off.
+    s1.switch(false);
+    await s1.job.stop();
+    const offView = s1.job.view();
+    assert.ok(offView.failures?.every(f => f.retryAt === undefined), 'no retryAt while off');
+
+    // Session 2 (restart on same dataDir): tools & solo recover (observing partial progress while solo is held), missing & sumup-skills still fail -> 3 of 5.
+    w.proxy.hold = 'solo.git';
+    const s2 = jobOver(w.dataDir, () => [w.market], () => clock);
+    s2.job.restart();
+    await until(() => s2.text('alpha') !== undefined && w.proxy.waiting.length > 0, 'partial progress: alpha recovered while solo held');
+    assert.equal(s2.job.view().reading, true);
+    assert.equal(s2.job.view().read, 2, 'partial progress counts inside + recovered alpha');
+    const beforeS2End = s2.ended();
+    w.proxy.release();
+    await until(() => s2.ended() > beforeS2End, 'restart run end');
+    const v2 = s2.views.at(-1)!;
+    assert.equal(v2.read, 3);
+    assert.equal(v2.of, 5);
+    assert.deepEqual(v2.failures?.map(f => f.sourceLabel).sort(), ['example.test/missing', 'example.test/sumup-skills']);
+    assert.ok(s2.logs.some(line => line.includes('tools.git') && line.includes('status=ok')), 'cross-restart success logged per repo');
+    assert.ok(s2.logs.some(line => line.includes('[ck op=plugin-text status=summary read=3 of=5 failed=2]')));
+
+    // Manual retry() within the 10-minute wait: missing.git recovers while sumup-skills still fails (backoff doubles to 20 min).
+    await commit(join(w.base, 'src/missing'), { 'skills/found-again/SKILL.md': '---\nname: found-again\ndescription: Recovered.\n---\n' });
+    w.serve('missing');
+    // Hold missing.git during retry so we also verify trying omits stale retryAt while a retry fetch is in flight.
+    w.proxy.hold = 'missing.git';
+    const beforeRetry = s2.ended();
+    s2.job.retry();
+    await until(() => w.proxy.waiting.length > 0, 'retry fetch held');
+    const retryingView = s2.job.view();
+    assert.equal(retryingView.reading, true);
+    assert.equal(retryingView.failures?.find(f => f.sourceLabel === 'example.test/missing')?.retryAt, undefined, 'retryAt omitted while retrying');
+    w.proxy.release();
+    await until(() => s2.ended() > beforeRetry, 'manual retry run end');
+    const v3 = s2.views.at(-1)!;
+    assert.equal(v3.read, 4);
+    assert.equal(v3.of, 5);
+    assert.deepEqual(v3.failures?.map(f => f.sourceLabel), ['example.test/sumup-skills']);
+    assert.equal(v3.failures![0]!.retryAt, clock + 20 * 60_000, 'second failure doubles backoff to 20 minutes');
+    assert.ok(s2.logs.some(line => line.includes('missing.git') && line.includes('status=recovered')), 'same-session recovery logged');
+
+    // Automatic timer retry once clock passes retryAt: sumup-skills recovers by itself -> 5 of 5, zero failures.
+    await commit(join(w.base, 'src/sumup-skills'), { 'skills/payments/SKILL.md': '---\nname: payments\ndescription: Payments.\n---\n' });
+    w.serve('sumup-skills');
+    const beforeAuto = s2.ended();
+    clock += 20 * 60_000 - 1000;
+    // Start a clean non-fresh check (restart(false) preserves waits): sumup-skills waits 1s, then plan() fires automatically.
+    s2.job.restart(false);
+    await until(() => s2.ended() > beforeAuto, 'pre-timer check ends');
+    assert.equal(s2.job.view().read, 4, 'still waiting 1s before automatic timer fires');
+    clock += 2000;
+    await until(() => s2.job.view().read === 5 && !s2.job.view().reading, 'automatic timer retry recovers sumup-skills');
+    const v4 = s2.views.at(-1)!;
+    assert.deepEqual(v4, { read: 5, of: 5, elsewhere: 4, reading: false, on: true });
+    assert.equal(v4.failures, undefined);
+    assert.equal(s2.job.texts().length, 5);
+    assert.equal((await saved(w.dataDir)).length, 5);
+    assert.ok(s2.logs.some(line => line.includes('sumup-skills.git') && line.includes('status=recovered')));
+    assert.ok(s2.logs.some(line => line.includes('[ck op=plugin-text status=summary read=5 of=5 failed=0]')));
+    // retry(true) is a no-op when nothing is waiting or running.
+    const endsWhenClean = s2.ended();
+    s2.job.retry(true);
+    await new Promise(done => setTimeout(done, 80));
+    assert.equal(s2.ended(), endsWhenClean, 'retry(true) does nothing once all reads recovered');
+    await s2.job.stop();
+  } finally { await w.close(); }
+});
+
+test('repoLabel and formatByteLimit format GitHub/custom repos and 4 MB vs 32 MB limits cleanly', () => {
+  assert.equal(repoLabel('https://github.com/SAP/open-ux-tools.git'), 'SAP/open-ux-tools');
+  assert.equal(repoLabel('https://github.com/sumup/sumup-skills.git'), 'sumup/sumup-skills');
+  assert.equal(repoLabel('https://example.test/team/plugins.git'), 'example.test/team/plugins');
+  assert.equal(formatByteLimit(4 * 1024 * 1024), '4 MB');
+  assert.equal(formatByteLimit(32 * 1024 * 1024), '32 MB');
+  assert.equal(formatByteLimit(16 * 1024), '16 KB');
+  assert.equal(formatByteLimit(4095), '4095 bytes');
+});
+
+test('Partial recovery within one multi-plugin repository clears only succeeded plugins and logs partial=1', { skip: noPosix }, async () => {
+  const w = await world();
+  try {
+    await put(join(w.market, '.claude-plugin/marketplace.json'), JSON.stringify({ name: 'made-up', plugins: [
+      { name: 'alpha', source: { source: 'url', url: 'https://example.test/tools.git', path: 'plugins/alpha', sha: w.pin } },
+      { name: 'absent', source: { source: 'url', url: 'https://example.test/tools.git', path: 'plugins/absent', sha: w.pin } },
+    ] }));
+    // Run 1: whole repo fails with 502 -> 1 grouped failure for both plugins.
+    w.proxy.failNext.set('tools.git', 0);
+    const kept = jobOver(w.dataDir, () => [w.market]);
+    await kept.run();
+    const v1 = kept.views.at(-1)!;
+    assert.equal(v1.read, 0);
+    assert.equal(v1.failures?.length, 1);
+    assert.deepEqual(v1.failures![0]!.plugins, ['absent', 'alpha']);
+    // Run 2 (retry): alpha succeeds, absent fails list-folder.
+    const before = kept.ended();
+    kept.job.retry();
+    await until(() => kept.ended() > before, 'partial repo recovery');
+    const v2 = kept.views.at(-1)!;
+    assert.equal(v2.read, 1);
+    assert.equal(v2.of, 2);
+    assert.equal(v2.failures?.length, 1);
+    assert.deepEqual(v2.failures![0]!.plugins, ['absent']);
+    assert.equal(v2.failures![0]!.operation, 'Listing plugin files');
+    assert.ok(kept.logs.some(line => line.includes('status=recovered') && line.includes('partial=1') && line.includes('read=1 of=2')));
+    assert.ok(kept.logs.some(line => line.includes('status=failed') && line.includes('cause=missing-folder') && line.includes('plugin=absent')));
+    // Removing the broken plugin clears both its failure and its repo wait, so retry(true) becomes a no-op.
+    await put(join(w.market, '.claude-plugin/marketplace.json'), JSON.stringify({ name: 'made-up', plugins: [
+      { name: 'alpha', source: { source: 'url', url: 'https://example.test/tools.git', path: 'plugins/alpha', sha: w.pin } },
+    ] }));
+    await kept.run(() => kept.tell(true));
+    assert.deepEqual(kept.views.at(-1), { read: 1, of: 1, elsewhere: 1, reading: false, on: true });
+    const endsAfterCleanup = kept.ended();
+    kept.job.retry(true);
+    await new Promise(done => setTimeout(done, 80));
+    assert.equal(kept.ended(), endsAfterCleanup, 'removing the broken plugin pruned its wait so retry(true) is a no-op');
+    await kept.job.stop();
+  } finally { await w.close(); }
+});
+
+test('Home switch A->B->A, incomplete listing blips, and removed-plugin waits keep failures and backoff in sync', { skip: noPosix }, async () => {
+  const w = await world();
+  try {
+    const other = await lampMarket(w.base);
+    let sources = [w.market], complete = true;
+    const clock = Date.UTC(2026, 11, 15, 16, 0, 0);
+    const kept = jobOver(w.dataDir, () => sources, () => clock, () => complete);
+    await kept.run();
+    assert.equal(kept.job.view().read, 3);
+    assert.deepEqual(kept.job.view().failures?.map(f => f.sourceLabel), ['example.test/missing']);
+    const initialRetryAt = kept.job.view().failures![0]!.retryAt;
+    assert.equal(initialRetryAt, clock + 10 * 60_000);
+
+    // Incomplete listing blip: neither kept text, failures, nor waits are dropped.
+    complete = false;
+    sources = [];
+    await kept.run(() => kept.tell(false));
+    complete = true;
+    sources = [w.market];
+    const askedBeforeBlipReturn = w.proxy.asked.get('missing.git');
+    await kept.run(() => kept.tell(false));
+    assert.equal(w.proxy.asked.get('missing.git'), askedBeforeBlipReturn, 'wait preserved across incomplete listing');
+    assert.equal(kept.job.view().read, 3);
+    assert.deepEqual(kept.job.view().failures?.map(f => f.sourceLabel), ['example.test/missing']);
+    assert.equal(kept.job.view().failures![0]!.retryAt, initialRetryAt, 'failure and retry time preserved after incomplete blip');
+
+    // Home switch A -> B -> A within backoff window: switch to B clears A's kept text, failures and waits; return to A never silently hides unread failure.
+    sources = [other];
+    await kept.run();
+    assert.equal(kept.job.view().read, 1);
+    assert.equal(kept.job.view().failures, undefined);
+    const endsOnB = kept.ended();
+    kept.job.retry(true);
+    await new Promise(done => setTimeout(done, 80));
+    assert.equal(kept.ended(), endsOnB, 'waits from home A were pruned on switch to home B');
+    sources = [w.market];
+    await kept.run();
+    assert.equal(kept.job.view().read, 3);
+    assert.equal(kept.job.view().of, 4);
+    assert.deepEqual(kept.job.view().failures?.map(f => f.sourceLabel), ['example.test/missing']);
+    assert.equal(kept.job.view().failures![0]!.retryAt, clock + 10 * 60_000, 'returning to home A starts fresh 10-minute backoff with full failure UI');
+    // Home switch A -> B (with an unrelated unreadable catalog in B) -> A: complete listing in B still prunes A's waits so return to A probes fresh.
+    const brokenMarket = join(w.base, 'broken-market');
+    await put(join(brokenMarket, '.claude-plugin/marketplace.json'), '{ broken');
+    sources = [brokenMarket];
+    await kept.run();
+    assert.equal(kept.job.view().failures, undefined);
+    const endsOnBrokenB = kept.ended();
+    kept.job.retry(true);
+    await new Promise(done => setTimeout(done, 80));
+    assert.equal(kept.ended(), endsOnBrokenB, 'home A waits pruned even when home B has an unrelated unreadable catalog');
+    const askedBeforeBrokenReturn = w.proxy.asked.get('missing.git')!;
+    sources = [w.market];
+    await kept.run();
+    assert.ok(w.proxy.asked.get('missing.git')! > askedBeforeBrokenReturn, 'returning from home B probes missing.git fresh');
+    assert.equal(kept.job.view().failures?.[0]?.retryAt, clock + 10 * 60_000, 'fresh 10-minute backoff after returning from home B');
+    await kept.job.stop();
+  } finally { await w.close(); }
+});
+
+test('A working sibling in the same repository preserves another plugin’s backoff wait and logs status=ok, not recovered', { skip: noPosix }, async () => {
+  const w = await world();
+  try {
+    const clock = Date.UTC(2026, 11, 15, 16, 0, 0);
+    await put(join(w.market, '.claude-plugin/marketplace.json'), JSON.stringify({ name: 'made-up', plugins: [
+      { name: 'absent', source: { source: 'url', url: 'https://example.test/tools.git', path: 'plugins/absent', sha: w.pin } },
+    ] }));
+    let sources = [w.market];
+    const kept = jobOver(w.dataDir, () => sources, () => clock);
+    await kept.run();
+    assert.equal(kept.job.view().failures?.[0]?.retryAt, clock + 10 * 60_000);
+    // Manual retry doubles absent's backoff to 20 minutes.
+    const beforeDouble = kept.ended();
+    kept.job.retry();
+    await until(() => kept.ended() > beforeDouble, 'absent doubles backoff');
+    assert.equal(kept.job.view().failures?.[0]?.retryAt, clock + 20 * 60_000);
+
+    // Non-fresh listing adds a marketplace with working sibling alpha in the same repo/pin.
+    const siblingMarket = join(w.base, 'sibling-market');
+    await put(join(siblingMarket, '.claude-plugin/marketplace.json'), JSON.stringify({ name: 'sibling', plugins: [
+      { name: 'alpha', source: { source: 'url', url: 'https://example.test/tools.git', path: 'plugins/alpha', sha: w.pin } },
+    ] }));
+    sources = [w.market, siblingMarket];
+    const logsBeforeSibling = kept.logs.length;
+    await kept.run(() => kept.tell(false));
+    assert.equal(kept.job.view().read, 1);
+    assert.equal(kept.job.view().of, 2);
+    assert.equal(kept.job.view().failures?.length, 1);
+    assert.deepEqual(kept.job.view().failures![0]!.plugins, ['absent']);
+    assert.equal(kept.job.view().failures![0]!.retryAt, clock + 20 * 60_000, 'alpha’s success preserves absent’s 20-minute backoff wait');
+    const siblingLogs = kept.logs.slice(logsBeforeSibling);
+    assert.ok(siblingLogs.some(line => line.includes('status=ok') && line.includes('plugins=alpha')), `expected status=ok for new sibling alpha: ${siblingLogs.join('\n')}`);
+    assert.ok(!siblingLogs.some(line => line.includes('status=recovered')), `new sibling alpha must not log status=recovered: ${siblingLogs.join('\n')}`);
+    await kept.job.stop();
+  } finally { await w.close(); }
+});
+
+test('retry(true) during an active run and retry() arriving while keep() awaits a replacement listing do not lose the queued retry', { skip: noPosix }, async () => {
+  const w = await world();
+  try {
+    const clock = Date.UTC(2026, 11, 15, 16, 0, 0);
+    // Make a big second marketplace so listed() takes a few milliseconds to parse while keep() awaits listing().
+    const slow = join(w.base, 'slow'), slowPlugins: object[] = [];
+    for (let i = 0; i < 200; i++) {
+      slowPlugins.push({ name: `s${i}`, source: `./p${i}` });
+      await put(join(slow, `p${i}/skills/sk${i}/SKILL.md`), `---\nname: sk${i}\ndescription: Skill ${i}.\n---\n`);
+    }
+    await put(join(slow, '.claude-plugin/marketplace.json'), JSON.stringify({ name: 'slow', plugins: slowPlugins }));
+    await put(join(w.market, '.claude-plugin/marketplace.json'), JSON.stringify({ name: 'made-up', plugins: [
+      { name: 'absent', source: { source: 'url', url: 'https://example.test/tools.git', path: 'plugins/absent', sha: w.pin } },
+    ] }));
+    let sources = [w.market];
+    const kept = jobOver(w.dataDir, () => sources, () => clock);
+    // Hold tools.git on the fetch, swap in the slow replacement listing, release so keep() awaits listing(), and fire retry(true) during the active run.
+    w.proxy.hold = 'tools.git';
+    kept.job.restart();
+    await until(() => w.proxy.waiting.length > 0, 'tools.git held for absent');
+    sources = [w.market, slow];
+    kept.tell(false);
+    // Fix absent's path on disk? Keep it absent so we observe whether the queued retry runs a second fetch immediately after the superseded failure.
+    const beforeEnd = kept.ended();
+    w.proxy.release();
+    kept.job.retry(true);
+    await until(() => kept.ended() > beforeEnd && !kept.job.view().reading, 'run with retry(true) during active fetch ends');
+    // First attempt was superseded by retry(true), so tools.git ran a second probe/fetch immediately and armed only 10 min (tries=1, not 20 min).
+    assert.ok(w.proxy.asked.get('tools.git')! >= 4, `expected retry(true) to trigger a second fetch, got ${w.proxy.asked.get('tools.git')} requests`);
+    assert.equal(kept.job.view().failures?.[0]?.retryAt, clock + 10 * 60_000, 'superseded failure did not double-increment tries');
+    await kept.job.stop();
+  } finally { await w.close(); }
+});
+
+test('Mixed multi-plugin unread and kept-text refresh failures report exact separated counts and kept flags', { skip: noPosix }, async () => {
+  const w = await world();
+  try {
+    let clock = Date.UTC(2026, 11, 15, 16, 0, 0);
+    await put(join(w.market, '.claude-plugin/marketplace.json'), JSON.stringify({ name: 'made-up', plugins: [
+      { name: 'solo', source: { source: 'url', url: 'https://example.test/solo.git' } },
+    ] }));
+    const kept = jobOver(w.dataDir, () => [w.market], () => clock);
+    await kept.run();
+    assert.equal(kept.job.view().read, 1);
+
+    // 25 hours later: solo fails its daily refresh (kept text preserved), while missing.git adds 2 unread plugins -> 1 of 3 read, 2 unread, 1 refresh-failed.
+    clock += 25 * 60 * 60_000;
+    await put(join(w.market, '.claude-plugin/marketplace.json'), JSON.stringify({ name: 'made-up', plugins: [
+      { name: 'solo', source: { source: 'url', url: 'https://example.test/solo.git' } },
+      { name: 'gone-a', source: { source: 'url', url: 'https://example.test/missing.git', path: 'a' } },
+      { name: 'gone-b', source: { source: 'url', url: 'https://example.test/missing.git', path: 'b' } },
+    ] }));
+    w.proxy.failNext.set('solo.git', 0);
+    await kept.run(() => kept.tell(true));
+    const v = kept.job.view();
+    assert.equal(v.read, 1);
+    assert.equal(v.of, 3);
+    assert.equal(v.failures?.length, 2);
+    const missingFail = v.failures!.find(f => f.sourceLabel === 'example.test/missing')!;
+    const soloFail = v.failures!.find(f => f.sourceLabel === 'example.test/solo')!;
+    assert.deepEqual(missingFail.plugins, ['gone-a', 'gone-b']);
+    assert.equal(missingFail.kept, undefined);
+    assert.deepEqual(soloFail.plugins, ['solo']);
+    assert.equal(soloFail.kept, true);
+    assert.ok(kept.logs.some(line => line.includes('read 1 of 3 plugins (2 couldn’t be read, 1 couldn’t be refreshed). [ck op=plugin-text status=summary read=1 of=3 failed=3]')), `unexpected summary log: ${kept.logs.join('\n')}`);
+    await kept.job.stop();
+  } finally { await w.close(); }
+});
+
+test('Refresh during an active fetch keeps a post-Refresh failure backoff, while retry() supersedes pre-retry failures and restart(true) clears waits', { skip: noPosix }, async () => {
+  const w = await world();
+  try {
+    const clock = Date.UTC(2026, 11, 15, 16, 0, 0);
+    await put(join(w.market, '.claude-plugin/marketplace.json'), JSON.stringify({ name: 'made-up', plugins: [
+      { name: 'alpha', source: { source: 'url', url: 'https://example.test/tools.git', path: 'plugins/alpha', sha: w.pin } },
+    ] }));
+    const kept = jobOver(w.dataDir, () => [w.market], () => clock);
+
+    // 1. Refresh (`listed(next, true)`) while tools.git is held on request 1 and its 2nd probe request will 502: its new 10-minute wait must NOT be double-cleared by the queued pass.
+    w.proxy.hold = 'tools.git';
+    w.proxy.failNext.set('tools.git', 1);
+    kept.job.restart();
+    await until(() => w.proxy.waiting.length > 0, 'tools.git held before Refresh');
+    kept.tell(true);
+    const beforeRefreshEnd = kept.ended();
+    w.proxy.release();
+    await until(() => kept.ended() > beforeRefreshEnd, 'post-Refresh run ends');
+    const askedAfterRefresh = w.proxy.asked.get('tools.git')!;
+    assert.equal(askedAfterRefresh, 2, 'post-Refresh failure is not immediately re-fetched (only the probe’s two requests)');
+    assert.equal(kept.job.view().failures?.[0]?.retryAt, clock + 10 * 60_000, 'first wait remains 10 minutes');
+
+    // 2. restart(true) clears the 10-minute wait immediately while keeping tries (next failure doubles to 20 minutes).
+    w.proxy.failNext.set('tools.git', askedAfterRefresh);
+    const beforeFreshRestart = kept.ended();
+    kept.job.restart(true);
+    await until(() => kept.ended() > beforeFreshRestart, 'fresh restart run ends');
+    const askedAfterFreshRestart = w.proxy.asked.get('tools.git')!;
+    assert.equal(askedAfterFreshRestart, askedAfterRefresh + 1, 'restart(true) cleared wait and tried immediately');
+    assert.equal(kept.job.view().failures?.[0]?.retryAt, clock + 20 * 60_000, 'second failure doubles wait to 20 minutes');
+
+    // 3. retry() while a pre-retry fetch is held on request 1 and its 2nd probe request fails 502: the superseded failure does not arm a wait, so the queued retry pass immediately reads tools.git cleanly.
+    w.proxy.hold = 'tools.git';
+    w.proxy.failNext.set('tools.git', askedAfterFreshRestart + 1);
+    kept.job.restart(true);
+    await until(() => w.proxy.waiting.length > 0, 'tools.git held before retry()');
+    kept.job.retry();
+    const beforeRetryEnd = kept.ended();
+    w.proxy.release();
+    await until(() => kept.ended() > beforeRetryEnd && !kept.job.view().reading, 'superseded failure followed by retry pass');
+    assert.equal(kept.job.view().read, 1, 'queued retry pass succeeded without being blocked by superseded failure');
+    assert.equal(kept.job.view().failures, undefined);
+    await kept.job.stop();
+  } finally { await w.close(); }
+});
+
+test('Shared later blob overflow in a multi-plugin repository preserves earlier per-plugin folder diagnoses', { skip: noPosix }, async () => {
+  const w = await world();
+  try {
+    const bigPin = await commit(join(w.base, 'src/mixed'), {
+      'plugins/big/skills/large/SKILL.md': '---\nname: large\ndescription: Large text.\n---\n' + 'Z'.repeat(4000) + '\n',
+    });
+    w.serve('mixed');
+    await put(join(w.market, '.claude-plugin/marketplace.json'), JSON.stringify({ name: 'made-up', plugins: [
+      { name: 'absent', source: { source: 'url', url: 'https://example.test/mixed.git', path: 'plugins/absent', sha: bigPin } },
+      { name: 'big', source: { source: 'url', url: 'https://example.test/mixed.git', path: 'plugins/big', sha: bigPin } },
+    ] }));
+    const blobId = execFileSync('git', ['-C', join(w.base, 'src/mixed'), 'rev-parse', `${bigPin}:plugins/big/skills/large/SKILL.md`], { encoding: 'utf8' }).trim();
+    const catExact = execFileSync('git', ['-C', join(w.base, 'src/mixed'), 'cat-file', '--batch'], { input: `${blobId}\n` }).length;
+    const views: PluginTextView[] = [];
+    let ends = 0;
+    const job = pluginTextJob({
+      dataDir: join(w.base, 'data-mixed'), on: () => true, listings: async () => ({ sources: [w.market], complete: true }),
+      log: () => {}, limits: { readBytes: catExact - 1 },
+      changed: view => { views.push(view); if (!view.reading) ends++; },
+    });
+    job.restart();
+    await until(() => ends > 0, 'mixed multi-plugin run ends');
+    const failures = views.at(-1)!.failures ?? [];
+    assert.equal(failures.length, 2, 'each plugin keeps its own diagnosis');
+    const absentFail = failures.find(f => f.plugins.includes('absent'))!;
+    const bigFail = failures.find(f => f.plugins.includes('big'))!;
+    assert.equal(absentFail.operation, 'Listing plugin files');
+    assert.match(absentFail.reason, /folder is not in the repository/);
+    assert.equal(absentFail.truncated, undefined);
+    assert.equal(bigFail.operation, 'Reading plugin files');
+    assert.deepEqual(bigFail.truncated, { what: 'Git plugin-file content output (stdout)', limitBytes: catExact - 1 });
+    await job.stop();
+  } finally { await w.close(); }
+});
+
+test('Unpinned daily refresh failure keeps earlier text, reports failed=1 in summary log, and avoids 0/0 flash on re-list', { skip: noPosix }, async () => {
+  const w = await world();
+  try {
+    let clock = Date.UTC(2026, 11, 15, 16, 0, 0);
+    await put(join(w.market, '.claude-plugin/marketplace.json'), JSON.stringify({ name: 'made-up', plugins: [
+      { name: 'solo', source: { source: 'url', url: 'https://example.test/solo.git' } },
+    ] }));
+    const kept = jobOver(w.dataDir, () => [w.market], () => clock);
+    await kept.run();
+    assert.equal(kept.job.view().read, 1);
+    assert.equal(kept.job.view().of, 1);
+
+    // One day later, solo.git fails refresh (502): earlier text stays kept, failure surfaces, and summary logs failed=1 with refresh prose.
+    clock += 25 * 60 * 60_000;
+    w.proxy.failNext.set('solo.git', 0);
+    const viewsBefore = kept.views.length;
+    await kept.run(() => kept.tell(true));
+    assert.ok(kept.views.slice(viewsBefore).every(v => v.of === 1), 'lastDone prevents a 0/0 flash while re-parsing the listing');
+    const finalView = kept.job.view();
+    assert.equal(finalView.read, 1);
+    assert.equal(finalView.of, 1);
+    assert.equal(finalView.failures?.length, 1);
+    assert.equal(finalView.failures![0]!.sourceLabel, 'example.test/solo');
+    assert.ok(kept.logs.some(line => line.includes('couldn’t be refreshed') && line.includes('[ck op=plugin-text status=summary read=1 of=1 failed=1]')), `expected failed=1 refresh summary: ${kept.logs.join('\n')}`);
+    await kept.job.stop();
+  } finally { await w.close(); }
 });

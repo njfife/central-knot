@@ -2570,6 +2570,15 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .setting-fold-act { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
 .setting-fold-act .btn[aria-expanded="true"] { background: color-mix(in oklab, var(--accent) 14%, var(--surface)); border-color: color-mix(in oklab, var(--accent) 42%, transparent); color: var(--accent-ink); box-shadow: none; }
 .setting-fold-list > :not(.setting-fold-row) { grid-column: 1 / -1; min-width: 0; }
+.setting-plugin-text-failures { display: flex; flex-direction: column; gap: 8px; padding-top: 2px; font-size: 12px; line-height: 17px; }
+.setting-failure-item { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: 8px 10px; border: 1px solid var(--line); border-radius: 7px; background: var(--surface); }
+.setting-failure-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; min-width: 0; }
+.setting-failure-source { color: var(--ink); font-weight: 600; overflow-wrap: anywhere; }
+.setting-failure-ref { font-family: var(--mono); font-size: 11px; color: var(--ink-faint); overflow-wrap: anywhere; }
+.setting-failure-meta { color: var(--ink-soft); overflow-wrap: anywhere; }
+.setting-failure-detail { margin: 0; color: var(--ink); overflow-wrap: anywhere; }
+.setting-failure-op { font-weight: 560; }
+.setting-failure-retry { margin: 0; color: var(--ink-soft); overflow-wrap: anywhere; }
 .setting-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 /* The log under its row (Show log): as tall as its lines, so the page scrolls, never the block; a long line wraps; its text can
    be selected and copied (the body's is not). */

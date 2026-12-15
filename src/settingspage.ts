@@ -14,11 +14,10 @@ import { libraryCopyQuestion, outcomeBand } from './matrix.ts';
 import { button, fold, h, icon, infoCardId, infoMark, toggle, type Child } from './dom.ts';
 import { bandMark, itemFile, keptFile, namesMarked, pagePlace, placePanel, setFile, type FileMark } from './filepanel.ts';
 import type { IconName } from './icons.ts';
-import { DAY_MS, defaultHistoryDays, historyDayChoices } from './model.ts';
+import { clockTime, DAY_MS, dayAndTime, defaultHistoryDays, historyDayChoices, plural } from './model.ts';
 import { useLatest } from './firstsetup.ts';
 import { bulkUndoNote, takenOutEarlier, waitingForChoice, whatYesDoes, type TakenOut, type Waiting } from './setupcounts.ts';
-import { plural } from './model.ts';
-import type { AppPreferences, Appearance, HistoryDays, HistoryPrune, HistoryWindowSaved, HomeView, LogTail, PluginTextView, SignInPlace } from './types.ts';
+import type { AppPreferences, Appearance, HistoryDays, HistoryPrune, HistoryWindowSaved, HomeView, LogTail, PluginTextFailure, PluginTextView, SignInPlace } from './types.ts';
 import { addedUndo, entriesNow, everythingPlan } from './historyactions.ts';
 import { libraryWords, sentences } from './libraryrow.ts';
 import { buildWords, otherAppOffer, releasesPage, tagWords, updateStatus } from './updates.ts';
@@ -111,6 +110,8 @@ export function openSettings() {
   messages.clear();
   shortening = undefined;
   Object.assign(foldOpen, { 'taken-out': false, waiting: false });
+  pluginTextFailuresOpen = false;
+  retryingPluginText = false;
   choosingCopy = undefined;
   forgetHistoryReads();
   logAsked++;
@@ -493,19 +494,33 @@ function pluginUpdatesRow(): HTMLElement {
 
 /** How much of what plugins hold is read (plugintext.ts), as main last said; undefined until asked. */
 let textRead: PluginTextView | undefined;
-const isReadingText = (view: PluginTextView | undefined) => !!(view?.of && current?.pluginText && view.reading && view.read < view.of);
+/** Whether the Read plugin items for Find failure details fold is open: closed on each fresh visit to Settings. */
+let pluginTextFailuresOpen = false;
+/** True while a Try again request is in flight before main pushes `reading: true`, preventing rapid double-clicks from queuing two retries. */
+let retryingPluginText = false;
+const isReadingText = (view: PluginTextView | undefined) => !!(view?.of && current?.pluginText && view.reading && (view.read < view.of || !!view.failures?.length));
+const textHasAttention = (view: PluginTextView | undefined) => !!(view?.of && current?.pluginText && !isReadingText(view) && view.failures?.length);
+const failuresKey = (view: PluginTextView | undefined) => (view?.failures?.length ? JSON.stringify(view.failures) : '');
 /**
  * A new count from main: its words change in place, so a click on the page is never lost to a redraw; the page is drawn again
- * only when the download-estimate hint, the count line, or its reading state comes or goes.
+ * only when the download-estimate hint, the count line, its reading/attention state, or its failure list changes.
  */
 function showTextRead(view: PluginTextView) {
+  if (!view) return;
+  const prevFailures = failuresKey(textRead), prevReading = textRead?.reading, wasRetrying = retryingPluginText;
   textRead = view;
+  retryingPluginText = false;
+  if (!view.failures?.length) pluginTextFailuresOpen = false;
   const nextHint = textHint(view);
+  const nextFailures = failuresKey(view);
   const hint = document.getElementById('setting-plugin-text-hint');
   const notice = document.getElementById('setting-plugin-text-notice');
   const line = notice?.querySelector('.setting-message-text');
-  if (!!hint === !!nextHint && !view.of && !notice) return;
-  if (!!hint === !!nextHint && notice && line && view.of && notice.classList.contains('setting-progress') === isReadingText(view)) {
+  if (!!hint === !!nextHint && !view.of && !notice && prevFailures === nextFailures && !wasRetrying) return;
+  if (!!hint === !!nextHint && notice && line && view.of && prevFailures === nextFailures && !wasRetrying
+    && (!nextFailures || prevReading === view.reading)
+    && notice.classList.contains('setting-progress') === isReadingText(view)
+    && notice.classList.contains('setting-attention') === textHasAttention(view)) {
     if (hint && nextHint) hint.textContent = nextHint;
     line.textContent = textCoverage(view, !!current?.pluginText);
   } else if (state.page === 'settings') rerender();
@@ -517,29 +532,110 @@ async function choosePluginText(on: boolean): Promise<void> {
   const kept = current ? `Plugin items for Find are still ${current.pluginText ? 'read' : 'not read'}.` : '';
   if (await save('plugin-text', () => window.centralKnot.setPluginText(on), kept)) announce(on ? 'Central Knot reads plugin items for Find from now on.' : 'Central Knot no longer reads plugin items for Find. What it read is kept.', true);
 }
+/** Retries waiting unread plugin-text sources immediately without leaving Settings. */
+async function retryPluginText(): Promise<void> {
+  if (!current?.pluginText || textRead?.reading || retryingPluginText) return;
+  retryingPluginText = true;
+  rerender();
+  const ok = await act('plugin-text', async () => { await window.centralKnot.retryPluginText(); return undefined; },
+    () => 'Couldn’t retry reading plugin items. Try again.');
+  if (ok) {
+    announce('Trying unread plugin sources again…', true);
+  } else {
+    retryingPluginText = false;
+    rerender();
+  }
+}
 /** The first download, estimated: about 0.1 MB a plugin kept outside its marketplace (measured 2026-11-19: 26 to 29 MB on the wire for 277). */
 const firstSize = (plugins: number) => { const mb = plugins * 0.1; return mb < 1 ? 'under 1 MB' : `about ${mb < 10 ? Math.round(mb) : Math.round(mb / 5) * 5} MB`; };
 const textHint = (view: PluginTextView | undefined) => (view?.elsewhere
   ? `${view.elsewhere === 1 ? 'The one plugin outside its marketplace is' : `The ${view.elsewhere} outside their marketplace are`} downloaded once (${firstSize(view.elsewhere)}).`
   : undefined);
-/** The count: while it reads, when it is done (and how many couldn't be read), and while it is off. */
+/** Distinct failing repositories across failure entries (two per-plugin causes in one repo still count as 1 source). */
+const failedSourceCount = (failures: PluginTextFailure[]) => new Set(failures.map(item => item.source)).size;
+/** The count: while it reads, when it is done (and how many couldn't be read or refreshed), and while it is off. */
 const textCoverage = (view: PluginTextView, on: boolean) => {
   const counted = `${view.read} of ${plural(view.of, 'plugin')}`, left = view.of - view.read;
   if (!on) return `Off. What was read from ${counted} is kept.`;
-  if (view.reading && left) return `Reading: ${counted}.`;
+  if (view.reading && (left || view.failures?.length)) return `Reading: ${counted}.`;
+  const refreshFailures = view.failures?.filter(item => item.kept) ?? [];
+  if (!left && view.failures?.length) {
+    return `Read ${counted}. ${plural(failedSourceCount(view.failures), 'source')} couldn’t be refreshed (earlier text kept).`;
+  }
+  if (left && refreshFailures.length) {
+    return `Read ${counted}. ${left} couldn’t be read; ${plural(failedSourceCount(refreshFailures), 'source')} couldn’t be refreshed (earlier text kept).`;
+  }
   return `Read ${counted}.${left ? ` ${left} couldn’t be read.` : ''}`;
 };
+/** Formats a scheduled retry timestamp as clock time today ("at 4:34 PM") or day + clock time ("Dec 16 at 4:34 PM"). */
+export function formatRetryWhen(at: number, now = Date.now()): string {
+  if (at <= now + 1500) return 'shortly';
+  const iso = new Date(at).toISOString();
+  return new Date(at).toDateString() === new Date(now).toDateString() ? `at ${clockTime(iso)}` : dayAndTime(iso);
+}
+const shortRef = (at: string) => (/^[0-9a-f]{12,64}$/i.test(at) ? at.slice(0, 10) : at);
+const summarizePlugins = (plugins: string[]) => (plugins.length <= 3 ? plugins.join(', ') : `${plugins.slice(0, 3).join(', ')} +${plugins.length - 3} more`);
 
-/** Plugins: whether what they hold is read, what that downloads when plugins sit elsewhere, and how much is read. */
+/** Secondary failure details for Read plugin items for Find, folded behind one click: source, operation, reason/truncation, and actual retry schedule. */
+function pluginTextFailuresFold(view: PluginTextView | undefined, on: boolean): HTMLElement | null {
+  const failures = view?.failures;
+  if (!failures?.length) return null;
+  const sources = failedSourceCount(failures);
+  const hasRefresh = failures.some(item => item.kept);
+  const hasUnread = view!.read < view!.of || failures.some(item => !item.kept);
+  const verb = hasUnread && hasRefresh ? 'read or refreshed' : hasRefresh ? 'refreshed' : 'read';
+  const scheduled = on ? failures.map(item => item.retryAt).filter((at): at is number => typeof at === 'number') : [];
+  const earliest = scheduled.length ? Math.min(...scheduled) : undefined;
+  const tail = !on ? ' · automatic retries paused while off'
+    : (view?.reading || retryingPluginText) ? ' · reading…'
+      : earliest !== undefined ? ` · next retry ${formatRetryWhen(earliest)}` : '';
+  const label = `${plural(sources, 'source')} couldn’t be ${verb}${tail}`;
+  const retryLine = (item: PluginTextFailure) => {
+    const keptNote = item.kept ? 'Earlier text kept. ' : '';
+    if (!on) return `${keptNote}Automatic retries are off while Read plugin items for Find is off.`;
+    if (retryingPluginText) return `${keptNote}Retrying…`;
+    if (item.retryAt !== undefined) return `${keptNote}Next automatic retry ${formatRetryWhen(item.retryAt)}${current?.tray === false ? ' while Central Knot stays open' : ''}.`;
+    return view?.reading ? `${keptNote}Retrying…` : (item.kept ? 'Earlier text kept.' : undefined);
+  };
+  return fold({
+    id: 'setting-plugin-text-failures',
+    toggleId: 'setting-plugin-text-failures-toggle',
+    label,
+    open: pluginTextFailuresOpen,
+    onToggle: open => { pluginTextFailuresOpen = open; },
+    bodyClass: 'setting-plugin-text-failures',
+  }, failures.map(item => {
+    const retry = retryLine(item);
+    return h('div.setting-failure-item', {},
+      h('div.setting-failure-head', {},
+        h('strong.setting-failure-source', { title: item.source }, item.sourceLabel),
+        h('span.setting-failure-ref', { title: `${item.source} @ ${item.at}` }, `@${shortRef(item.at)}`),
+        h('span.setting-failure-meta', { title: `Plugins: ${item.plugins.join(', ')} · Marketplaces: ${item.marketplaces.join(', ')}` },
+          `${summarizePlugins(item.plugins)} · ${item.marketplaces.join(', ')}`)),
+      h('p.setting-failure-detail', {}, h('span.setting-failure-op', {}, `${item.operation}: `), item.reason),
+      retry ? h('p.setting-failure-retry', {}, retry) : null);
+  }));
+}
+
+/** Plugins: whether what they hold is read, what that downloads when plugins sit elsewhere, how much is read, and failure details/retry. */
 function pluginTextRow(): HTMLElement {
   if (!textRead) void window.centralKnot.pluginText().then(showTextRead);
+  const on = !!current?.pluginText;
   const hint = textHint(textRead);
-  const notice: RowMessage | undefined = textRead?.of ? { text: textCoverage(textRead, !!current?.pluginText), tone: isReadingText(textRead) ? 'progress' : 'info' } : undefined;
+  const tone: RowMessage['tone'] = isReadingText(textRead) ? 'progress' : textHasAttention(textRead) ? 'attention' : 'info';
+  const notice: RowMessage | undefined = textRead?.of ? { text: textCoverage(textRead, on), tone } : undefined;
   const described = [infoCardId('setting-plugin-text-info'), hint && 'setting-plugin-text-hint', notice && 'setting-plugin-text-notice'].filter(Boolean).join(' ');
-  return settingRow('plugin-text', 'Read plugin items for Find', hint,
-    toggle({ on: !!current?.pluginText, label: 'Read plugin items for Find', onchange: chosen => void choosePluginText(chosen), disabled: !current, id: 'plugin-text-on',
-      attrs: { 'aria-describedby': described, title: null } }),
-    notice, undefined, 'Keeps plugin items’ names, descriptions and first lines, so Find can search them. '
+  const switchEl = toggle({ on, label: 'Read plugin items for Find', onchange: chosen => void choosePluginText(chosen), disabled: !current, id: 'plugin-text-on',
+    attrs: { 'aria-describedby': described, title: null } });
+  const control = on && textRead?.failures?.length
+    ? h('div.setting-actions', {},
+      button({ variant: 'outline', label: 'Try again', name: 'Try reading failed plugin sources again', id: 'plugin-text-retry',
+        disabled: textRead.reading || retryingPluginText, onclick: () => void retryPluginText(),
+        attrs: { title: 'Try reading the failed plugin sources again now' } }),
+      switchEl)
+    : switchEl;
+  return settingRow('plugin-text', 'Read plugin items for Find', hint, control, notice, pluginTextFailuresFold(textRead, on),
+    'Keeps plugin items’ names, descriptions and first lines, so Find can search them. '
       + 'After the first download, only changes are fetched (daily on a branch). Any plugin that can’t be read is tried again later.');
 }
 

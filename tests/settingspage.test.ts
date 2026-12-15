@@ -22,6 +22,8 @@ let redraws = 0;
 let historyReads = 0;
 let saveHistoryImpl: (days: HistoryDays) => Promise<HistoryWindowSaved> = async days => ({ settings: { ...settings, historyDays: days }, pruned: 'done' });
 let setPluginTextImpl: (on: boolean) => Promise<AppPreferences> = async on => { settings = { ...settings, pluginText: on }; return { ...settings }; };
+let retryPluginTextImpl: () => Promise<void> = async () => {};
+let retryPluginTextCalls = 0;
 let checkPluginUpdatesImpl: () => Promise<PluginUpdatesView> = async () => pluginUpdates.view!;
 let historyEvents: HistoryEvent[] = [];
 /** History's read fails while this is true (main answers nothing). */
@@ -57,6 +59,7 @@ const api = {
   undoAdded: async (...call: unknown[]) => { undoCalls.push(call); return undoAddedImpl ? undoAddedImpl(...call) : { results: [] as unknown[], harnessWrites: 0, reloads: [] as unknown[], undid: [] as { id: string; by: string }[], passed: [] as { id: string; why: string }[] }; },
   checkPluginUpdates: () => checkPluginUpdatesImpl(),
   pluginText: async (): Promise<PluginTextView> => ({ read: 0, of: 0, elsewhere: 0, reading: false, on: true }),
+  retryPluginText: () => { retryPluginTextCalls++; return retryPluginTextImpl(); },
   onPluginTextChanged: (listener: (view: PluginTextView) => void) => { textListeners.add(listener); },
   onUpdatesChanged() {},
   onPluginUpdatesChanged() {},
@@ -70,7 +73,8 @@ const api = {
 const { dispatch } = installDom(api, { byId: id => (rendered ? findById(rendered, id) ?? null : null) });
 
 const { loadHistory, loadHome, setRenderer, showPage, state, undoAdded } = await import('../src/app.ts');
-const { historyWindowControl, loadSettings, openHistoryWindow, settingsPage } = await import('../src/settingspage.ts');
+const { coverageTitle } = await import('../src/matrix.ts');
+const { formatRetryWhen, historyWindowControl, loadSettings, openHistoryWindow, openSettings, settingsPage } = await import('../src/settingspage.ts');
 const { checkPluginsNow, checkedWords, pluginUpdates } = await import('../src/pluginupdateview.ts');
 
 const emptyKind = () => ({ tools: ['claude-cli', 'codex-cli'], items: [], library: {}, access: { allowed: true }, gate: { state: 'ready' }, problems: [], notices: [], unread: [] });
@@ -163,6 +167,175 @@ test('plugin text reading state transitions redraw once on each change and stay 
 
   onPluginText({ read: 0, of: 0, elsewhere: 0, reading: false, on: true });
   assert.equal(redraws, drawsBefore + 3);
+});
+
+test('plugin text failure fold shows operation, source, exact truncation/ambiguity, actual retry time and Try again control', async () => {
+  const savedRetry = retryPluginTextImpl;
+  const savedSettings = { ...settings };
+  try {
+    // Deterministic midnight-safe coverage of formatRetryWhen: shortly, same day, and next day.
+    const baseMorning = new Date(2025, 0, 15, 10, 0, 0).getTime();
+    assert.equal(formatRetryWhen(baseMorning + 500, baseMorning), 'shortly');
+    assert.match(formatRetryWhen(baseMorning + 10 * 60_000, baseMorning), /^at /);
+    const lateNight = new Date(2025, 0, 15, 23, 55, 0).getTime();
+    assert.match(formatRetryWhen(lateNight + 10 * 60_000, lateNight), /Jan 16/);
+
+    retryPluginTextCalls = 0;
+    const retryAt = Date.now() + 10 * 60_000;
+    const expectedWhen = formatRetryWhen(retryAt);
+    const failures = [
+      {
+        operation: 'Checking server capabilities',
+        sourceLabel: 'SAP/open-ux-tools',
+        source: 'https://github.com/SAP/open-ux-tools.git',
+        at: 'HEAD',
+        plugins: ['open-ux-tools'],
+        marketplaces: ['sap-tools'],
+        reason: 'Git capability-check packet trace (stderr) exceeded the 4 MB output limit and was cut.',
+        truncated: { what: 'Git capability-check packet trace (stderr)', limitBytes: 4 * 1024 * 1024 },
+        retryAt,
+      },
+      {
+        operation: 'Checking server capabilities',
+        sourceLabel: 'sumup/sumup-skills',
+        source: 'https://github.com/sumup/sumup-skills.git',
+        at: 'HEAD',
+        plugins: ['sumup-skills'],
+        marketplaces: ['community'],
+        reason: 'No access, or no repository there: the server doesn’t say which. Check the address and that your account can read it.',
+        retryAt,
+      },
+    ];
+    onPluginText({ read: 332, of: 334, elsewhere: 262, reading: false, on: true, failures });
+    draw();
+    assert.equal(textOf(findById(rendered, 'setting-plugin-text-notice')), 'Read 332 of 334 plugins. 2 couldn’t be read.');
+    assert.equal(findById(rendered, 'setting-plugin-text-notice')?.classList.contains('setting-attention'), true);
+    const retryBtn = findById(rendered, 'plugin-text-retry')!;
+    assert.ok(retryBtn, 'Try again control shown on-page when failures exist');
+    assert.equal(retryBtn.disabled, false);
+    const details = findById(rendered, 'setting-plugin-text-failures')!;
+    const toggle = findById(rendered, 'setting-plugin-text-failures-toggle')!;
+    assert.ok(details && toggle, 'secondary failure details live behind a closed fold');
+    assert.equal('open' in details.attrs, false);
+    assert.equal(textOf(toggle), `2 sources couldn’t be read · next retry ${expectedWhen}`);
+
+    // Open fold: verify source, operation, exact truncation (no repo-size inference), ambiguity, and retry time.
+    (details as unknown as { ontoggle?: (event: { currentTarget: { open: boolean } }) => void }).ontoggle?.({ currentTarget: { open: true } });
+    draw();
+    assert.equal('open' in findById(rendered, 'setting-plugin-text-failures')!.attrs, true);
+    const bodyText = textOf(findById(rendered, 'setting-plugin-text-failures')!);
+    assert.match(bodyText, /SAP\/open-ux-tools/);
+    assert.match(bodyText, /Checking server capabilities: Git capability-check packet trace \(stderr\) exceeded the 4 MB output limit and was cut\./);
+    assert.doesNotMatch(bodyText, /repository.*(size|large|big)/i);
+    assert.match(bodyText, /sumup\/sumup-skills/);
+    assert.match(bodyText, /No access, or no repository there: the server doesn’t say which\./);
+    assert.ok(bodyText.includes(`Next automatic retry ${expectedWhen}.`), `expected retry time "${expectedWhen}" in: ${bodyText}`);
+
+    // Rapid double-click on Try again triggers IPC once, disables button and shows Retrying… immediately until main pushes.
+    let finishRetry!: () => void;
+    retryPluginTextImpl = () => new Promise<void>(resolve => { finishRetry = resolve; });
+    retryBtn.click();
+    findById(rendered, 'plugin-text-retry')!.click();
+    assert.equal(retryPluginTextCalls, 1, 'rapid double-click sends only one retry IPC');
+    assert.equal(findById(rendered, 'plugin-text-retry')?.disabled, true);
+    assert.match(textOf(findById(rendered, 'setting-plugin-text-failures')!), /Retrying…/);
+    finishRetry();
+    await new Promise(done => setTimeout(done, 0));
+    // Still guarded until onPluginTextChanged arrives from main.
+    findById(rendered, 'plugin-text-retry')!.click();
+    assert.equal(retryPluginTextCalls, 1);
+    onPluginText({ read: 332, of: 334, elsewhere: 262, reading: true, on: true, failures: failures.map(({ retryAt: _r, ...rest }) => rest) });
+    assert.equal(findById(rendered, 'plugin-text-retry')?.disabled, true);
+    assert.match(textOf(findById(rendered, 'setting-plugin-text-failures')!), /Retrying…/);
+
+    // Failed IPC re-enables Try again so user isn't stuck.
+    retryPluginTextImpl = async () => { throw new Error('ipc busy'); };
+    onPluginText({ read: 332, of: 334, elsewhere: 262, reading: false, on: true, failures });
+    draw();
+    findById(rendered, 'plugin-text-retry')!.click();
+    await new Promise(done => setTimeout(done, 0));
+    assert.equal(findById(rendered, 'plugin-text-retry')?.disabled, false);
+    retryPluginTextImpl = async () => {};
+
+    // Two failure entries in the same repository still count as 1 source, not 2.
+    onPluginText({
+      read: 3, of: 5, elsewhere: 2, reading: false, on: true,
+      failures: [
+        { ...failures[0]!, operation: 'Listing plugin files', plugins: ['p-missing'], reason: 'Its folder is not in the repository at that commit.', truncated: undefined },
+        { ...failures[0]!, operation: 'Reading plugin files', plugins: ['p-big'], reason: 'Git plugin-file content output (stdout) exceeded the 32 MB output limit and was cut.' },
+      ],
+    });
+    draw();
+    assert.equal(textOf(findById(rendered, 'setting-plugin-text-failures-toggle')), `1 source couldn’t be read · next retry ${expectedWhen}`);
+
+    // Mixed multi-plugin unread (2 unread plugins in 1 repo) + kept refresh failure (1 kept source) uses explicit `kept` flags, never a heuristic.
+    onPluginText({
+      read: 1, of: 3, elsewhere: 3, reading: false, on: true,
+      failures: [
+        { ...failures[0]!, plugins: ['gone-a', 'gone-b'] },
+        { ...failures[1]!, kept: true },
+      ],
+    });
+    draw();
+    assert.equal(textOf(findById(rendered, 'setting-plugin-text-notice')), 'Read 1 of 3 plugins. 2 couldn’t be read; 1 source couldn’t be refreshed (earlier text kept).');
+    assert.equal(textOf(findById(rendered, 'setting-plugin-text-failures-toggle')), `2 sources couldn’t be read or refreshed · next retry ${expectedWhen}`);
+    assert.ok(textOf(findById(rendered, 'setting-plugin-text-failures')!).includes(`Earlier text kept. Next automatic retry ${expectedWhen}.`));
+
+    // Without tray (closing window quits), retry line says so truthfully.
+    settings = { ...settings, tray: false };
+    await loadSettings();
+    onPluginText({ read: 332, of: 334, elsewhere: 262, reading: false, on: true, failures });
+    draw();
+    assert.match(textOf(findById(rendered, 'setting-plugin-text-failures')!), /while Central Knot stays open\./);
+
+    // When off, no Try again button and no fake retry timestamp.
+    settings = { ...settings, pluginText: false };
+    await loadSettings();
+    onPluginText({ read: 332, of: 334, elsewhere: 262, reading: false, on: false, failures: failures.map(({ retryAt: _r, ...rest }) => rest) });
+    draw();
+    assert.equal(findById(rendered, 'plugin-text-retry'), undefined);
+    assert.match(textOf(findById(rendered, 'setting-plugin-text-failures')!), /Automatic retries are off while Read plugin items for Find is off\./);
+
+    // Already-read unpinned refresh failure says earlier text is kept and fold says "couldn’t be refreshed".
+    settings = { ...settings, pluginText: true, tray: true };
+    await loadSettings();
+    onPluginText({ read: 5, of: 5, elsewhere: 1, reading: false, on: true, failures: [{ ...failures[1]!, kept: true }] });
+    draw();
+    assert.equal(textOf(findById(rendered, 'setting-plugin-text-notice')), 'Read 5 of 5 plugins. 1 source couldn’t be refreshed (earlier text kept).');
+    assert.equal(textOf(findById(rendered, 'setting-plugin-text-failures-toggle')), `1 source couldn’t be refreshed · next retry ${expectedWhen}`);
+    assert.ok(textOf(findById(rendered, 'setting-plugin-text-failures')!).includes(`Earlier text kept. Next automatic retry ${expectedWhen}.`));
+
+    // Fresh visit to Settings (openSettings) closes the failure fold again.
+    openSettings();
+    await new Promise(done => setTimeout(done, 0));
+    draw();
+    assert.equal('open' in findById(rendered, 'setting-plugin-text-failures')!.attrs, false);
+
+    // matrix.ts coverageTitle summarizes up to 3 failing sources and links the rest to Settings.
+    assert.equal(coverageTitle({ read: 5, of: 5, elsewhere: 0, reading: false, on: true }), '');
+    const fourFailures = [
+      failures[0]!,
+      failures[1]!,
+      { ...failures[1]!, sourceLabel: 'org/three', source: 'https://github.com/org/three.git' },
+      { ...failures[1]!, sourceLabel: 'org/four', source: 'https://github.com/org/four.git' },
+    ];
+    const tip = coverageTitle({ read: 330, of: 334, elsewhere: 262, reading: false, on: true, failures: fourFailures });
+    assert.match(tip, /SAP\/open-ux-tools — Checking server capabilities:/);
+    assert.match(tip, /sumup\/sumup-skills — Checking server capabilities:/);
+    assert.match(tip, /\+1 more in Settings$/);
+
+    // Full recovery clears Try again and failure fold cleanly.
+    onPluginText({ read: 334, of: 334, elsewhere: 262, reading: false, on: true });
+    assert.equal(findById(rendered, 'plugin-text-retry'), undefined);
+    assert.equal(findById(rendered, 'setting-plugin-text-failures'), undefined);
+    assert.equal(textOf(findById(rendered, 'setting-plugin-text-notice')), 'Read 334 of 334 plugins.');
+  } finally {
+    retryPluginTextImpl = savedRetry;
+    settings = savedSettings;
+    await loadSettings();
+    onPluginText({ read: 0, of: 0, elsewhere: 0, reading: false, on: true });
+    draw();
+  }
 });
 
 test('Update plugins automatically card says its schedule only while true, notes Check now while paused, and checkedWords uses the short paused line', async () => {
