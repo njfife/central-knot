@@ -44403,7 +44403,7 @@ async function skillResolveFlow() {
     await a.click('#resolve-link-link-skill-claude-cli');
     const preview = await a.text('#skills-resolve-preview') ?? '';
     check('the preview says what Apply does before it', /Applies to 4 skills/.test(preview) && /writes: /.test(preview) && /Replaces 1 link with Central Knot’s copy/.test(preview)
-      && /Moves 1 entry of .*agents\/skills into Central Knot’s keeping/.test(preview) && /until you undo it/.test(preview), preview);
+      && /Moves 1 folder of .*agents\/skills into Central Knot’s keeping/.test(preview) && /until you undo it/.test(preview), preview);
     for (const [width, height] of [[1316, 819], [860, 560]]) {
       await sizeTo(a, width, height);
       same(`the panel fits at ${width}×${height}`, await a.run(CUT_OFF), []);
@@ -44425,6 +44425,11 @@ async function skillResolveFlow() {
     same('Undo put back the shared folder whole (its time too), Pi’s list byte for byte, and Claude Code’s own tied-skill',
       [readFileSync(join(sharedDir, 'SKILL.md'), 'utf8').includes('Shared folder skill.'), statSync(sharedDir).mtimeMs === sharedAt, readFileSync(piSettings, 'utf8') === piBefore,
         readFileSync(join(claude, 'tied-skill/SKILL.md'), 'utf8').includes('Claude tied body.')], [true, true, true, true]);
+    // Each copy came back at its own time: Claude Code's is still the newer of newer-skill, and tied-skill's copies still tie.
+    const options = key => a.run(`[...document.getElementById('resolve-copy-${key}')?.options ?? []].map(o => o.textContent)`);
+    check('after Undo, newer-skill’s newer copy is still Claude Code’s, and tied-skill still waits for a choice',
+      (await options('newer-skill')).some(text => /^Use Claude.*\(newer\)/.test(text)) && !(await options('tied-skill')).some(text => /\(newer\)/.test(text))
+        && /Needs a choice/.test(await a.text('[data-resolve-key="tied-skill"]') ?? ''), [await options('newer-skill'), await options('tied-skill')]);
     if (shots) await shotAt(a, 'skill-resolve-undone-1316-light', [1316, 819], 'light');
     same('no page errors', a.pageErrors, []);
   } finally { await a.quit(); }

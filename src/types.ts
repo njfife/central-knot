@@ -140,7 +140,7 @@ export interface DesktopApi {
   /** Resolve skills' Apply: each skill's steps as previewed, a skill that changed since left alone (skilltakeover.ts resolveSkills). */
   resolveSkills(items: SkillResolvePlanItem[], resume: boolean, home: string): Promise<SkillResolveResult>;
   /** Resolve skills' Undo: each skill's History entries undone newest first, stopping at a skill's first that can't be (skilltakeover.ts undoResolution). */
-  undoSkillResolution(eventIds: string[], home: string): Promise<SkillUndoResolveResult>;
+  undoSkillResolution(skills: SkillResolveSteps[], home: string): Promise<SkillUndoResolveResult>;
   /** One version of a skill: its SKILL.md and the names of its other files (skills.ts skillVersion). */
   skillVersion(key: string, hash: string): Promise<{ skill: string; files: string[] } | null>;
   /** One regular file of a stored skill version, with every regular file of its folder (skills.ts skillVersionFile). */
@@ -713,8 +713,8 @@ export interface TakenOver {
   /** Set as its Undo starts: an Undo that stopped part way is finished by the next one. */
   undoing?: true;
 }
-/** One tool's switch edit a take-over made (skillswitch.ts revertTakeOverSwitch): Pi's list entries it added and took out for the copy, or Codex's earlier explicit rule. */
-export interface TakeOverSwitch { tool: HarnessId; target: SwitchTarget; listEdit?: { added: string[]; removed: string[] }; priorEnabled?: true }
+/** One tool's switch edit a take-over made (skillswitch.ts revertTakeOverSwitch): for Pi, the list entries it added for the copy. */
+export interface TakeOverSwitch { tool: HarnessId; target: SwitchTarget; listEdit?: { added: string[]; removed: string[] } }
 
 /**
  * What Resolve skills saw of one skill, as skillresolve.ts snapshotOf reads it from its row's facts: Apply refuses a skill whose
@@ -723,8 +723,14 @@ export interface TakeOverSwitch { tool: HarnessId; target: SwitchTarget; listEdi
 export interface SkillSnapshot {
   managed: HarnessId[];
   item?: { on: boolean; hash: string; except: HarnessId[] };
-  copies: Partial<Record<HarnessId, string>>;
-  outside: Partial<Record<HarnessId, TakeOverExpected & { refused?: string }>>;
+  /** Each tool's copy, its own or a link's: what it holds, where, and when it changed. */
+  copies: Partial<Record<HarnessId, { hash: string; directory?: string; modified: string }>>;
+  /** How each tool has it another way, whole (types.ts SkillWay: what a copy outside holds, its links, why it won't be taken over). */
+  way: Partial<Record<HarnessId, SkillWay>>;
+  /** Why a tool's copy can't be read for sure. */
+  unseen: Partial<Record<HarnessId, string>>;
+  /** The skills folders this skill is in or reached through: each such tool's (`dev:ino`, can't be written) and the shared one's. */
+  folders: { roots: Partial<Record<HarnessId, { id?: string; locked?: true }>>; shared?: string };
   latest?: string;
   pending: HarnessId[];
 }
@@ -740,6 +746,8 @@ export interface SkillResolvePlanItem {
   /** The tool of the step in `takeOver` whose content becomes the current version once taken over (an ordinary version click). */
   adopt?: HarnessId;
 }
+/** One skill's steps as Apply made them, in order (SkillResolveOutcome made): what its Undo is given. */
+export interface SkillResolveSteps { key: string; name: string; made: string[] }
 /** What Apply did for one skill: done; left alone because it changed since the preview; stopped before any step; or stopped after some. */
 export interface SkillResolveOutcome { key: string; name: string; status: 'done' | 'changed' | 'failed' | 'partial'; message: string; made: string[] }
 export interface SkillResolveResult { stopped?: string; items: SkillResolveOutcome[]; results: DestinationResult[]; writes: number; made: string[]; reloads: ReloadChange[] }
@@ -1449,6 +1457,11 @@ export interface LibraryView {
   notices: SyncNotice[];
   /** Skills: each managed tool that reads another managed tool's skills folder, by the tool it reads (skills.ts SkillDisk readsFrom). */
   readsFrom?: Partial<Record<HarnessId, HarnessId>>;
+  /**
+   * Skills: each managed tool's own skills folder (its `dev:ino` where it is there; `locked` where it can't be written now) and the
+   * shared skills folder's `dev:ino`, as this read found them: a Resolve skills snapshot names them (skillresolve.ts snapshotOf).
+   */
+  folders?: { roots: Partial<Record<HarnessId, { id?: string; locked?: true }>>; shared?: string };
 }
 
 /** One row of a library kind in the Library: what each managed harness holds of the item and, for one in the library, what the next pass does. */
@@ -1510,8 +1523,8 @@ export interface LibraryFacts {
   /** Skills: how each tool has it outside Central Knot's own folder, by where it is (SkillWay). */
   way?: Partial<Record<HarnessId, SkillWay>>;
   /**
-   * Skills, found with copies that differ: for each copy (by the tool holding it), the managed tools that can't load it though
-   * they could load another of the copies, with why. A copy with any is no "newest" Resolve skills picks by itself.
+   * Skills, found with copies that differ: for each copy (by the tool holding it), every managed tool that can't load it, with
+   * why. A copy with any is no "newest" Resolve skills picks by itself.
    */
   choiceAllBlocks?: Partial<Record<HarnessId, { tool: HarnessId; reason: string }[]>>;
   /**

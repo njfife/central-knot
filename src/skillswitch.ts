@@ -128,10 +128,10 @@ export async function keepOverrides(context: ShareContext, changes: Record<strin
 }
 
 /**
- * Take over's record of a tool's own switch for the copy it put in (skilltakeover.ts): what a later revertTakeOverSwitch takes
- * back. Pi: its list's entries that name the copy exactly (`snapshot`), before and after, compared as a net edit (`netEdit`), so
- * what the closing pass's followCopy and the carried switch did together is one edit, and his other entries are never in it.
- * Codex: whether a rule of his for that path said `enabled = true` before (a carried switch turns it to false).
+ * What Take over reads of a tool's own switch for the copy it puts in (skilltakeover.ts), and takes back with its Undo
+ * (revertTakeOverSwitch). Pi: its list's entries that name the copy exactly, which Take over asks to be none before it acts
+ * (so what the closing pass's followCopy and the carried switch add is all that names it after: one net edit, `netEdit`, his
+ * other entries never in it). Codex: whether a rule names the copy's path already (codexNamesPath: then nothing is taken over).
  */
 export async function piEntriesFor(context: ShareContext, target: SwitchTarget): Promise<string[] | undefined> {
   const file = await readSwitchFile(context, 'pi-cli');
@@ -148,35 +148,32 @@ export function netEdit(before: readonly string[], after: readonly string[]): Li
   const added = less(after, before), removed = less(before, after);
   return added.length || removed.length ? { added, removed } : undefined;
 }
-export async function codexEnabledRule(context: ShareContext, target: SwitchTarget): Promise<boolean> {
+/** Whether Codex's rules name this copy's path already (a rule of his: Take over then leaves the copy where it is). */
+export async function codexNamesPath(context: ShareContext, target: SwitchTarget): Promise<boolean> {
   const file = await readSwitchFile(context, 'codex-cli');
-  return !!file.parsed && !file.problem && codexRules(file.text).some(rule => isPathOf(rule, target.skillFile) && rule.enabled === true);
+  return !!file.parsed && !file.problem && codexRules(file.text).some(rule => isPathOf(rule, target.skillFile));
 }
 
 /**
  * Takes back what a take-over did to one tool's own switch for the copy it put in, when its Undo takes that copy out: Pi's list
- * loses the entries it added and gets back those it took out (each once; his other entries, edited since or not, stay); Codex's
- * rule for the path goes, and his `enabled = true` comes back where he had one; any other tool's switch is let on again
- * (setDisabled, which puts back a Claude Code override it kept). A failure is answered in words, never thrown.
+ * loses the entries it added, each once, in place (his other entries, edited since or not, stay where they are); Codex's rule for
+ * the path, Central Knot's own, goes; any other tool's switch is let on again (setDisabled, which puts back a Claude Code override
+ * it kept). A failure is answered in words, never thrown.
  */
-export async function revertTakeOverSwitch(context: ShareContext, tool: HarnessId, target: SwitchTarget, listEdit?: ListEdit, priorEnabled = false): Promise<string | undefined> {
+export async function revertTakeOverSwitch(context: ShareContext, tool: HarnessId, target: SwitchTarget, listEdit?: ListEdit): Promise<string | undefined> {
   try {
     if (tool === 'pi-cli') {
       const file = await readSwitchFile(context, tool);
       if (!file.parsed || file.problem) return `${toolName(tool)}’s settings ${file.problem?.reason ?? 'can’t be read.'}`;
-      const skills = piList(file), kept = [...skills];
-      for (const entry of listEdit?.added ?? []) { const at = kept.indexOf(entry); if (at >= 0) kept.splice(at, 1); }
-      const next = [...kept, ...(listEdit?.removed ?? []).filter(entry => !kept.includes(entry))];
-      if (next.length !== skills.length || next.some((entry, at) => entry !== skills[at])) await writeFileChecked(file.path, withSkills(file, next), file.exists ? file.text : undefined);
+      const skills = piList(file), next = [...skills];
+      for (const entry of listEdit?.added ?? []) { const at = next.lastIndexOf(entry); if (at >= 0) next.splice(at, 1); }
+      if (next.length !== skills.length) await writeFileChecked(file.path, withSkills(file, next), file.exists ? file.text : undefined);
       return undefined;
     }
     if (tool === 'codex-cli') {
       const file = await readSwitchFile(context, tool);
       if (!file.parsed || file.problem) return `${toolName(tool)}’s settings ${file.problem?.reason ?? 'can’t be read.'}`;
-      let next = codexWithSwitch(context, file.text, target, false);
-      if (priorEnabled && !codexRules(next).some(rule => isPathOf(rule, target.skillFile) && rule.enabled === true)) {
-        next = editTomlArray(next, ['skills', 'config'], () => false, { path: target.skillFile, enabled: true });
-      }
+      const next = codexWithSwitch(context, file.text, target, false);
       if (next !== file.text) await writeFileChecked(file.path, next, file.exists ? file.text : undefined);
       return undefined;
     }

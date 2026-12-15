@@ -4,15 +4,14 @@
 // activity.ts and main.ts (recordActivity, completed actions and observed configuration changes). What an entry says and
 // offers is each kind's own (historyactions.ts for the library's kinds and Synchronize everything, historypage.ts for the
 // rest). History's days (Settings) are its only retention rule, applied on every read and by pruneHistory (main.ts, when the
-// days are shortened); after a write, a deleted skill's versions older than those days go too (skillstore.ts pruneDeleted), and
-// the folders Take over kept for an Undo older than them (skillstore.ts pruneTaken), so nothing History can no longer restore
-// is kept for it.
+// days are shortened); after a write, a deleted skill's versions older than those days go too (skillstore.ts pruneDeleted), so
+// nothing History can no longer restore is kept for it. (A folder Take over kept for its Undo stays until that Undo: skillstore.ts.)
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { DAY_MS, defaultHistoryDays } from './model.ts';
 import { errorCode, keepUnreadable, storeDirectory, syncsHere, writeAccess, writeDurably, type ShareContext } from './share.ts';
-import { pruneDeleted, pruneTaken } from './skillstore.ts';
+import { pruneDeleted } from './skillstore.ts';
 import type { Activity, HistoryEvent, HistoryPrune } from './types.ts';
 
 /** Now, as this home's context tells it (tests set it). */
@@ -53,7 +52,7 @@ async function writeHistory(home: string, events: HistoryEvent[]) {
 /** Every History write goes through here; in a home this build syncs and may write, a deleted skill's old versions go after it. */
 async function saveHistory(context: ShareContext, events: HistoryEvent[]) {
   await writeHistory(context.home, events);
-  if (await syncsHere(context)) { await pruneDeleted(context, historyCutoff(context)); await pruneTaken(context, historyCutoff(context)); }
+  if (await syncsHere(context)) await pruneDeleted(context, historyCutoff(context));
 }
 
 /**

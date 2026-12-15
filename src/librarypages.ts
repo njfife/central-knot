@@ -57,11 +57,15 @@ function serverParts(server: NeutralServer): { name: string; text: string; block
 }
 
 /**
- * A take-over that asks to be confirmed (it moves a copy other apps may read): its skill and tool, and the copy as the page showed
- * it then; a read that shows it otherwise disarms it, so the second click never takes a copy the first didn't see.
+ * A take-over that asks to be confirmed (it moves a copy other apps may read): its skill and tool, and the copy, the skill's version,
+ * its kept-out tools and the managed tools as the page showed them then; a read that shows any otherwise disarms it, so the second
+ * click never takes over what the first didn't see.
  */
 let armed: { key: string; shown: string } | undefined;
-const shownOf = (row: ItemRow, tool: HarnessId) => JSON.stringify([row.takeOver?.[tool] ?? null, row.way?.[tool] ?? null]);
+const shownOf = (row: ItemRow, tool: HarnessId) => {
+  const item = state.home?.skills.library[row.key];
+  return JSON.stringify([row.takeOver?.[tool] ?? null, row.way?.[tool] ?? null, item?.hash ?? null, item?.except ?? null, state.home?.sync.managed ?? null]);
+};
 const isArmed = (row: ItemRow, tool: HarnessId) => armed?.key === `${row.key}:${tool}` && armed.shown === shownOf(row, tool);
 /** What Take over is to find (types.ts TakeOverExpected), from the row's `way`: the engine refuses if the copy differs now. */
 function expectedOf(row: ItemRow, tool: HarnessId): TakeOverExpected | undefined {

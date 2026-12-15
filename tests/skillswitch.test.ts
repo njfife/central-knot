@@ -423,11 +423,11 @@ test('Pi: the Undo of Let Pi load it takes back only what the click did: his own
   } finally { await box.cleanup(); }
 });
 
-test('Pi: Take over of a shared copy leaves his entry for the folder that goes, and says what it changes in his list', async () => {
+test('Pi: Take over of a shared copy leaves his entry for the folder that goes, and says what it changes in his list, as it stands after, and nothing where nothing changed', async () => {
   const tools: HarnessId[] = ['claude-cli', 'pi-cli'];
   for (const [his, after, said] of [
-    // His pattern keeps both out: the copy Central Knot puts in stays out too, and its `+` a pass added goes again.
-    [['!*', '-~/.agents/skills/notes/SKILL.md'], ['!*', '-~/.agents/skills/notes/SKILL.md'], /\+skills\/notes\/SKILL\.md taken out of Pi’s skills list/],
+    // His pattern keeps both out: the copy Central Knot puts in stays out too, and the `+` a pass added goes again: his list as it was, nothing said.
+    [['!*', '-~/.agents/skills/notes/SKILL.md'], ['!*', '-~/.agents/skills/notes/SKILL.md'], /^Moved the folder at …\/\.agents\/skills\/notes into Central Knot’s keeping; other apps that read that folder won’t find it there until you undo this\.$/],
     // His own `-` on the shared copy alone: Central Knot's copy is switched off as that one was.
     [['-~/.agents/skills/notes/SKILL.md'], ['-~/.agents/skills/notes/SKILL.md', '-skills/notes/SKILL.md'], /-skills\/notes\/SKILL\.md added to Pi’s skills list/],
   ] as const) {
@@ -442,7 +442,9 @@ test('Pi: Take over of a shared copy leaves his entry for the folder that goes, 
       assert.deepEqual(JSON.parse(await readFile(file, 'utf8')).skills, after, JSON.stringify(his));
       assert.equal((await skillsView(box.context, tools)).items.find(item => item.key === 'notes')!.loads?.['pi-cli']?.switchedOff, true);
       assert.match(done.results[0].message, said);
-      assert.match((await readHistory(box.context)).find(event => event.kind === 'took-over')?.settingsChanged?.join(' ') ?? '', said);
+      const told = (await readHistory(box.context)).find(event => event.kind === 'took-over')?.settingsChanged?.join(' ') ?? '';
+      if (his.length === 2) assert.equal(told, '', 'History says no change to his list');
+      else assert.match(told, said);
     } finally { await box.cleanup(); }
   }
 });

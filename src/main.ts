@@ -70,7 +70,7 @@ import { deleteProfile, profilesWithLast, saveProfile, switchProfile, undoSwitch
 import { applyUndoRestoreId, consumeRestore, homeItems, inferredNow, inUse, nameNow, pluginLive, profileNow, switchable, switchOffer, switchPreview, type LiveItem, type PluginHome, type PluginLive } from './profileplan.ts';
 import { atMostEvery, defaultHistoryDays, historyDayChoices, holdingBuild, holdsUntil, oneTurn } from './model.ts';
 import { keepEntries, linuxPlaces, placeAutostart, readAutostart, signInArgs, signInLabel, signInState, whyNoSignIn } from './signin.ts';
-import type { Activity, BaseWritten, InstructionWrite, ActionReport, Appearance, ApplyResult, BuildOutcome, OtherBuild, PartRef, AppPreferences, PluginActionResult, PluginUpdatesView, UpdateView, BaseApply, BaseDraft, BaseUndo, Change, DestinationResult, HarnessId, HistoryDays, HistoryList, HistoryPrune, HistoryWindowSaved, HomeMode, HomeView, PassResult as LibraryPass, ProfilesView, LogFolderOpened, LogTail, SkillResolvePlanItem, Snapshot, SyncNotice, TakeOverExpected } from './types.ts';
+import type { Activity, BaseWritten, InstructionWrite, ActionReport, Appearance, ApplyResult, BuildOutcome, OtherBuild, PartRef, AppPreferences, PluginActionResult, PluginUpdatesView, UpdateView, BaseApply, BaseDraft, BaseUndo, Change, DestinationResult, HarnessId, HistoryDays, HistoryList, HistoryPrune, HistoryWindowSaved, HomeMode, HomeView, PassResult as LibraryPass, ProfilesView, LogFolderOpened, LogTail, SkillResolvePlanItem, SkillResolveSteps, Snapshot, SyncNotice, TakeOverExpected } from './types.ts';
 import { machineNames, writesRealHome } from './machine.ts';
 import { autoAddName, CHANGED, changedName, HOOK_SOURCE_UNREADABLE, pageNames, toolList, toolName } from './words.ts';
 import { buildTag, startUpdater, type PendingUpdate } from './updater.ts';
@@ -1429,6 +1429,11 @@ function resolvePlan(value: unknown): SkillResolvePlanItem[] {
       ...(takeOverSteps.length ? { takeOver: takeOverSteps as NonNullable<SkillResolvePlanItem['takeOver']> } : {}), ...(asked.adopt !== undefined ? { adopt: asked.adopt as HarnessId } : {}) }];
   });
 }
+/** Resolve skills' Undo: each skill's key, name and steps (types.ts SkillResolveSteps), field by field; anything else is dropped. */
+const resolveSteps = (value: unknown): SkillResolveSteps[] => (Array.isArray(value) ? value : []).flatMap(raw => {
+  const skill = record(raw), made = strings(skill?.made);
+  return skill && typeof skill.key === 'string' && typeof skill.name === 'string' && made && Array.isArray(skill.made) && made.length === skill.made.length ? [{ key: skill.key, name: skill.name, made }] : [];
+});
 const isToolMap = <T>(value: unknown, valid: (entry: T) => boolean) => !!value && typeof value === 'object' && isTools(Object.keys(value)) && Object.values(value as Record<string, T>).every(valid);
 const isBaseApply = (value: unknown): value is BaseApply => {
   const request = value as BaseApply;
@@ -2186,8 +2191,8 @@ app.whenReady().then(async () => {
   handle('skills:resolve', async (plan, resume, home) => (home === current?.home
     ? resolveSkills(context(), await toolsNow(), resolvePlan(plan), resume === true)
     : { stopped: elsewhere, items: [], results: [], writes: 0, made: [], reloads: [] }));
-  handle('skills:undo-resolve', async (eventIds, home) => (home === current?.home
-    ? undoResolution(context(), await toolsNow(), strings(eventIds) ?? [])
+  handle('skills:undo-resolve', async (steps, home) => (home === current?.home
+    ? undoResolution(context(), await toolsNow(), resolveSteps(steps))
     : { stopped: elsewhere, undone: [], skipped: [], results: [], writes: 0, reloads: [] }));
   handleNow('skills:version', async (key, hash) => (current && typeof key === 'string' && typeof hash === 'string' ? (await skillVersion(context(), key, hash)) ?? null : null));
   handleNow('skills:version-file', async (key, hash, file) => (current && typeof key === 'string' && typeof hash === 'string' && typeof file === 'string' ? (await skillVersionFile(context(), key, hash, file)) ?? null : null));

@@ -21,7 +21,7 @@
 // migration from the earlier record, skillstore.ts and skillmigrate.ts; the row and its words, libraryrow.ts with
 // librarypages.ts; History's sentences and actions, historyactions.ts.
 import { randomUUID } from 'node:crypto';
-import { lstat, readFile, readdir, realpath, stat, unlink } from 'node:fs/promises';
+import { constants, lstat, readFile, readdir, readlink, realpath, stat, utimes } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { inside, pathIn, pluginSkills } from './catalogdetail.ts';
 import { appendHistory, readHistory, replaceHistory } from './history.ts';
@@ -35,8 +35,8 @@ import { comparableText } from './pluginstatus.ts';
 import { installedPlugins, pluginHolds, SAFE_NAME, throughPlugins, type GivenByPlugin, type PluginContext, type PluginHold } from './plugins.ts';
 import { takesPlugins } from './presence.ts';
 import { destinationReloads } from './reload.ts';
-import { errorCode, itemKey, landingOf, libraryGate, notCopied, plainError, readTree, shownText, syncGate, targetFor, writeAccess, type ShareContext, type Tree } from './share.ts';
-import { alsoReads, folderTime, lockedRoot, placeFolder, readCopy, readShape, readSkillsFolder, recoverFolders, removeFolder,
+import { errorCode, folderAccess, itemKey, landingOf, libraryGate, notCopied, plainError, readTree, shownText, syncGate, targetFor, writeAccess, type ShareContext, type Tree } from './share.ts';
+import { alsoReads, folderIdentity, folderTime, lockedRoot, placeFolder, readCopy, readShape, readSkillsFolder, recoverFolders, removeFolder,
   rootOf, rootProblem, sharedFolder, swapFolder, type FolderReads, type SkillCopy } from './skillfiles.ts';
 import { openLibrary, readVersion, recordedSkills, saveLibrary, storeVersion, type SkillContent } from './skillstore.ts';
 import { mergeSkill } from './merge.ts';
@@ -79,7 +79,11 @@ interface Way {
   why: string; path: string; from: 'shared' | 'link' | 'tool-folder' | 'pinned-root' | 'folder'; tool?: HarnessId;
   take?: 'link' | 'shared'; linkTo?: string; throughShared?: string; copy?: SkillCopy; refused?: string;
 }
-/** A link in a managed tool's own skills folder (a pinned one too), where it leads: `landing`, its real folder; `through`, its entry in the shared folder by key, where it names one there; `fixed`, why Central Knot can't take it out. */
+/**
+ * A link in a managed tool's own skills folder (a pinned one too; SkillDisk sharedLinks, without `tool`: one in the shared folder
+ * itself), where it leads: `landing`, the real path it ends at; `through`, its entry in the shared folder by key, where it names one there;
+ * `fixed`, why Central Knot can't take it out.
+ */
 export interface LinkSeen { tool: HarnessId; key: string; path: string; linkTo: string; landing?: string; through?: string; fixed?: string }
 
 /** What the managed tools hold of skills now (librarypass.ts Disk), and what the page and the held reasons read besides. */
@@ -108,7 +112,9 @@ export interface SkillDisk extends Disk<SkillCopy> {
    * (its folder is a link, another's, or can't be written).
    */
   links: LinkSeen[];
-  /** Why nothing is taken out of the shared skills folder at all now, if so: it is a link or elsewhere, or a managed tool's skills folder can't be read. */
+  /** The links in the shared skills folder itself (no `tool`), read once here: one leading to an entry there keeps that entry where it is. */
+  sharedLinks: Omit<LinkSeen, 'tool'>[];
+  /** Why nothing is taken out of the shared skills folder at all now, if so: it is a link or elsewhere, can't be written, or a managed tool's skills folder can't be read. */
   sharedProblem?: string;
   switchedOff: Map<string, HarnessId[]>;
   /** How a tool has the skill another way, if it does (library.ts held `anotherWay`), On or Off. */
@@ -130,7 +136,7 @@ export async function readDisk(context: ShareContext, managed: HarnessId[]): Pro
   const disk: SkillDisk = {
     byKey: new Map(), unseen: new Map(), uncopied: new Set(), locked: new Map(), problems: [], problemPaths: new Map(), unreadPaths: new Map(), outside: new Map(), ways: new Map(), readsFrom: {},
     through: await throughPlugins(context, managed, 'skill'), shapes: new Map(), switches: new Map(), switchedOff: new Map(),
-    sharedNow: new Set(), dangling: new Map(), links: [], holdsBack: new Map(),
+    sharedNow: new Set(), dangling: new Map(), links: [], sharedLinks: [], holdsBack: new Map(),
     linked: await pluginHolds(context, managed, 'skill'),
     anotherWay: (item, tool) => anotherWay(disk, managed, item, tool)?.why,
     cannotTake: (item, tool) => cannotTake(context, disk, item, tool),
@@ -157,6 +163,7 @@ export async function readDisk(context: ShareContext, managed: HarnessId[]): Pro
   for (const tool of managed) if (await readOwnFolder(context, disk, tool, sharedAt, reads)) sound.push(tool);
   disk.sharedProblem = await sharedFolderProblem(context) ?? managed.flatMap(tool => (disk.unreadPaths!.has(tool)
     ? [`${nameOf(tool)}’s skills folder can’t be read, so its links to the shared skills folder can’t be checked.`] : []))[0];
+  if (sharedAt) disk.sharedLinks = await linksIn(sharedFolder(context), sharedAt, sharedAt);
   // Where the links in the tools' own folders lead in the shared folder, there or not: folders it is known to hold.
   const linked = [...disk.dangling.values(), ...[...disk.ways.values()].flatMap(ways => Object.values(ways).map(way => way?.throughShared))];
   disk.sharedNow = await sharedListing(context, recorded, linked.filter((folder): folder is string => !!folder));
@@ -203,12 +210,8 @@ async function readOwnFolder(context: ShareContext, disk: SkillDisk, tool: Harne
   for (const key of read.uncopied) disk.uncopied.add(key);
   const pinned = await rootProblem(context, tool), locked = pinned ? undefined : await lockedRoot(context, tool);
   // A link's text is read from the folder that really holds it: one relative to a linked folder above it leads from there.
-  const at = await realpath(root).catch(() => root);
-  for (const link of read.links) {
-    const target = resolve(at, link.linkTo), through = await sharedName(target, sharedAt);
-    disk.links.push({ tool, key: link.key, path: link.path, linkTo: link.linkTo, ...(link.copy ? { landing: link.copy.skill.realDirectory } : {}),
-      ...(through ? { through: sharedKey(through) } : {}), ...(pinned ?? locked ? { fixed: pinned ?? locked } : {}) });
-  }
+  const at = await realpath(root).catch(() => root), fixed = pinned ?? locked;
+  disk.links.push(...(await linksIn(root, at, sharedAt)).map(link => ({ tool, ...link, ...(fixed ? { fixed } : {}) })));
   if (pinned) {
     disk.locked.set(tool, { why: pinned });
     for (const copy of copiesIn(read)) {
@@ -234,6 +237,23 @@ async function readOwnFolder(context: ShareContext, disk: SkillDisk, tool: Harne
 export const sharedKey = (name: string) => (process.platform === 'linux' ? name : itemKey(name));
 
 /**
+ * Every link directly in `folder`, whatever it leads to (a skill, a folder with no SKILL.md, a file, nothing): its key, text, the
+ * real path it ends at (`landing`, none where it leads nowhere), and its entry in the shared folder where it names one (`through`).
+ * `at`: the folder's real path, which a link's text is read from.
+ */
+async function linksIn(folder: string, at: string, sharedAt: string | undefined): Promise<Omit<LinkSeen, 'tool'>[]> {
+  const found: Omit<LinkSeen, 'tool'>[] = [];
+  for (const entry of await readdir(folder, { withFileTypes: true }).catch(() => [])) {
+    if (!entry.isSymbolicLink()) continue;
+    const path = join(folder, entry.name), linkTo = await readlink(path).catch(() => undefined);
+    if (linkTo === undefined) continue;
+    const landing = await realpath(path).catch(() => undefined), through = await sharedName(resolve(at, linkTo), sharedAt);
+    found.push({ key: itemKey(entry.name), path, linkTo, ...(landing ? { landing } : {}), ...(through ? { through: sharedKey(through) } : {}) });
+  }
+  return found;
+}
+
+/**
  * Why nothing is moved out of the shared skills folder now, if so: ~/.agents or ~/.agents/skills is a link or isn't a folder, so
  * an entry there may really be elsewhere (skilltakeover.ts moves an entry only out of the real ~/.agents/skills of this home).
  */
@@ -245,6 +265,7 @@ async function sharedFolderProblem(context: ShareContext): Promise<string | unde
   if (agents.isSymbolicLink() || folder.isSymbolicLink() || !folder.isDirectory() || !home || real !== join(home, '.agents', 'skills')) {
     return `The shared skills folder (${at}) is a link or leads elsewhere, so Central Knot takes nothing out of it.`;
   }
+  if (!(await folderAccess(context, shared, constants.W_OK).then(() => true, () => false))) return `The shared skills folder (${at}) can’t be written, so nothing is taken out of it.`;
   return undefined;
 }
 
@@ -303,13 +324,15 @@ async function readAlsoRead(context: ShareContext, disk: SkillDisk, managed: Har
 /** Why a folder in the shared skills folder isn't taken over: a Git folder inside, which no version or copy of Central Knot's carries. */
 async function holdsGit(directory: string): Promise<string | undefined> {
   const visit = async (folder: string): Promise<boolean> => {
-    for (const entry of await readdir(folder, { withFileTypes: true }).catch(() => [])) {
+    for (const entry of await readdir(folder, { withFileTypes: true })) {
       if (entry.name === '.git') return true;
       if (entry.isDirectory() && await visit(join(folder, entry.name))) return true;
     }
     return false;
   };
-  return await visit(directory) ? 'It holds a Git folder (.git), which Central Knot’s copies leave out, so it stays where it is.' : undefined;
+  const git = await visit(directory).catch(() => undefined);
+  return git === undefined ? 'Something in it can’t be read, so it stays where it is.'
+    : git ? 'It holds a Git folder (.git), which Central Knot’s copies leave out, so it stays where it is.' : undefined;
 }
 
 /**
@@ -484,6 +507,18 @@ export const skillKind: Kind<SkillContent, SkillCopy, SkillDisk> = {
   // copy read as off in Pi, with Let Pi load it on its line.
   follow: (context, item, tool, placed) => followCopy(context, tool, { folder: item.name, name: item.name, skillFile: join(rootOf(context, tool), item.name, 'SKILL.md') }, placed)
     .catch(error => { if (!errorCode(error)) throw error; return undefined; }),
+  // A copy given back by an Undo takes the time it had: each file, then each folder from the deepest, the skill's own last.
+  dated: async (context, item, tool, here, at) => {
+    const when = new Date(at), folder = here?.directory ?? join(rootOf(context, tool), item.name);
+    const visit = async (path: string): Promise<void> => {
+      for (const entry of await readdir(path, { withFileTypes: true }).catch(() => [])) {
+        if (entry.isDirectory()) await visit(join(path, entry.name));
+        else if (entry.isFile()) await utimes(join(path, entry.name), when, when).catch(() => undefined);
+      }
+      await utimes(path, when, when).catch(() => undefined);
+    };
+    if ((await lstat(folder).catch(() => undefined))?.isDirectory()) await visit(folder);
+  },
   historyAction: libraryAction,
   merge: mergeSkill,
 };
@@ -795,8 +830,10 @@ export async function skillsView(context: ShareContext, tools: HarnessId[], noti
   const gate = problem ? { state: 'stopped' as const, reason: problem } : await syncGate(context);
   const problems = problem ? [problem, ...look.disk.problems] : look.disk.problems;
   const readsFrom = Object.keys(look.disk.readsFrom).length ? { readsFrom: look.disk.readsFrom } : {};
+  const rootOfTool = async (tool: HarnessId) => { const id = (await folderIdentity(rootOf(context, tool)))?.id; return { ...(id ? { id } : {}), ...(look.disk.locked.has(tool) ? { locked: true as const } : {}) }; };
+  const folders = { roots: Object.fromEntries(await Promise.all(managed.map(async tool => [tool, await rootOfTool(tool)] as const))), shared: (await folderIdentity(sharedFolder(context)))?.id };
   const reasons = unreadReasons(look.disk, managed), unread = unreadIn(look.disk, managed), unreadPaths = unreadPathsOf(look.disk, managed), problemPaths = problemPathsOf(look.disk);
-  return { tools: managed, items, library: library.items, access: await writeAccess(context), gate, problems, ...(problemPaths ? { problemPaths } : {}), unread, ...(reasons ? { unreadReasons: reasons } : {}), ...(unreadPaths ? { unreadPaths } : {}), notices, ...readsFrom };
+  return { tools: managed, items, library: library.items, access: await writeAccess(context), gate, problems, ...(problemPaths ? { problemPaths } : {}), unread, ...(reasons ? { unreadReasons: reasons } : {}), ...(unreadPaths ? { unreadPaths } : {}), notices, ...readsFrom, folders };
 }
 
 /** One copy as the page shows it (types.ts ToolCopy): the copy question quotes its first line of body text; Read both copies opens the Files view. */
@@ -906,31 +943,48 @@ export const linksThrough = (disk: SkillDisk, path: string): SkillWayLink[] =>
 
 /**
  * Why Central Knot won't take over the copy `tool` has a skill through, if it won't: the one answer, for the row's facts and for
- * skilltakeover.ts takeOver on a fresh read. A link, in a folder Central Knot can't write. A folder in the shared skills folder:
- * one with a Git folder, or a tool's only copy (Way refused); the shared folder itself a link (sharedProblem); a link to it that
- * Central Knot can't take out, one that leads into it another way, or one of another name (each would be left leading nowhere);
- * or a tool that reads it and keeps a copy of its own Central Knot didn't put there (written over by the pass after).
+ * skilltakeover.ts takeOver on a fresh read. Take over is only done where its Undo can put everything back as it was, so each
+ * of these keeps the copy where it is, said:
+ * - the copy itself: a Git folder in it or one that can't be read through, a tool's only copy (Way refused); in the shared folder,
+ *   that folder a link, elsewhere or not writable, or a managed tool's skills folder unreadable (sharedProblem);
+ * - links to it: one Central Knot can't take out (`fixed`), one of another name, one that reaches into it another way (through
+ *   another link, or into a folder inside it), one in the shared folder itself; each would be left leading nowhere;
+ * - each tool that would lose it (the one with the link, or each that reads the shared copy or links to it): one kept out of the
+ *   skill that holds a link to it (nothing would take the link's place); one with a copy or a link of its own for the skill
+ *   already (Central Knot's copy would go over it, and its Undo would take the person's folder too); one wanted there whose
+ *   folder can't be written, or that can't load the skill's current version by its name or shape (it would be left with none).
  */
 export function takeRefusal(context: ShareContext, disk: SkillDisk, managed: HarnessId[], item: Wanted, tool: HarnessId): string | undefined {
   const way = disk.ways.get(item.key)?.[tool];
   if (!way?.take) return undefined;
   if (way.refused) return way.refused;
-  if (way.take === 'link') return disk.locked.get(tool)?.why;
-  if (disk.sharedProblem) return disk.sharedProblem;
-  const entry = sharedKey(basename(way.path)), real = way.linkTo === undefined ? way.copy?.skill.realDirectory : undefined;
-  for (const link of disk.links) {
-    const through = link.through === entry, into = !!real && !!link.landing && (link.landing === real || link.landing.startsWith(`${real}${sep}`));
-    if (!through && !into) continue;
-    const at = pathWords(context, link.path);
-    if (link.fixed) return `${nameOf(link.tool)} has it through a link (${at}) Central Knot can’t take out, so it stays where it is.`;
-    if (!through) return `${nameOf(link.tool)} reaches it through another link (${at}), which would lead nowhere, so it stays where it is.`;
-    if (link.key !== item.key) return `${nameOf(link.tool)} also has it as “${basename(link.path)}” through a link to it, so it stays where it is.`;
-  }
-  for (const each of managed) {
-    const own = disk.byKey.get(item.key)?.[each];
-    if (own && disk.ways.get(item.key)?.[each]?.path === way.path && item.applied[each] === undefined && own.hash !== item.hash) {
-      return `${nameOf(each)} also has a copy of its own, which taking this over would write over, so it stays where it is.`;
+  const stays = 'so it stays where it is.';
+  if (way.take === 'shared') {
+    if (disk.sharedProblem) return disk.sharedProblem;
+    const entry = sharedKey(basename(way.path)), real = way.linkTo === undefined ? way.copy?.skill.realDirectory : undefined;
+    const reaches = (link: Omit<LinkSeen, 'tool'>) => link.through === entry || (!!real && !!link.landing && (link.landing === real || link.landing.startsWith(`${real}${sep}`)));
+    for (const link of disk.links.filter(reaches)) {
+      const at = pathWords(context, link.path);
+      if (link.fixed) return `${nameOf(link.tool)} has it through a link (${at}) Central Knot can’t take out, ${stays}`;
+      if (link.through !== entry) return `${nameOf(link.tool)} reaches it through another link (${at}), which would lead nowhere, ${stays}`;
+      if (link.key !== item.key) return `${nameOf(link.tool)} also has it as “${basename(link.path)}” through a link to it, ${stays}`;
     }
+    const sibling = disk.sharedLinks.find(link => link.key !== itemKey(basename(way.path)) && reaches(link));
+    if (sibling) return `“${basename(sibling.path)}” in the shared skills folder links to it, ${stays}`;
+  }
+  const linkers = way.take === 'link' ? [tool] : linksThrough(disk, way.path).map(link => link.tool);
+  const losing = [...new Set([...managed.filter(each => disk.ways.get(item.key)?.[each]?.path === way.path), ...linkers])];
+  for (const each of losing) {
+    const where = nameOf(each), wanted = wantedIn(item, each);
+    if (!wanted && linkers.includes(each)) return `It is kept out of ${where}, whose link to it would go with nothing in its place, ${stays}`;
+    if (disk.byKey.get(item.key)?.[each]) return `${where} also has a copy of its own, which Central Knot’s would go over, ${stays}`;
+    const own = disk.links.find(link => link.tool === each && link.key === item.key && link.path !== way.path && (way.take === 'link' || link.through !== sharedKey(basename(way.path))));
+    if (own) return `${where} also has a link of its own (${pathWords(context, own.path)}), ${stays}`;
+    if (!wanted) continue;
+    if (disk.locked.has(each)) return `${where}’s skills folder can’t be written, so it would be left with no copy; ${stays}`;
+    // Its name or its shape: a tool a plugin of the skill's is kept out of is left as that plugin leaves it.
+    const cannot = skillCannotLoad(each, item.name, shapeOf(disk, item));
+    if (cannot) return `${cannot} ${where} would be left with no copy, ${stays}`;
   }
   return undefined;
 }
@@ -944,13 +998,12 @@ const choiceBlocksOf = (entries: SkillCopy[], linked: SkillCopy[]) => Object.fro
   .flatMap(other => { const reason = targetFor(other.tool, other.directory, chosen.skill).skipped; return reason ? [{ tool: other.tool, reason }] : []; })]));
 
 /**
- * Found, its copies differing: for each copy, the managed tools that won't load it though they would load another of them (a
- * reason every copy shares, a name a tool keeps for itself say, blocks none). Resolve skills picks no such copy by itself.
+ * Found, its copies differing: for each copy, every managed tool that won't load it (its name kept for itself, or its shape),
+ * its own tool's included. Resolve skills picks no such copy by itself: only a person's choice takes it.
  */
 function choiceAllBlocksOf(managed: HarnessId[], name: string, entries: SkillCopy[], linked: SkillCopy[]) {
-  const copies = [...entries, ...linked], why = (tool: HarnessId, copy: SkillCopy) => skillCannotLoad(tool, name, copy.skill);
-  return Object.fromEntries(copies.flatMap(chosen => {
-    const blocks = managed.flatMap(tool => { const reason = why(tool, chosen); return reason && copies.some(other => !why(tool, other)) ? [{ tool, reason }] : []; });
+  return Object.fromEntries([...entries, ...linked].flatMap(chosen => {
+    const blocks = managed.flatMap(tool => { const reason = skillCannotLoad(tool, name, chosen.skill); return reason ? [{ tool, reason }] : []; });
     return blocks.length ? [[chosen.tool, blocks]] : [];
   }));
 }

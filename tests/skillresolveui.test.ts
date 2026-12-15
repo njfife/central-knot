@@ -62,7 +62,7 @@ test('The panel: fixed preset labels with their pressed state, which content sta
   assert.deepEqual([textOf(sharedPreset()), sharedPreset().attrs['aria-pressed']], ['Include shared (1)', 'true']);
   change(findById(root!, 'resolve-source-dual')!, { value: 'shared' });
   assert.match(textOf(findById(root!, 'skills-resolve-preview')!), /makes 1 copy outside current/);
-  assert.match(textOf(findById(root!, 'skills-resolve-preview')!), /Moves 1 entry of .* into Central Knot’s keeping, as it is: other apps that read that folder won’t find it there until you undo it\./);
+  assert.match(textOf(findById(root!, 'skills-resolve-preview')!), /Moves 1 folder of .* into Central Knot’s keeping, as it is: other apps that read that folder won’t find it there until you undo it\./);
   links().click();
   const preview = textOf(findById(root!, 'skills-resolve-preview')!);
   assert.match(preview, /Replaces 1 link with Central Knot’s copy; what it leads to stays as it is\. Undo makes it again\./);
@@ -97,4 +97,21 @@ test('A choice made on what changed since starts again, and the panel says so; t
   assert.match(textOf(root!), /needs? bringing into line/);
   findById(root!, 'skills-resolve-open')!.click();
   assert.equal(valueOf('resolve-copy-tied'), 'skip', 'opened again, from the first choices');
+});
+
+test('Open, nothing is picked for a person by a refresh: after Skip all, a skill whose newest copy becomes told stays skipped (said “Skipped”, not waiting for a choice); details buttons name their skill', () => {
+  forgetResolveUi();
+  const differ = (latest?: string) => ({ click: { wait: 'choice', ...(latest ? { latest } : {}) }, rule: { wait: 'choice' } }) as unknown as LibraryFacts['takeInAnswers'];
+  const tied = fact('tied', { on: false, copies: { 'claude-cli': copy('a'), 'codex-cli': copy('b') }, takeInAnswers: differ() });
+  state.home = homeOf([tied], {});
+  setRenderer(() => draw());
+  draw();
+  findById(root!, 'skills-resolve-open')!.click();
+  findById(root!, 'resolve-preset-skip')!.click();
+  assert.equal(findById(root!, 'resolve-details-tied')!.attrs['aria-label'], 'Show details of tied');
+  state.home = homeOf([{ ...tied, takeInAnswers: differ('a'), copies: { 'claude-cli': copy('a'), 'codex-cli': { ...copy('b'), modified: '2026-11-01T00:00:00Z' } } }], {});
+  draw();
+  assert.equal(valueOf('resolve-copy-tied'), 'skip', 'still skipped');
+  assert.match(textOf(findById(root!, 'skills-resolve-list')!), /Skipped/);
+  assert.doesNotMatch(textOf(findById(root!, 'skills-resolve-list')!), /Needs a choice/);
 });

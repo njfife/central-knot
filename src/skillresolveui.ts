@@ -31,9 +31,10 @@ function close(): void {
 export function forgetResolveUi(): void { close(); ui.home = undefined; ui.dismissed = undefined; }
 
 /**
- * The draft for what is shown now: a skill's choice stays while its snapshot is the one it was made on; a skill new to the list,
- * or whose snapshot changed, starts from its first choice (the newest copy where one is told, nothing taken over), and one that
- * had a choice of the person's is named in `reset`.
+ * The draft for what is shown now: a skill's choice stays while its snapshot is the one it was made on. Closed, every skill starts
+ * from its first choice (the newest copy where one is told, nothing taken over). Open, a skill new to the list, or whose snapshot
+ * changed, is left as it is (Skip, nothing taken over: nothing is picked for a person who may have skipped it), and one that had a
+ * choice is named in `reset`.
  */
 function draftNow(home: string, skills: readonly ResolvableSkill[]): SkillResolveDraft {
   if (ui.home !== home) { close(); ui.home = home; ui.dismissed = undefined; }
@@ -42,8 +43,8 @@ function draftNow(home: string, skills: readonly ResolvableSkill[]): SkillResolv
     const snapshot = JSON.stringify(skill.expected), was = ui.draft[skill.key];
     if (was && ui.seen[skill.key] === snapshot) draft[skill.key] = was;
     else {
-      draft[skill.key] = first[skill.key]!;
-      if (ui.open && was && JSON.stringify(was) !== JSON.stringify(first[skill.key]) && !ui.reset.includes(skill.name)) ui.reset.push(skill.name);
+      draft[skill.key] = ui.open ? defaultChoiceFor(skill) : first[skill.key]!;
+      if (ui.open && was && JSON.stringify(was) !== JSON.stringify(draft[skill.key]) && !ui.reset.includes(skill.name)) ui.reset.push(skill.name);
     }
     seen[skill.key] = snapshot;
   }
@@ -78,7 +79,8 @@ function resolveRow(skill: ResolvableSkill, choice: SkillResolveChoice, disabled
     const newest = skill.newest && skill.groups.find(group => group.hash === skill.newest!.hash);
     if (newest && choice.auto) badges.push(badge(`${andList(newest.tools.map(short))} newer`, 'ok', 'The newest copy: the others are kept as versions'));
     else if (typeof choice.copy === 'object') badges.push(badge('Choice set', 'ok'));
-    else badges.push(badge('Needs a choice', 'warn', skill.ambiguous));
+    // Skipped by the person where a newest copy is told; waiting for a choice only where none is.
+    else badges.push(skill.newest ? badge('Skipped') : badge('Needs a choice', 'warn', skill.ambiguous));
   } else if (!skill.inLibrary) badges.push(badge('Found'));
   else if (skill.attention === 'optional') badges.push(badge('Matches Central Knot', '', 'Its copies outside hold Central Knot’s current version'));
   if (skill.shared) {
@@ -139,7 +141,7 @@ function resolveRow(skill: ResolvableSkill, choice: SkillResolveChoice, disabled
     }
   }
   const opened = ui.details.has(skill.key);
-  controls.push(h('button.inline-link.resolve-detail-btn', { type: 'button', id: `resolve-details-${skill.key}`, 'aria-expanded': String(opened),
+  controls.push(h('button.inline-link.resolve-detail-btn', { type: 'button', id: `resolve-details-${skill.key}`, 'aria-expanded': String(opened), 'aria-label': `${opened ? 'Hide' : 'Show'} details of ${skill.name}`,
     onclick: () => { if (opened) ui.details.delete(skill.key); else ui.details.add(skill.key); rerender(); } }, opened ? 'Hide details' : 'Details'));
   return h('div.resolve-row', { 'data-resolve-key': skill.key },
     h('div.resolve-row-main', {},
@@ -177,8 +179,11 @@ function previewLines(preview: ReturnType<typeof previewResolution>): HTMLElemen
     preview.skipped ? `leaves ${preview.skipped}${preview.ambiguousSkipped ? ` (${preview.ambiguousSkipped} waiting for a choice)` : ''}` : ''].filter(Boolean).join(' · ')}.`));
   if (preview.links.length) lines.push(h('p.resolve-preview-line', {}, icon('link-2', 12),
     h('span', {}, `Replaces ${count(preview.links.length, 'link', 'links')} with Central Knot’s copy; what ${preview.links.length === 1 ? 'it leads' : 'they lead'} to stays as it is. Undo makes ${preview.links.length === 1 ? 'it' : 'them'} again.`)));
+  const folders = preview.shared.filter(each => !each.isLink), links = preview.shared.filter(each => each.isLink), linked = preview.shared.reduce((sum, each) => sum + each.linked.length, 0);
   if (preview.shared.length) lines.push(h('p.resolve-preview-line.resolve-preview-warn', {}, icon('triangle-alert', 12, 'tone-warning'),
-    h('span', {}, `Moves ${count(preview.shared.length, 'entry', 'entries')} of ${shownPath(preview.shared[0]!.path.replace(/[\\/][^\\/]+$/, ''))} into Central Knot’s keeping, as ${preview.shared.length === 1 ? 'it is' : 'they are'}: other apps that read that folder won’t find ${preview.shared.length === 1 ? 'it' : 'them'} there until you undo it.`)));
+    h('span', {}, `${[folders.length ? `Moves ${count(folders.length, 'folder', 'folders')} of ${shownPath(preview.shared[0]!.path.replace(/[\\/][^\\/]+$/, ''))} into Central Knot’s keeping, as ${folders.length === 1 ? 'it is' : 'they are'}` : '',
+      links.length ? `takes out ${count(links.length, 'link', 'links')} there (what ${links.length === 1 ? 'it leads' : 'they lead'} to stays as it is)` : '',
+      linked ? `takes out ${count(linked, 'link', 'links')} to ${preview.shared.length === 1 ? 'it' : 'them'} in tools’ folders` : ''].filter(Boolean).join(', and ').replace(/^t/, 'T')}: other apps that read that folder won’t find ${preview.shared.length === 1 ? 'it' : 'them'} there until you undo it.`)));
   return lines;
 }
 
@@ -219,8 +224,10 @@ export function skillsResolveBand(t: { tool?: string; kinds: readonly string[] }
   const newest = skills.filter(skill => skill.newest).length;
   const links = skills.reduce((sum, skill) => sum + eligibleLinksFor(skill, draft[skill.key] ?? defaultChoiceFor(skill)).length, 0);
   const shared = skills.filter(skill => canTakeSharedFor(skill, draft[skill.key] ?? defaultChoiceFor(skill))).length;
+  // Off, a preset says why: each link goes with a shared copy picked, or a copy waits to be chosen first.
+  const linksWithShared = skills.some(skill => (draft[skill.key]?.takeShared ?? false) && skill.links.some(link => goesWithShared(skill, link)));
   const toggle = (id: string, label: string, n: number, on: boolean, title: string, which: ResolvePreset) => button({ variant: 'outline', size: 'micro', id, label: `${label} (${n})`,
-    disabled: disabled || !n, attrs: { 'aria-pressed': String(on), title: n ? title : 'Choose a copy first' }, onclick: () => preset(which) });
+    disabled: disabled || !n, attrs: { 'aria-pressed': String(on), title: n ? title : which === 'links' && linksWithShared ? 'Each link goes with a shared copy you picked' : 'Choose a copy first' }, onclick: () => preset(which) });
   return h('section.resolve-panel', { id: 'skills-resolve-panel', 'aria-label': 'Resolve skills' },
     h('div.resolve-head', {},
       h('div.resolve-head-title', { title: 'Nothing changes until Apply. A skill whose copies’ times don’t tell the newest waits for your choice.' },
@@ -238,5 +245,5 @@ export function skillsResolveBand(t: { tool?: string; kinds: readonly string[] }
       h('div.resolve-actions', {},
         button({ variant: 'ghost', size: 'small', id: 'resolve-cancel', label: 'Cancel', disabled: !!acting(), onclick: () => { close(); rerender(); } }),
         button({ variant: 'primary', size: 'small', id: 'resolve-apply', label: preview.active ? `Apply (${preview.active})` : 'Apply', disabled: disabled || !preview.active,
-          onclick: () => void resolveSkillsAction(preview.plan, result => { if (!result.stopped && result.items.every(item => item.status === 'done')) close(); }) }))));
+          onclick: () => void resolveSkillsAction(preview.plan, result => { if (!result.stopped && result.items.every(item => item.status === 'done')) close(); }, () => { ui.reset = []; }) }))));
 }

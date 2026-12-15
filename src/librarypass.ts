@@ -266,6 +266,12 @@ export interface Kind<Content, Entry extends Seen, D extends Disk<Entry> = Disk<
    */
   follow?(context: ShareContext, item: LibraryItem, harness: HarnessId, placed: boolean): Promise<Followed | undefined>;
   /**
+   * After an Undo gives a harness's own copy back (giveBackCopy), dates it as that copy was when the click took it over (`at`, its
+   * version's time), so which copy is the latest reads as it did before the click (library.ts latestCopy). A kind whose copies
+   * have no time of their own leaves it out.
+   */
+  dated?(context: ShareContext, item: LibraryItem, harness: HarnessId, here: Seen | undefined, at: string): Promise<void>;
+  /**
    * A History entry's action as the click it is (as the page would send it), from the entry, the item now and what the
    * managed tools hold of it now (historyactions.ts ItemNow); undefined when it has nothing left to do.
    */
@@ -1105,6 +1111,8 @@ async function giveBackCopy(pass: Pass, item: LibraryItem, tool: HarnessId, here
   const refused = await pass.kind.write(pass.context, item, tool, here, content);
   if (refused && 'stopped' in refused) { result('held', `Couldn’t put ${where}’s own copy back${here ? ': it keeps the copy it has' : ''}.`); return false; }
   pass.writes++;
+  const at = item.versions.find(version => version.hash === hash)?.at;
+  if (at && pass.kind.dated) await pass.kind.dated(pass.context, item, tool, here, at);
   const switchedOff = !!pass.disk.switchedOff?.get(item.key)?.includes(tool);
   pass.results.push({ item: item.name, harness: tool, outcome: 'written', message: `${where} has its own copy back, as before.`, ...(switchedOff ? { switchedOff: true as const } : {}) });
   return true;

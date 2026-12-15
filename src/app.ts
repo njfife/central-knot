@@ -23,7 +23,7 @@ import { forgetManageQuestion } from './managecard.ts';
 import { loadSettings, openHistoryWindow, openSettings } from './settingspage.ts';
 import { checkNow } from './updateview.ts';
 import { loadPluginUpdates } from './pluginupdateview.ts';
-import type { SkillResolveOutcome, SkillResolvePlanItem, SkillResolveResult, TakeOverExpected, Reason, ApplyResult, Profile, ProfileEdit, ProfileSwitchResult, BaseApply, BaseResult, BaseUndo, BaseView, Change, DesktopApi, DestinationResult, HarnessId, InstructionFile, HistoryEvent, HistoryDays, HomeMode, HomeView, PassResult, SessionCostsView, SyncNotice, TakenInNotice, UsageReading } from './types.ts';
+import type { SkillResolveOutcome, SkillResolvePlanItem, SkillResolveResult, SkillResolveSteps, TakeOverExpected, Reason, ApplyResult, Profile, ProfileEdit, ProfileSwitchResult, BaseApply, BaseResult, BaseUndo, BaseView, Change, DesktopApi, DestinationResult, HarnessId, InstructionFile, HistoryEvent, HistoryDays, HomeMode, HomeView, PassResult, SessionCostsView, SyncNotice, TakenInNotice, UsageReading } from './types.ts';
 import { anyOn, kindSource, noPins, partId, pinsOn, rowId, sameRow, type NamedRow, type Pinned, type RowKey } from './itemrow.ts';
 import { itemKey, wantedIn } from './library.ts';
 import { caughtUpNames, groupBy, noticeNames, plural, withSetAside } from './model.ts';
@@ -1795,32 +1795,34 @@ export const skillAction = (action: 'clear-switch' | 'take-over', key: string, t
  * Resolve skills' Apply (skillresolveui.ts): the plan as previewed (skilltakeover.ts resolveSkills), then one band: the skills done,
  * those left alone because they changed since the preview, those that stopped (each with why), and one Undo for all of it.
  */
-export const resolveSkillsAction = (plan: SkillResolvePlanItem[], onDone?: (result: SkillResolveResult) => void) =>
+export const resolveSkillsAction = (plan: SkillResolvePlanItem[], onDone?: (result: SkillResolveResult) => void, onUndone?: () => void) =>
   busy(`Resolving ${plan.length === 1 ? '1 skill' : `${plan.length} skills`}…`, async page => {
     const home = state.home!, result = await api().resolveSkills(plan, clickResumes(home), home.home);
     setHome(await api().refresh());
     keepOwn([{ kind: 'skills', results: result.results }]);
     onDone?.(result);
     if (result.stopped && !result.made.length) { tell({ page, text: result.stopped, warn: true, band: true, refused: true }); return; }
-    const by = (status: SkillResolveOutcome['status'][]) => result.items.filter(item => status.includes(item.status));
-    const done = by(['done']), changed = by(['changed']), stopped = by(['failed', 'partial']);
-    const names = (items: SkillResolveOutcome[]) => (items.length === 1 ? items[0]!.name : `${items.length} skills`);
-    const text = [done.length ? `Resolved ${names(done)}.` : '', changed.length ? `${names(changed)} changed since the preview, so ${changed.length === 1 ? 'it was' : 'they were'} left as ${changed.length === 1 ? 'it was' : 'they were'}.` : '',
-      stopped.length ? `${names(stopped)} stopped part way.` : ''].filter(Boolean).join(' ') || 'Nothing changed.';
+    const by = (status: SkillResolveOutcome['status']) => result.items.filter(item => item.status === status);
+    const done = by('done'), changed = by('changed'), failed = by('failed'), partial = by('partial');
+    const names = (items: SkillResolveOutcome[]) => (items.length === 1 ? items[0]!.name : `${items.length} skills`), was = (items: SkillResolveOutcome[]) => (items.length === 1 ? 'it was' : 'they were');
+    const text = [done.length ? `Resolved ${names(done)}.` : '', changed.length ? `${names(changed)} changed since the preview, so ${was(changed)} left as ${was(changed)}.` : '',
+      failed.length ? `${names(failed)} stopped before anything changed.` : '', partial.length ? `${names(partial)} stopped part way.` : ''].filter(Boolean).join(' ') || 'Nothing changed.';
     // Why each stopped (a change since the preview is said in the line itself).
-    const reasons = stopped.map((item): Reason => [item.name, `: ${item.message}`]);
-    const rows = done.map(item => ({ kind: 'skills' as const, key: item.key })), made = [...result.made];
-    tellWritten({ page, items: done.map(item => item.name), rows, kinds: ['skills'], band: true, warn: changed.length + stopped.length > 0, ...(reasons.length ? { reasons } : {}), text,
-      act: made.length ? { label: 'Undo', id: 'outcome-undo', title: 'Undo each step of this, newest first: what was taken over is put back, and what was added goes', run: () => void undoResolveAction(made) } : undefined }, result.reloads);
+    const reasons = [...failed, ...partial].map((item): Reason => [item.name, `: ${item.message}`]);
+    const rows = done.map(item => ({ kind: 'skills' as const, key: item.key }));
+    const steps = result.items.filter(item => item.made.length).map(({ key, name, made }) => ({ key, name, made: [...made] }));
+    tellWritten({ page, items: done.map(item => item.name), rows, kinds: ['skills'], band: true, warn: changed.length + failed.length + partial.length > 0, ...(reasons.length ? { reasons } : {}), text,
+      act: steps.length ? { label: 'Undo', id: 'outcome-undo', title: 'Undo each step of this, newest first: what was taken over is put back, and what was added goes', run: () => void undoResolveAction(steps, onUndone) } : undefined }, result.reloads);
     for (const row of rows) flashRow(row);
   });
 
 /** Resolve skills' Undo: each skill's steps undone newest first (skilltakeover.ts undoResolution); a step that can't be is said, with why. */
-const undoResolveAction = (made: string[]) =>
+const undoResolveAction = (steps: SkillResolveSteps[], onUndone?: () => void) =>
   busy('Undoing…', async page => {
-    const home = state.home!, result = await api().undoSkillResolution(made, home.home);
+    const home = state.home!, result = await api().undoSkillResolution(steps, home.home);
     setHome(await api().refresh());
     keepOwn([{ kind: 'skills', results: result.results }]);
+    onUndone?.();
     if (result.stopped && !result.undone.length) { tell({ page, text: result.stopped, warn: true, band: true, refused: true }); return; }
     const reasons = result.skipped.map((entry): Reason => [entry.item, `: ${entry.reason}`]);
     const text = result.undone.length ? `Undid ${result.undone.length === 1 ? '1 step' : `${result.undone.length} steps`}.${result.skipped.length ? ` ${result.skipped.length === 1 ? '1 was' : `${result.skipped.length} were`} not undone.` : ''}` : 'Nothing was undone.';

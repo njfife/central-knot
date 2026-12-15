@@ -73,20 +73,31 @@ test('The preview counts the tools written in the managed tools’ order, skips 
   ]);
   // found: Codex's copy written over, Copilot CLI, Pi, Antigravity get one, OpenCode reads Claude Code's. adopted: every tool ends with the shared content.
   assert.deepEqual(preview.writes, [['claude-cli', 1], ['copilot-cli', 2], ['codex-cli', 2], ['pi-cli', 2], ['antigravity-cli', 1]]);
-  assert.deepEqual([preview.active, preview.adopted, preview.versionsKept, preview.shared.map(each => each.name)], [2, 1, 2, ['adopted']]);
+  // Kept anew: Codex's own copy of found; adopted's copies hold its current version already, and the shared one becomes it.
+  assert.deepEqual([preview.active, preview.adopted, preview.versionsKept, preview.shared.map(each => each.name)], [2, 1, 1, ['adopted']]);
 });
 
-test('A skill’s snapshot changes with any copy, the newest, an outside copy, a link to it, the item or the managed tools, and with nothing else', () => {
+test('A skill’s snapshot changes with any copy (what it holds, where, when), the newest, how a tool has it another way, the item, the managed tools or the folders it is in, and with nothing else', () => {
   const base = fact('x', { on: true, copies: { 'claude-cli': copy('a') }, way: { 'codex-cli': shared('s') } }), held = item('x', 'a');
-  const was = snapshotOf(base, SIX, held);
-  assert.ok(sameSnapshot(was, snapshotOf({ ...base, description: 'said otherwise' }, SIX, held)));
+  const folders = { roots: { 'claude-cli': { id: '1:2' }, 'codex-cli': { id: '1:3' }, 'pi-cli': { id: '1:4' } }, shared: '1:5' };
+  const snap = (one: LibraryFacts, managed = SIX, at = held, where: HomeView['skills']['folders'] = folders) => snapshotOf(one, managed, at, where);
+  const was = snap(base);
+  assert.ok(sameSnapshot(was, snap({ ...base, description: 'said otherwise' })), 'its description is no part of it');
+  assert.ok(sameSnapshot(was, snap(base, SIX, held, { ...folders, roots: { ...folders.roots, 'pi-cli': { id: '9:9' } } })), 'nor the folder of a tool it isn’t in');
   for (const [what, now] of [
-    ['a copy', snapshotOf({ ...base, copies: { 'claude-cli': copy('a2') } }, SIX, held)],
-    ['the shared copy', snapshotOf({ ...base, way: { 'codex-cli': shared('s2') } }, SIX, held)],
-    ['a link to it', snapshotOf({ ...base, way: { 'codex-cli': shared('s', { links: [{ tool: 'pi-cli', path: '/p', linkTo: '/q' }] }) } }, SIX, held)],
-    ['kept out', snapshotOf(base, SIX, { ...held, except: ['pi-cli'] })],
-    ['the managed tools', snapshotOf(base, SIX.slice(0, 5), held)],
-    ['an edit waiting', snapshotOf({ ...base, edited: ['claude-cli'] }, SIX, held)],
-    ['the newest', snapshotOf({ ...base, takeInAnswers: differ('a') }, SIX, held)],
+    ['a copy', snap({ ...base, copies: { 'claude-cli': copy('a2') } })],
+    ['a copy’s time', snap({ ...base, copies: { 'claude-cli': copy('a', '2026-12-09T00:00:00Z') } })],
+    ['a copy’s place', snap({ ...base, copies: { 'claude-cli': { ...copy('a'), directory: '/elsewhere' } } })],
+    ['the shared copy', snap({ ...base, way: { 'codex-cli': shared('s2') } })],
+    ['a link to it', snap({ ...base, way: { 'codex-cli': shared('s', { links: [{ tool: 'pi-cli', path: '/p', linkTo: '/q' }] }) } })],
+    ['why it won’t be taken over', snap({ ...base, way: { 'codex-cli': shared('s', { refused: 'It holds a Git folder (.git).' }) } })],
+    ['another way of another kind', snap({ ...base, way: { ...base.way, 'pi-cli': { kind: 'pinned-root', path: '/pinned' } } })],
+    ['a copy that can’t be read', snap({ ...base, unseen: { 'pi-cli': 'can’t read' } })],
+    ['kept out', snap(base, SIX, { ...held, except: ['pi-cli'] })],
+    ['the managed tools', snap(base, SIX.slice(0, 5))],
+    ['an edit waiting', snap({ ...base, edited: ['claude-cli'] })],
+    ['the newest', snap({ ...base, takeInAnswers: differ('a') })],
+    ['the folder of a tool it is in', snap(base, SIX, held, { ...folders, roots: { ...folders.roots, 'claude-cli': { id: '9:9' } } })],
+    ['the shared folder', snap(base, SIX, held, { ...folders, shared: '9:9' })],
   ] as const) assert.ok(!sameSnapshot(was, now), what);
 });
