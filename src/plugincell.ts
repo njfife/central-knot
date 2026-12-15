@@ -10,7 +10,8 @@
 // clicking (`pluginstate.ts`, `matrix.ts`).
 import type { ItemRow } from './itemrow.ts';
 import { currentIndex, type ItemKind, type LibraryItem } from './library.ts';
-import { inHarnessDoes, TOOL_STATE_WORDS, type SwitchDrawn, type ToolSwitch } from './libraryrow.ts';
+import { anotherWayWord, inHarnessDoes, type SwitchDrawn, type ToolSwitch } from './libraryrow.ts';
+export { anotherWayWord };
 import type { FilePart } from './pluginfiles.ts';
 import { takeApartActionPhrase, type TakeApartPlan } from './pluginline.ts';
 import { cantSwitchSkill, NO_SKILL_SWITCH, pageOfPart, partWords, PREVIEW_ONLY, recordUnread, samePart, skillOff, stateOf, toolSaid, unavailable, validPartTarget } from './pluginstatus.ts';
@@ -87,17 +88,6 @@ const quiet = (dataCell: QuietCell, text: string, hover: string, clash?: { disab
   ({ look: 'quiet', dataCell, text, hover, ...(clash ? { clash } : {}) });
 const dash = (dataCell: DashCell, hover: string): CellLook => ({ look: 'dash', dataCell, hover });
 
-/** Short label for an observed active load from another tool's folder, shared folder, or symlink. */
-export function anotherWayWord(row: Pick<LibraryFacts, 'takeOver' | 'anotherWay' | 'readsFrom'> | undefined, tool: HarnessId, short = true): string {
-  const take = row?.takeOver?.[tool]?.kind;
-  const way = row?.anotherWay?.[tool];
-  const from = row?.readsFrom?.[tool] ?? (Object.keys(names) as HarnessId[]).find(each => each !== tool && way?.includes(`${names[each]}’s`));
-  if (from) return `Via ${(short ? shortNames : names)[from]}`;
-  if (take === 'shared' || way?.includes('.agents/skills')) return 'Shared copy';
-  if (take === 'link' || way?.includes('through a link')) return 'Via link';
-  return TOOL_STATE_WORDS['another-way'];
-}
-
 /** Finds the matching `InstalledPlugin` read for `(tool, plugin, marketName)`, resolving Anthropic Directory bound ids and rejecting conflicting non-directory sources. */
 export function findInstalledPlugin(pluginItems: readonly InstalledPlugin[] | undefined, tool: HarnessId, plugin: string, marketName: string, directory?: string, source?: string): InstalledPlugin | undefined {
   if (!pluginItems?.length) return undefined;
@@ -109,7 +99,7 @@ export function findInstalledPlugin(pluginItems: readonly InstalledPlugin[] | un
     && (!!directory || !source || !each.source || sameSource(each.source, source)));
 }
 
-type AnotherWayFacts = Pick<LibraryFacts, 'takeOver' | 'anotherWay' | 'readsFrom' | 'loads' | 'alsoLoads' | 'plugin'> & { switchedOff?: readonly string[]; pluginOn?: readonly string[] };
+type AnotherWayFacts = Pick<LibraryFacts, 'takeOver' | 'anotherWay' | 'readsFrom' | 'way' | 'loads' | 'alsoLoads' | 'plugin'> & { switchedOff?: readonly string[]; pluginOn?: readonly string[] };
 
 /** Decides an `another-way` cell from observed load and switch state, keeping whole-plugin holds inactive. */
 function anotherWayLook(facts: AnotherWayFacts | undefined, tool: HarnessId, name: string): CellLook {

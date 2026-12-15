@@ -23,7 +23,7 @@ import { forgetManageQuestion } from './managecard.ts';
 import { loadSettings, openHistoryWindow, openSettings } from './settingspage.ts';
 import { checkNow } from './updateview.ts';
 import { loadPluginUpdates } from './pluginupdateview.ts';
-import type { Reason, ApplyResult, Profile, ProfileEdit, ProfileSwitchResult, BaseApply, BaseResult, BaseUndo, BaseView, Change, DesktopApi, DestinationResult, HarnessId, InstructionFile, HistoryEvent, HistoryDays, HomeMode, HomeView, PassResult, SessionCostsView, SyncNotice, TakenInNotice, UsageReading } from './types.ts';
+import type { SkillResolveOutcome, SkillResolvePlanItem, SkillResolveResult, TakeOverExpected, Reason, ApplyResult, Profile, ProfileEdit, ProfileSwitchResult, BaseApply, BaseResult, BaseUndo, BaseView, Change, DesktopApi, DestinationResult, HarnessId, InstructionFile, HistoryEvent, HistoryDays, HomeMode, HomeView, PassResult, SessionCostsView, SyncNotice, TakenInNotice, UsageReading } from './types.ts';
 import { anyOn, kindSource, noPins, partId, pinsOn, rowId, sameRow, type NamedRow, type Pinned, type RowKey } from './itemrow.ts';
 import { itemKey, wantedIn } from './library.ts';
 import { caughtUpNames, groupBy, noticeNames, plural, withSetAside } from './model.ts';
@@ -1734,7 +1734,9 @@ function sayLibraryAction(page: Page, past: HistoryEvent, result: ApplyResult, d
     : state.history.data?.find(event => event.id === past.undoneBy);
   const item = view?.library[entry.key];
   const picked = choice && made && choiceTools?.length ? choiceTools : undefined;
-  const said = made && !picked ? librarySentence(made, libraryWords[entry.kind], view?.tools ?? [], item, !choice)?.text : undefined;
+  // A take-over's entry names its copy's path as the page shows paths (from ~), as History's row does.
+  const shownMade = made?.kind === 'took-over' ? { ...made, losers: made.losers.map(copy => (copy.path ? { ...copy, path: shownPath(copy.path) } : copy)) } : made;
+  const said = shownMade && !picked ? librarySentence(shownMade, libraryWords[entry.kind], view?.tools ?? [], item, !choice)?.text : undefined;
   const body = picked ? `${whoseVersion(picked)} is now current.` : said ? said.replace(/^./, first => first.toLowerCase()) : 'done.';
   const back = made && libraryAction(made, item, entriesNow(state.home!)(made).now);
   const notDone = result.results.filter(keptBack).map(entry => entry.message);
@@ -1766,25 +1768,63 @@ function sayEverything(page: Page, past: HistoryEvent, result: ApplyResult, swit
 // ---------- A skill's own two actions ----------
 
 /**
- * A skill's two actions a click on its row can't carry (skills.ts clearSwitch, takeOver): a tool's own switch cleared, or a copy
- * outside Central Knot's taken over. What it did is said in the band, with no Undo there: Take over has none (the band and its
- * History entry say so); a cleared switch's Undo is its History entry's action (skills.ts switchBack).
+ * A skill's two actions a click on its row can't carry (skills.ts clearSwitch, skilltakeover.ts takeOver): a tool's own switch
+ * cleared, or a copy outside Central Knot's taken over (`expected`: that copy as the row showed it). What it did is said in the
+ * band, with its Undo there: its History entry's action (skills.ts switchBack, skilltakeover.ts undoTakeOver).
  */
-export const skillAction = (action: 'clear-switch' | 'take-over', key: string, tool: HarnessId, name: string, kind: PageKind = 'skills', expectedName?: string) =>
+export const skillAction = (action: 'clear-switch' | 'take-over', key: string, tool: HarnessId, name: string, kind: PageKind = 'skills', expectedName?: string, expected?: TakeOverExpected) =>
   busy(action === 'take-over' ? 'Taking it over…' : 'Clearing the switch…', async page => {
     const home = state.home!, of = kind === 'mcp' ? { kind: 'mcp' as const, expectedName } : kind === 'agents' ? 'agent' : 'skill';
-    const result = received(await (action === 'take-over' ? api().takeOverSkill(key, tool, clickResumes(home), home.home) : api().clearSkillSwitch(key, tool, clickResumes(home), home.home, of)));
+    const result = received(await (action === 'take-over' ? api().takeOverSkill(key, tool, clickResumes(home), home.home, expected) : api().clearSkillSwitch(key, tool, clickResumes(home), home.home, of)));
     setHome(await api().refresh());
     keepOwn([{ kind, results: result.results, notices: result.notices }]);
     const row = { kind, key };
-    if (result.stopped) { tell({ page, item: name, rows: [row], text: result.stopped, warn: true, band: true, refused: true }); return; }
-    // Letting a tool load it again has an Undo (its History entry's: the switch set again); a take-over has none, and says so.
-    const said = `${name}: ${result.results[0]?.message ?? 'done.'}${action === 'take-over' ? ' This has no Undo.' : ''}`;
-    const entry = action === 'clear-switch' ? result.made?.[0] : undefined;
+    const entry = result.made?.[0], title = action === 'take-over' ? `Put back what taking over ${name} moved, and take Central Knot’s copies out of the tools that got them`
+      : `Turn ${expectedName ?? name} off again in ${toolName(tool)}’s own settings`;
+    const act = entry ? { label: 'Undo', id: 'outcome-undo', title, run: () => void restoreEvent(entry) } : undefined;
+    // A take-over that stopped part way keeps its entry: its Undo is offered with why it stopped.
+    if (result.stopped) { tell({ page, item: name, rows: [row], text: result.stopped, warn: true, band: true, refused: !entry, ...(act ? { act } : {}) }); return; }
     if (state.page === page && entry && kind === 'mcp') focusAfterBusy = 'outcome-undo';
-    tellWritten({ page, item: name, rows: [row], band: true, text: said,
-      act: entry ? { label: 'Undo', id: 'outcome-undo', title: `Turn ${expectedName ?? name} off again in ${toolName(tool)}’s own settings`, run: () => void restoreEvent(entry) } : undefined }, result.reloads);
+    tellWritten({ page, item: name, rows: [row], band: true, text: `${name}: ${result.results[0]?.message ?? 'done.'}`, act }, result.reloads);
     flashRow(row);
+  });
+
+// ---------- Resolve skills ----------
+
+/**
+ * Resolve skills' Apply (skillresolveui.ts): the plan as previewed (skilltakeover.ts resolveSkills), then one band: the skills done,
+ * those left alone because they changed since the preview, those that stopped (each with why), and one Undo for all of it.
+ */
+export const resolveSkillsAction = (plan: SkillResolvePlanItem[], onDone?: (result: SkillResolveResult) => void) =>
+  busy(`Resolving ${plan.length === 1 ? '1 skill' : `${plan.length} skills`}…`, async page => {
+    const home = state.home!, result = await api().resolveSkills(plan, clickResumes(home), home.home);
+    setHome(await api().refresh());
+    keepOwn([{ kind: 'skills', results: result.results }]);
+    onDone?.(result);
+    if (result.stopped && !result.made.length) { tell({ page, text: result.stopped, warn: true, band: true, refused: true }); return; }
+    const by = (status: SkillResolveOutcome['status'][]) => result.items.filter(item => status.includes(item.status));
+    const done = by(['done']), changed = by(['changed']), stopped = by(['failed', 'partial']);
+    const names = (items: SkillResolveOutcome[]) => (items.length === 1 ? items[0]!.name : `${items.length} skills`);
+    const text = [done.length ? `Resolved ${names(done)}.` : '', changed.length ? `${names(changed)} changed since the preview, so ${changed.length === 1 ? 'it was' : 'they were'} left as ${changed.length === 1 ? 'it was' : 'they were'}.` : '',
+      stopped.length ? `${names(stopped)} stopped part way.` : ''].filter(Boolean).join(' ') || 'Nothing changed.';
+    // Why each stopped (a change since the preview is said in the line itself).
+    const reasons = stopped.map((item): Reason => [item.name, `: ${item.message}`]);
+    const rows = done.map(item => ({ kind: 'skills' as const, key: item.key })), made = [...result.made];
+    tellWritten({ page, items: done.map(item => item.name), rows, kinds: ['skills'], band: true, warn: changed.length + stopped.length > 0, ...(reasons.length ? { reasons } : {}), text,
+      act: made.length ? { label: 'Undo', id: 'outcome-undo', title: 'Undo each step of this, newest first: what was taken over is put back, and what was added goes', run: () => void undoResolveAction(made) } : undefined }, result.reloads);
+    for (const row of rows) flashRow(row);
+  });
+
+/** Resolve skills' Undo: each skill's steps undone newest first (skilltakeover.ts undoResolution); a step that can't be is said, with why. */
+const undoResolveAction = (made: string[]) =>
+  busy('Undoing…', async page => {
+    const home = state.home!, result = await api().undoSkillResolution(made, home.home);
+    setHome(await api().refresh());
+    keepOwn([{ kind: 'skills', results: result.results }]);
+    if (result.stopped && !result.undone.length) { tell({ page, text: result.stopped, warn: true, band: true, refused: true }); return; }
+    const reasons = result.skipped.map((entry): Reason => [entry.item, `: ${entry.reason}`]);
+    const text = result.undone.length ? `Undid ${result.undone.length === 1 ? '1 step' : `${result.undone.length} steps`}.${result.skipped.length ? ` ${result.skipped.length === 1 ? '1 was' : `${result.skipped.length} were`} not undone.` : ''}` : 'Nothing was undone.';
+    tellWritten({ page, kinds: ['skills'], band: true, warn: result.skipped.length > 0, ...(reasons.length ? { reasons } : {}), text }, result.reloads);
   });
 
 // ---------- Results ----------

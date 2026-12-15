@@ -19,7 +19,8 @@ import { applyServers, restoreServer, serversView } from '../src/servers.ts';
 import { everythingEntryAction, setSyncEverything } from '../src/everything.ts';
 import { readRecord, readTree, syncGate, type ShareContext } from '../src/share.ts';
 import { partsRecordPath } from '../src/partsmigrate.ts';
-import { applySkills, restoreSkill, skillKind, skillsView, takeOver } from '../src/skills.ts';
+import { applySkills, restoreSkill, skillKind, skillsView } from '../src/skills.ts';
+import { takeOver } from '../src/skilltakeover.ts';
 import { setDisabled } from '../src/skillswitch.ts';
 import type { Change, HarnessId, LibraryFacts, LibraryView, PassResult } from '../src/types.ts';
 

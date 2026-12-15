@@ -2,7 +2,7 @@
 // receiving updates; the tool just doesn't load it. Central Knot's Off takes the folder out instead (library.ts); its On and Off
 // write here only Pi's inclusion of the copy they put in or take out (followCopy, from the pass: librarypass.ts Kind.follow).
 // It is read for the mark on that tool's line (skills.ts rowFacts), cleared by skills.ts clearSwitch (and set again by its
-// Undo, switchBack), carried to Central Knot's copy by skills.ts takeOver, released once by the profiles migration
+// Undo, switchBack), carried to Central Knot's copy by skilltakeover.ts takeOver (and taken back by its Undo: revertTakeOverSwitch), released once by the profiles migration
 // (profilemigrate.ts), and flipped for a plugin's skill (plugins.ts). Each tool keeps its switch in its own user-wide settings
 // file, which is edited in place: only the switch changes. Every other byte stays, apart from these: the JSON list holding
 // Copilot's, Pi's or Antigravity's switches is written back as a list (same entries, JSON layout); a list or map Enable leaves empty goes with
@@ -125,6 +125,64 @@ export async function keepOverrides(context: ShareContext, changes: Record<strin
   const next = { ...kept };
   for (const [folder, value] of Object.entries(changes)) { if (value === undefined) delete next[folder]; else next[folder] = value; }
   if (JSON.stringify(next) !== JSON.stringify(kept)) await writeDurably(keptOverridesPath(context), `${JSON.stringify(next, null, 2)}\n`);
+}
+
+/**
+ * Take over's record of a tool's own switch for the copy it put in (skilltakeover.ts): what a later revertTakeOverSwitch takes
+ * back. Pi: its list's entries that name the copy exactly (`snapshot`), before and after, compared as a net edit (`netEdit`), so
+ * what the closing pass's followCopy and the carried switch did together is one edit, and his other entries are never in it.
+ * Codex: whether a rule of his for that path said `enabled = true` before (a carried switch turns it to false).
+ */
+export async function piEntriesFor(context: ShareContext, target: SwitchTarget): Promise<string[] | undefined> {
+  const file = await readSwitchFile(context, 'pi-cli');
+  if (!file.parsed || file.problem) return undefined;
+  const exact = piCopy(context, target).exact;
+  return piList(file).filter(entry => (entry[0] === '+' || entry[0] === '-') && exact.has(piPath(entry, context.home)));
+}
+/** The entries `after` has that `before` hasn't, and the other way round, each counted as often as it stands (a list may repeat one). */
+export function netEdit(before: readonly string[], after: readonly string[]): ListEdit | undefined {
+  const less = (from: readonly string[], take: readonly string[]) => {
+    const left = [...take];
+    return from.filter(entry => { const at = left.indexOf(entry); if (at < 0) return true; left.splice(at, 1); return false; });
+  };
+  const added = less(after, before), removed = less(before, after);
+  return added.length || removed.length ? { added, removed } : undefined;
+}
+export async function codexEnabledRule(context: ShareContext, target: SwitchTarget): Promise<boolean> {
+  const file = await readSwitchFile(context, 'codex-cli');
+  return !!file.parsed && !file.problem && codexRules(file.text).some(rule => isPathOf(rule, target.skillFile) && rule.enabled === true);
+}
+
+/**
+ * Takes back what a take-over did to one tool's own switch for the copy it put in, when its Undo takes that copy out: Pi's list
+ * loses the entries it added and gets back those it took out (each once; his other entries, edited since or not, stay); Codex's
+ * rule for the path goes, and his `enabled = true` comes back where he had one; any other tool's switch is let on again
+ * (setDisabled, which puts back a Claude Code override it kept). A failure is answered in words, never thrown.
+ */
+export async function revertTakeOverSwitch(context: ShareContext, tool: HarnessId, target: SwitchTarget, listEdit?: ListEdit, priorEnabled = false): Promise<string | undefined> {
+  try {
+    if (tool === 'pi-cli') {
+      const file = await readSwitchFile(context, tool);
+      if (!file.parsed || file.problem) return `${toolName(tool)}’s settings ${file.problem?.reason ?? 'can’t be read.'}`;
+      const skills = piList(file), kept = [...skills];
+      for (const entry of listEdit?.added ?? []) { const at = kept.indexOf(entry); if (at >= 0) kept.splice(at, 1); }
+      const next = [...kept, ...(listEdit?.removed ?? []).filter(entry => !kept.includes(entry))];
+      if (next.length !== skills.length || next.some((entry, at) => entry !== skills[at])) await writeFileChecked(file.path, withSkills(file, next), file.exists ? file.text : undefined);
+      return undefined;
+    }
+    if (tool === 'codex-cli') {
+      const file = await readSwitchFile(context, tool);
+      if (!file.parsed || file.problem) return `${toolName(tool)}’s settings ${file.problem?.reason ?? 'can’t be read.'}`;
+      let next = codexWithSwitch(context, file.text, target, false);
+      if (priorEnabled && !codexRules(next).some(rule => isPathOf(rule, target.skillFile) && rule.enabled === true)) {
+        next = editTomlArray(next, ['skills', 'config'], () => false, { path: target.skillFile, enabled: true });
+      }
+      if (next !== file.text) await writeFileChecked(file.path, next, file.exists ? file.text : undefined);
+      return undefined;
+    }
+    await setDisabled(context, tool, target, false);
+    return undefined;
+  } catch (error) { return `Could not put ${toolName(tool)}’s switch back: ${switchFailure(error)}`; }
 }
 
 /** A switch change's failure in words: its own reason, or the plain one for a file system error. */

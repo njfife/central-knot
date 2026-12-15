@@ -102,7 +102,8 @@ export interface ShareContext {
   /** The app's log (main.ts log): where recovery leaves a copy it would otherwise remove, it says so there (skillfiles.ts recoverFolders). */
   log?: (line: string) => void;
   /** Test seam: throws at a named step, standing in for a crash. */
-  fault?: (step: 'before-rename' | 'after-rename' | 'before-replace' | 'mid-replace' | 'before-remove' | 'parts-kind-saved' | 'parts-before-rename') => void;
+  fault?: (step: 'before-rename' | 'after-rename' | 'before-replace' | 'mid-replace' | 'before-remove' | 'parts-kind-saved' | 'parts-before-rename'
+    | 'take-over-link' | 'take-over-move' | 'undo-shared-back' | 'undo-applied-let-go' | 'undo-copy-out') => void;
   /** The clock for observation intervals (CON-04); tests pass their own. */
   now?: () => number;
   /** How many days History keeps events, and deleted items' content (STO-04); the default unless Settings says otherwise. */

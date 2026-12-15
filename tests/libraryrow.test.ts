@@ -723,13 +723,13 @@ test('Opened-row tool lines (detailLine) drop standing filler while closed-row m
   const notCkCopy = row({}, { anotherWay: { 'opencode-cli': 'OpenCode reads a copy in Claude Code’s skills folder, which is not Central Knot’s.' } }, onItem);
   assert.deepEqual(skills.detailLine(notCkCopy, onItem, 'opencode-cli', 'OpenCode'), []);
   assert.deepEqual(skills.quietState(notCkCopy, onItem, 'opencode-cli', 'OpenCode'), {
-    kind: 'another-way', word: 'Another way',
+    kind: 'another-way', word: 'Via Claude',
     card: 'OpenCode reads a copy in Claude Code’s skills folder, which is not Central Knot’s. Nothing of Central Knot’s goes there while it does.',
   });
   const sharedWay = row({}, { anotherWay: { 'codex-cli': 'Codex also reads a copy at ~/.agents/skills, which is not Central Knot’s.' } }, onItem);
   assert.deepEqual(skills.detailLine(sharedWay, onItem, 'codex-cli', 'Codex'), []);
   assert.deepEqual(skills.quietState(sharedWay, onItem, 'codex-cli', 'Codex'), {
-    kind: 'another-way', word: 'Another way',
+    kind: 'another-way', word: 'Shared copy',
     card: 'Codex also reads a copy at ~/.agents/skills, which is not Central Knot’s. Nothing of Central Knot’s goes there while it does.',
   });
   // Own switch & own settings kept; closed mark keeps whole own-switch sentence.
@@ -1126,17 +1126,17 @@ test('W13: placeTag emits "On in Claude Code · also read by OpenCode" under str
   const fiveLoad = item({ on: true, except: ['opencode-cli'], applied: { 'claude-cli': 'b', 'copilot-cli': 'b', 'codex-cli': 'b', 'pi-cli': 'b' } });
   const fiveRow: LibraryRow = { ...baseRow, hashes: { 'claude-cli': 'b', 'copilot-cli': 'b', 'codex-cli': 'b', 'pi-cli': 'b' } };
   const fiveTag = skills.placeTag(fiveRow, fiveLoad, six.slice(0, 5))!;
-  assert.equal(fiveTag.text, 'in 5 of 5 tools · OpenCode has it another way');
+  assert.equal(fiveTag.text, 'in 5 of 5 tools · OpenCode reads Claude Code’s copy');
   assert.equal(fiveTag.title, 'OpenCode reads Claude Code’s copy.');
   const fiveMixed = skills.placeTag(
     { ...baseRow, hashes: { 'claude-cli': 'b', 'copilot-cli': 'b', 'pi-cli': 'b' } },
     item({ on: true, except: ['codex-cli', 'opencode-cli'], applied: { 'claude-cli': 'b', 'copilot-cli': 'b', 'pi-cli': 'b' } }),
     six.slice(0, 5),
   )!;
-  assert.equal(fiveMixed.text, 'in 4 of 5 tools · OpenCode has it another way · kept out of Codex');
+  assert.equal(fiveMixed.text, 'in 4 of 5 tools · OpenCode reads Claude Code’s copy · kept out of Codex');
   assert.equal(fiveMixed.title, 'Kept out of Codex. Its switch there, in the opened row, puts it back. OpenCode reads Claude Code’s copy.');
   const fivePluginTag = skills.placeTag({ ...fiveRow, fromSource: { link: 'plugin:kit@team' } }, fiveLoad, six.slice(0, 5))!;
-  assert.equal(fivePluginTag.text, 'in 5 of 5 tools · OpenCode has it another way');
+  assert.equal(fivePluginTag.text, 'in 5 of 5 tools · OpenCode reads Claude Code’s copy');
   assert.equal(fivePluginTag.title, 'OpenCode reads Claude Code’s copy.');
   // 7) Another managed tool is not kept out (e.g. cannot without except) or unread:
   const notAllOut = item({ on: true, except: ['codex-cli', 'pi-cli', 'opencode-cli', 'antigravity-cli'], applied: { 'claude-cli': 'b' } });
@@ -1415,7 +1415,7 @@ test('placeTag compact mode shortens partial On rows to in M of N tools while ke
   assert.match(compact.title, /Not in Copilot CLI, Codex, Pi and Antigravity\./);
   assert.match(compact.title, /OpenCode reads Claude Code’s copy\./);
   // Default (non-compact) remains unchanged.
-  assert.equal(skills.placeTag(takenApartRow, takenApartItem, six)!.text, 'in 2 of 6 tools · OpenCode has it another way · not in Copilot CLI, Codex, Pi and Antigravity');
+  assert.equal(skills.placeTag(takenApartRow, takenApartItem, six)!.text, 'in 2 of 6 tools · OpenCode reads Claude Code’s copy · not in Copilot CLI, Codex, Pi and Antigravity');
   // Strict Claude + OpenCode qualification keeps its dedicated wording even in compact mode.
   const strictItem = item({ on: true, except: ['copilot-cli', 'codex-cli', 'pi-cli', 'opencode-cli', 'antigravity-cli'], applied: { 'claude-cli': 'b' } });
   const strictRow: LibraryRow = {

@@ -25,7 +25,7 @@ import {
   changedWhileSyncing, clearStaleStages, copyTree, denied, errorCode, finishCopy, folderAccess, itemKey, landingOf, notCopied, placeCopy,
   readTree, removeTree, retryWhileHeld, storeDirectory, vacant, writeDurably, type ShareContext, type Tree,
 } from './share.ts';
-import type { HarnessId, Skill } from './types.ts';
+import type { FolderIdentity, HarnessId, Skill } from './types.ts';
 import { toolName } from './words.ts';
 
 /** Where a tool keeps its own skills: the folder Central Knot writes copies into. */
@@ -197,6 +197,21 @@ export async function readSkillsFolder(tool: HarnessId, folder: string, rootLabe
 
 // ---------- Writing and removing ----------
 
+/** A folder as it is now: its real path and `dev:ino`; none where it is a link, isn't a folder, or can't be read. */
+export async function folderIdentity(path: string): Promise<FolderIdentity | undefined> {
+  const info = await lstat(path).catch(() => undefined);
+  if (!info?.isDirectory()) return undefined;
+  const real = await realpath(path).catch(() => undefined);
+  return real ? { real, id: `${info.dev}:${info.ino}` } : undefined;
+}
+/** Whether `path` is still the folder `identity` names: the same real path and `dev:ino` (where it has one), and no link. */
+export const isFolder = async (path: string, identity: FolderIdentity) => {
+  const now = await folderIdentity(path);
+  return !!now && now.real === identity.real && (identity.id === undefined || now.id === identity.id);
+};
+/** The refusal when a folder Central Knot was about to change in is no longer the one it read. */
+export const folderMoved = (path: string) => Object.assign(new Error(`${path} is no longer the folder Central Knot read (it was moved, replaced or made a link), so nothing was changed in it.`), { code: 'CK_CHANGED' });
+
 /** Beside a skills folder, on the same volume, where nothing loads as a skill (Claude Code lists dot-folders inside its own). */
 async function besideRoot(context: ShareContext, root: string): Promise<string> {
   const beside = await realpath(root).then(dirname, () => dirname(root));
@@ -211,7 +226,9 @@ const PARKED = /^\.ck-parked-[0-9a-f-]{36}$/;
 async function park(context: ShareContext, directory: string, expected: string): Promise<{ parked: string; note: string }> {
   const parked = join(await besideRoot(context, dirname(directory)), `.ck-parked-${randomUUID()}`), note = `${parked}.json`;
   await writeDurably(note, JSON.stringify({ target: directory, expected }));
-  await retryWhileHeld(() => rename(directory, parked));
+  // A move refused leaves nothing moved: its note goes too, so no recovery reads one for a folder still in its place.
+  try { await retryWhileHeld(() => rename(directory, parked)); }
+  catch (error) { await done(note).catch(() => undefined); throw error; }
   return { parked, note };
 }
 const done = (note: string) => rm(note, { force: true });
@@ -280,11 +297,13 @@ export async function placeFolder(context: ShareContext, tool: HarnessId, source
 /**
  * Removes the copy at `directory` only while it still holds `expected`: it is moved aside and checked there, so an edit saved
  * meanwhile is put back untouched (CK_CHANGED). A crash in between leaves it moved aside with its note (recoverFolders).
+ * `parent`: the folder it must be in, as folderIdentity found it, checked again just before it is moved (CK_CHANGED otherwise).
  */
-export async function removeFolder(context: ShareContext, directory: string, expected: string): Promise<void> {
+export async function removeFolder(context: ShareContext, directory: string, expected: string, parent?: FolderIdentity): Promise<void> {
   context.fault?.('before-remove');
   if ((await lstat(directory)).isSymbolicLink()) throw Object.assign(new Error('That copy is a link.'), { code: 'CK_LINK' });
   if (await hashOf(directory) !== expected) throw changedWhileSyncing();
+  if (parent && !(await isFolder(dirname(directory), parent))) throw folderMoved(dirname(directory));
   const { parked, note } = await park(context, directory, expected);
   if (await hashOf(parked) !== expected) { await rename(parked, directory); await done(note); throw changedWhileSyncing(); }
   await removeTree(parked);
@@ -308,10 +327,12 @@ export async function recoverFolders(context: ShareContext, tool: HarnessId): Pr
       if (!target || relative(root, target).startsWith('..')) continue;
       const taken = await lstat(target).then(() => true, () => false);
       const asRead = taken && said?.expected !== undefined && await hashOf(parked) === said.expected;
-      if (asRead) await removeTree(parked).catch(() => undefined);
+      // The note goes only once its folder is put back or gone: one that couldn't be is finished by the next recovery.
+      let finished = true;
+      if (asRead) finished = await removeTree(parked).then(() => true, () => false);
       else if (taken) context.log?.(`Kept ${parked} beside ${target}: its place was taken, and it isn't known to be the copy read before it was moved aside.`);
-      else await rename(parked, target).catch(() => undefined);
-      await done(note);
+      else finished = await rename(parked, target).then(() => true, () => false);
+      if (finished) await done(note);
     }
   }
   await clearStaleStages(context, [root]);

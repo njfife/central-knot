@@ -397,11 +397,11 @@ if (wanted('skills')) {
   await refresh();
   await a.click(`#${rowPart('add', 'skills', 'shared-notes')}`); await switchOn('skills', 'shared-notes');
   await openRow('skills', 'shared-notes');
-  await atEverySize('another-way', 'A skill in ~/.agents/skills, taken in: the strip says it is on in Claude Code and that Copilot CLI and Codex have it another way; their lines say "Another way" (no switch: nothing of Central Knot’s goes there) and offer Take over…', true, '.details');
+  await atEverySize('another-way', 'A skill in ~/.agents/skills, taken in: the strip says it is on in Claude Code and that Copilot CLI and Codex read the shared copy; their lines say "Shared copy" (no switch: nothing of Central Knot’s goes there) and offer Take over…', true, '.details');
   await a.click(`#${rowPart('take-over', 'skills', 'shared-notes', 'copilot-cli')}`);
-  await atEverySize('take-over-armed', 'Clicked "Take over…" on Copilot CLI’s line: its armed line says which folder goes, which tools get Central Knot’s copy instead, that other apps won’t find it there, and that it has no Undo', false, '.details');
+  await atEverySize('take-over-armed', 'Clicked "Take over…" on Copilot CLI’s line: its armed line says which folder moves into Central Knot’s keeping, which tools get Central Knot’s copy instead, and that other apps won’t find it there until it is undone', false, '.details');
   await a.click(`#${rowPart('take-over-confirm', 'skills', 'shared-notes', 'copilot-cli')}`); await a.settle();
-  await atEverySize('taken-over', 'Clicked "Take over now": the shared copy is gone, Copilot CLI and Codex have Central Knot’s copy; the strip says so and that it has no Undo', false, '.bands');
+  await atEverySize('taken-over', 'Clicked "Take over now": the shared folder moved into Central Knot’s keeping, Copilot CLI and Codex have Central Knot’s copy; the strip says so, with Undo', false, '.bands');
   await closeRow('skills', 'shared-notes');
   // Delete from Central Knot, armed, then done.
   await openRow('skills', 'shared-notes');
@@ -1829,19 +1829,19 @@ if (wanted('shared-copies')) {
   };
   const open = () => openRow('skills', name);
   await open();
-  await everySize('unmanaged', `Opened ${name}, found: the real folder is in ~/.agents/skills, Copilot CLI's skills folder has a link to it, Pi reads the shared folder. Its status says Copilot CLI and Pi have it another way and that Add puts it in Claude Code; each tool's line says how it gets it; no Delete, as it isn't in Central Knot.`, '.details', true);
+  await everySize('unmanaged', `Opened ${name}, found: the real folder is in ~/.agents/skills, Copilot CLI's skills folder has a link to it, Pi reads the shared folder. Its status says Copilot CLI and Pi read the shared copy and that Add puts it in Claude Code; each tool's line says how it gets it; no Delete, as it isn't in Central Knot.`, '.details', true);
   const turnOn = async () => { await turnOnRow('skills', name); await waitFor(a, `!!document.querySelector('#outcome-undo')`, 15000); };
   await turnOn();
-  await everySize('turned-on', 'Clicked its Add: it is in Central Knot and on in Claude Code; Copilot CLI and Pi keep the shared copy, their lines saying “Another way” with Take over…; the band says so, with Undo.', '.bands', true);
+  await everySize('turned-on', 'Clicked its Add: it is in Central Knot and on in Claude Code; Copilot CLI and Pi keep the shared copy, their lines saying “Shared copy” with Take over…; the band says so, with Undo.', '.bands', true);
   await a.click('#outcome-undo'); await a.settle();
   await everySize('undone', 'Clicked Undo in that band: it says opus-sol-loop is as before: found again, the link and the shared copy untouched.', '.bands');
-  // Taken in again; Take over… on a line removes the shared copy and gives each tool that read it Central Knot's copy.
+  // Taken in again; Take over… on a line moves the shared copy into Central Knot's keeping and gives each tool that read it Central Knot's copy.
   await turnOn(); await open();
   await a.click(`#${rowPart('take-over', 'skills', name, 'copilot-cli')}`);
-  await everySize('take-over-armed', 'Clicked “Take over…” on Copilot CLI’s line: the armed line says which copy goes, which tools get Central Knot’s copy instead, that other apps won’t find it there, and that it has no Undo.', `#${rowPart('take-over-note', 'skills', name, 'copilot-cli')}`, true);
+  await everySize('take-over-armed', 'Clicked “Take over…” on Copilot CLI’s line: the armed line says which folder moves into Central Knot’s keeping, which tools get Central Knot’s copy instead, and that other apps won’t find it there until it is undone.', `#${rowPart('take-over-note', 'skills', name, 'copilot-cli')}`, true);
   await a.click(`#${rowPart('take-over-confirm', 'skills', name, 'copilot-cli')}`); await a.settle();
   await open();
-  await everySize('taken-over', 'Clicked “Take over now”: the shared copy is gone and Copilot CLI and Pi have Central Knot’s copy; the band says so, and that it has no Undo.', '.bands', true);
+  await everySize('taken-over', 'Clicked “Take over now”: the shared folder moved into Central Knot’s keeping and Copilot CLI and Pi have Central Knot’s copy; the band says so, with Undo.', '.bands', true);
   await a.click(`#${rowPart('delete', 'skills', name)}`);
   await everySize('delete-armed', 'Clicked “Delete from Central Knot…”: it says what happens, and for how long History can restore it.', `#${rowPart('delete-note', 'skills', name)}`);
   await a.click(`#${rowPart('delete-confirm', 'skills', name)}`); await a.settle();

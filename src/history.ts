@@ -1,17 +1,18 @@
 // History: the log of what changed in a home, kept in `.central-knot/history.json`, newest last. Its writers: the library's
-// pass for skills, MCP servers and agents, and skills.ts's Clear the switch (and its Undo) and Take over; profiles.ts and
-// profilemigrate.ts; everything.ts; toolchoice.ts; gitrepo.ts (Pull, the base instructions' included);
+// pass for skills, MCP servers and agents, skills.ts's Clear the switch (and its Undo), skilltakeover.ts's Take over (and its
+// Undo); profiles.ts and profilemigrate.ts; everything.ts; toolchoice.ts; gitrepo.ts (Pull, the base instructions' included);
 // activity.ts and main.ts (recordActivity, completed actions and observed configuration changes). What an entry says and
 // offers is each kind's own (historyactions.ts for the library's kinds and Synchronize everything, historypage.ts for the
 // rest). History's days (Settings) are its only retention rule, applied on every read and by pruneHistory (main.ts, when the
-// days are shortened); after a write, a deleted skill's versions older than those days go too (skillstore.ts pruneDeleted), so
-// nothing History can no longer restore is kept for it.
+// days are shortened); after a write, a deleted skill's versions older than those days go too (skillstore.ts pruneDeleted), and
+// the folders Take over kept for an Undo older than them (skillstore.ts pruneTaken), so nothing History can no longer restore
+// is kept for it.
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { DAY_MS, defaultHistoryDays } from './model.ts';
 import { errorCode, keepUnreadable, storeDirectory, syncsHere, writeAccess, writeDurably, type ShareContext } from './share.ts';
-import { pruneDeleted } from './skillstore.ts';
+import { pruneDeleted, pruneTaken } from './skillstore.ts';
 import type { Activity, HistoryEvent, HistoryPrune } from './types.ts';
 
 /** Now, as this home's context tells it (tests set it). */
@@ -52,7 +53,7 @@ async function writeHistory(home: string, events: HistoryEvent[]) {
 /** Every History write goes through here; in a home this build syncs and may write, a deleted skill's old versions go after it. */
 async function saveHistory(context: ShareContext, events: HistoryEvent[]) {
   await writeHistory(context.home, events);
-  if (await syncsHere(context)) await pruneDeleted(context, historyCutoff(context));
+  if (await syncsHere(context)) { await pruneDeleted(context, historyCutoff(context)); await pruneTaken(context, historyCutoff(context)); }
 }
 
 /**

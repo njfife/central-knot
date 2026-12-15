@@ -5,15 +5,18 @@
 //   items/skills/<folder>/versions/<hash>/     one version: the skill's whole folder, byte for byte (share.ts readTree)
 //   items/<folder>/<hash>/                     revisions kept before the library: read once by the migration, never deleted
 //                                              (the move of plugin parts reads alpha 1's there: partsmigrate.ts keptOf)
+//   taken/<entry>/<name>/, taken/<entry>.json  a folder Take over moved out of the shared skills folder whole, as it was, kept
+//                                              for its Undo (skilltakeover.ts), with when and where from; it goes once that
+//                                              is older than History's days, as the entry does (pruneTaken)
 //
 // `<folder>` is the skill's key as share.ts storeFolder writes it, so a skill keyed `agents` or `mcp` never lands among the
 // agents' or MCP servers' files. Every version is named by its content, so a second never replaces a first. Versions are kept
 // until the skill is deleted from Central Knot; a deleted skill's versions go once its deletion is older than History's days
 // (pruneDeleted), and its tombstone stays. The pass (librarypass.ts, through skills.ts skillKind) changes the items, and two
-// callers outside it: skills.ts takeOver keeps a version (library.ts keepVersion), and the profiles migration turns items Off,
+// callers outside it: skilltakeover.ts takeOver keeps a version (library.ts keepVersion), and the profiles migration turns items Off,
 // once (profilemigrate.ts). This module only reads and writes what it is given.
 import { randomUUID } from 'node:crypto';
-import { lstat, mkdir, rename } from 'node:fs/promises';
+import { lstat, mkdir, readFile, readdir, rename, rm } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { emptyLibrary, readLibraryFile, saveLibraryFile, type RecordFile, type StoredLibrary } from './kindstore.ts';
 import type { LibraryItem } from './library.ts';
@@ -127,5 +130,26 @@ export async function pruneDeleted(context: ShareContext, cutoff: number): Promi
   if (!('library' in read)) return;
   for (const item of Object.values(read.library.items)) {
     if (item.deleted && Date.parse(item.deleted.at) < cutoff) await removeTree(join(itemFolder(context, item.key), 'versions')).catch(() => undefined);
+  }
+}
+
+// ---------- What Take over keeps for its Undo ----------
+
+const takenRoot = (context: ShareContext) => join(storeDirectory(context.home), 'taken');
+/** Where Take over keeps a folder it moved out of the shared skills folder (`kept`, as its record names it: `<entry>/<name>`). */
+export const takenFolder = (context: ShareContext, kept: string) => join(takenRoot(context), kept);
+/** Its note: when it was moved and from where, written before the move (pruneTaken reads `at`). */
+export const takenNote = (context: ShareContext, entry: string) => join(takenRoot(context), `${entry}.json`);
+
+/**
+ * Lets go of what Take over kept for an Undo History no longer offers: each folder whose note is older than `cutoff`, History's
+ * days (history.ts calls it, as it calls pruneDeleted). A note that can't be read is left, with its folder.
+ */
+export async function pruneTaken(context: ShareContext, cutoff: number): Promise<void> {
+  for (const name of (await readdir(takenRoot(context)).catch(() => [] as string[])).filter(each => each.endsWith('.json'))) {
+    const at = await readFile(join(takenRoot(context), name), 'utf8').then(text => Date.parse((JSON.parse(text) as { at?: string }).at ?? ''), () => NaN);
+    if (!(at < cutoff)) continue;
+    await removeTree(join(takenRoot(context), name.slice(0, -'.json'.length))).catch(() => undefined);
+    await rm(join(takenRoot(context), name), { force: true }).catch(() => undefined);
   }
 }

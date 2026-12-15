@@ -1,0 +1,286 @@
+// Resolve skills, the plan: pure (no DOM, no files), read by the page (skillresolveui.ts) and by main (skilltakeover.ts
+// resolveSkills checks each skill's snapshot against a fresh read with the same snapshotOf). From the Skills page's rows
+// (types.ts LibraryFacts) it finds the skills to bring into line across the managed tools: found ones whose copies differ (a copy
+// to choose; "newest" picked by itself only where library.ts latestCopy tells one and every tool that can load any of the copies
+// loads it), and found or On ones that a tool has through a link or a folder in ~/.agents/skills that Take over may take
+// (types.ts SkillWay without `refused`). A person's choices for each are a draft (SkillResolveChoice); previewResolution says
+// what Apply will do and builds the plan it sends (types.ts SkillResolvePlanItem). What each step does is the engine's:
+// skilltakeover.ts's header. Not here: the panel (skillresolveui.ts), and whether a copy can be taken over (skills.ts takeRefusal,
+// read here as `refused`).
+import { currentIndex, latestCopy, type LibraryItem } from './library.ts';
+import type { HarnessId, HomeView, LibraryFacts, SkillResolvePlanItem, SkillSnapshot, SkillWay, TakeOverExpected } from './types.ts';
+import { toolName } from './words.ts';
+
+/** How an outside copy's time compares with the current version's (by latestCopy's rule); `undated` where either has none. */
+export type OutsideDateCompare = 'newer' | 'older' | 'tied' | 'undated';
+
+/** One content among a found skill's copies: the tools holding it, the one Add takes it from (`tool`), and the copies it can't be (`blocked`). */
+export interface ResolveCopyGroup {
+  hash: string; tools: HarnessId[]; tool: HarnessId; summary: string; at?: number;
+  /** The managed tools that can't load this content though they could load another (types.ts LibraryFacts choiceAllBlocks). */
+  blocked: { tool: HarnessId; reason: string }[];
+  /** "Shared copy" or "Via link" where a tool holds it outside its own folder. */
+  outsideNotes: string[];
+}
+/** A link in a tool's own folder Take over may take, and how it compares with the current version. */
+export interface ResolveLink { tool: HarnessId; path: string; linkTo: string; target: string; hash: string; differs: boolean; compared?: OutsideDateCompare }
+/** A folder (or a link) in the shared skills folder Take over may take: the tools that read it, the links to it that go with it. */
+export interface ResolveShared { tools: HarnessId[]; path: string; folder: string; hash: string; linkTo?: string; links: { tool: HarnessId; path: string; linkTo: string }[]; differs: boolean; compared?: OutsideDateCompare }
+
+/** One skill Resolve skills offers. `attention`: 'align' where something differs or waits for a choice; 'optional' where its outside copies hold the current version already. */
+export interface ResolvableSkill {
+  key: string; name: string; description: string;
+  inLibrary: boolean; libraryHash?: string;
+  attention: 'align' | 'optional';
+  /** Found, its copies differing: a copy to choose (or Skip). */
+  needsChoice: boolean;
+  /** Found, its copies the same: the copy Add takes. */
+  uniform?: { tool: HarnessId; hash: string };
+  groups: ResolveCopyGroup[];
+  /** The newest copy, where one can be picked by itself; else why not (`ambiguous`). */
+  newest?: { tool: HarnessId; hash: string };
+  ambiguous?: string;
+  shared?: ResolveShared;
+  links: ResolveLink[];
+  expected: SkillSnapshot;
+  fact: LibraryFacts;
+}
+
+/** A person's choice for one skill. `copy`: a found skill's (Skip, Add for the same copies, or the copy chosen; `auto`: picked as newest, not by him); `adopt`: the outside copy whose content becomes current. */
+export interface SkillResolveChoice {
+  copy: 'skip' | 'add' | 'keep' | { tool: HarnessId; hash: string };
+  auto?: true;
+  takeShared: boolean;
+  takeLinks: HarnessId[];
+  adopt?: 'shared' | HarnessId;
+}
+export type SkillResolveDraft = Record<string, SkillResolveChoice>;
+export type ResolvePreset = 'newest' | 'links' | 'shared' | 'skip-all';
+
+/** What Apply will do, said before it (counts and names), and the plan it sends. */
+export interface SkillResolvePreview {
+  plan: SkillResolvePlanItem[];
+  active: number; skipped: number; ambiguousSkipped: number;
+  adds: string[];
+  /** Tools written, by how many skills, in the managed tools' order. */
+  writes: [HarnessId, number][];
+  versionsKept: number;
+  links: { name: string; tool: HarnessId; path: string }[];
+  shared: { name: string; path: string; readers: HarnessId[]; linked: HarnessId[] }[];
+  adopted: number;
+}
+
+// ---------- What the page saw ----------
+
+/** What a Take over step expects to find, from its row's way (types.ts TakeOverExpected). */
+const expectedOf = (way: Extract<SkillWay, { kind: 'link' | 'shared' }>): TakeOverExpected & { refused?: string } => ({
+  kind: way.kind, path: way.path, hash: way.hash, ...(way.linkTo !== undefined ? { linkTo: way.linkTo } : {}),
+  ...(way.kind === 'shared' ? { links: way.links.map(({ tool, path, linkTo }) => ({ tool, path, linkTo })) } : {}), ...(way.refused ? { refused: way.refused } : {}),
+});
+/** The tools a row's plan has a change no pass has taken in yet: an edit, or a copy deleted by hand (library.ts pendingChanges). */
+const pendingOf = (fact: LibraryFacts): HarnessId[] => [...(fact.edited ?? []), ...(fact.plan?.turnedOffBy ? [fact.plan.turnedOffBy] : [])];
+
+/**
+ * One skill as Resolve skills saw it: the managed tools, the item (On, version, kept out of), each tool's copy, each copy outside
+ * that Take over may take, the newest copy, and changes waiting. Apply refuses a skill whose snapshot a fresh read differs from.
+ */
+export function snapshotOf(fact: LibraryFacts, managed: readonly HarnessId[], item: LibraryItem | undefined): SkillSnapshot {
+  const live = item && !item.deleted ? item : undefined, click = fact.takeInAnswers?.click;
+  const copies: SkillSnapshot['copies'] = {}, outside: SkillSnapshot['outside'] = {};
+  for (const tool of managed) {
+    const copy = fact.copies[tool] ?? fact.linkedCopies?.[tool], way = fact.way?.[tool];
+    if (copy) copies[tool] = copy.hash;
+    if (way?.kind === 'link' || way?.kind === 'shared') outside[tool] = expectedOf(way);
+  }
+  return { managed: [...managed], ...(live ? { item: { on: live.on, hash: live.hash, except: [...live.except] } } : {}), copies, outside,
+    ...(click && 'wait' in click && click.latest ? { latest: click.latest } : {}), pending: pendingOf(fact) };
+}
+export const sameSnapshot = (one: SkillSnapshot, other: SkillSnapshot) => JSON.stringify(one) === JSON.stringify(other);
+
+// ---------- The skills offered ----------
+
+/** How an outside copy's time compares with the item's current version, by latestCopy's one rule. */
+function compared(item: LibraryItem, way: { hash: string; at: number }): OutsideDateCompare {
+  const current = item.versions[currentIndex(item)], at = current ? Date.parse(current.at) : NaN;
+  if (Number.isNaN(at)) return 'undated';
+  const { latest } = latestCopy([{ hash: item.hash, at }, { hash: way.hash, at: way.at }]);
+  return latest === way.hash ? 'newer' : latest === item.hash ? 'older' : 'tied';
+}
+
+/** A found skill's contents, one group each, with the tool Add takes it from (its own copy before a link's or the shared one). */
+function groupsOf(fact: LibraryFacts, managed: readonly HarnessId[]): ResolveCopyGroup[] {
+  const byHash = new Map<string, HarnessId[]>();
+  for (const tool of managed) {
+    const copy = fact.copies[tool] ?? fact.linkedCopies?.[tool];
+    if (copy) byHash.set(copy.hash, [...(byHash.get(copy.hash) ?? []), tool]);
+  }
+  return [...byHash].map(([hash, tools]) => {
+    const tool = tools.find(each => !!fact.copies[each]) ?? tools[0]!, copy = (fact.copies[tool] ?? fact.linkedCopies?.[tool])!;
+    const times = tools.map(each => Date.parse((fact.copies[each] ?? fact.linkedCopies?.[each])!.modified)).filter(at => !Number.isNaN(at));
+    const notes = [...new Set(tools.filter(each => !fact.copies[each]).map(each => (fact.way?.[each]?.kind === 'shared' ? 'Shared copy' : 'Via link')))];
+    return { hash, tools, tool, summary: copy.summary, ...(times.length ? { at: Math.min(...times) } : {}), blocked: fact.choiceAllBlocks?.[tool] ?? [], outsideNotes: notes };
+  });
+}
+
+/**
+ * The skills Resolve skills offers, from the Skills page's rows: found ones whose copies differ; found ones a tool has through a
+ * link or a shared folder Take over may take; On ones a tool has so. Never an Off or deleted one, one a tool can't be read for
+ * sure in, one with a change no pass has taken in yet, or one whose found copies wait for anything but a choice.
+ */
+export function resolvableSkills(home: HomeView): ResolvableSkill[] {
+  const { items, library } = home.skills, managed = home.sync.managed, out: ResolvableSkill[] = [];
+  for (const fact of items) {
+    const stored = library[fact.key], item = stored && !stored.deleted ? stored : undefined, click = fact.takeInAnswers?.click;
+    // A deleted one's tombstone is no item: its copies are found again.
+    if ((item && !item.on) || Object.keys(fact.unseen ?? {}).length || pendingOf(fact).length) continue;
+    if (!item && (!click || 'leave' in click)) continue;
+    let shared: ResolveShared | undefined;
+    const links: ResolveLink[] = [];
+    for (const tool of managed) {
+      const way = fact.way?.[tool];
+      if (way?.kind === 'shared' && !way.refused) {
+        if (!shared) shared = { tools: [], path: way.path, folder: way.path.split(/[\\/]/).at(-1)!, hash: way.hash, ...(way.linkTo !== undefined ? { linkTo: way.linkTo } : {}), links: way.links,
+          differs: !!item && way.hash !== item.hash, ...(item && way.hash !== item.hash ? { compared: compared(item, way) } : {}) };
+        if (way.path === shared.path) shared.tools.push(tool);
+      } else if (way?.kind === 'link' && !way.refused) {
+        const differs = !!item && way.hash !== item.hash;
+        links.push({ tool, path: way.path, linkTo: way.linkTo, target: way.target, hash: way.hash, differs, ...(item && differs ? { compared: compared(item, way) } : {}) });
+      }
+    }
+    const needsChoice = !item && !!click && 'wait' in click;
+    if (!needsChoice && !shared && !links.length) continue;
+    const groups = needsChoice ? groupsOf(fact, managed) : [];
+    const latest = click && 'wait' in click ? groups.find(group => group.hash === click.latest) : undefined;
+    const ambiguous = !needsChoice || (latest && !latest.blocked.length) ? undefined
+      : latest ? `The newest copy can’t be loaded by ${latest.blocked.map(each => toolName(each.tool)).join(', ')}: choose a copy.`
+        : groups.some(group => group.at === undefined) ? 'The copies have no times to tell which is newest: choose a copy.'
+          : 'The copies were changed within a second of each other: choose a copy.';
+    out.push({
+      key: fact.key, name: fact.name, description: fact.description, inLibrary: !!item, ...(item ? { libraryHash: item.hash } : {}),
+      attention: !item || shared?.differs || links.some(link => link.differs) ? 'align' : 'optional', needsChoice,
+      ...(!item && click && 'take' in click ? { uniform: { tool: click.take.harness, hash: click.take.hash } } : {}),
+      groups, ...(latest && !latest.blocked.length ? { newest: { tool: latest.tool, hash: latest.hash } } : {}), ...(ambiguous ? { ambiguous } : {}),
+      // The snapshot names the tools as the skills' view does, as main's fresh read of it will (skilltakeover.ts resolveSkills).
+      ...(shared ? { shared } : {}), links, expected: snapshotOf(fact, home.skills.tools ?? managed, item), fact,
+    });
+  }
+  return out;
+}
+
+// ---------- A person's choices ----------
+
+/** A skill left as it is: Skip, nothing taken over. */
+export const defaultChoiceFor = (skill: ResolvableSkill): SkillResolveChoice => ({ copy: skill.inLibrary ? 'keep' : 'skip', takeShared: false, takeLinks: [] });
+/** Whether the shared folder can be picked: there is one, and no copy waits to be chosen (Take over needs the skill in Central Knot). */
+export const canTakeSharedFor = (skill: ResolvableSkill, choice: SkillResolveChoice) => !!skill.shared && !(skill.needsChoice && choice.copy === 'skip');
+/** Whether a link goes with the shared folder, where that is picked: it leads there. */
+export const goesWithShared = (skill: ResolvableSkill, link: ResolveLink) => !!skill.shared?.links.some(each => each.tool === link.tool && each.path === link.path);
+/** The links that can be picked: none before a copy is chosen; else each not going with a picked shared folder. */
+export const eligibleLinksFor = (skill: ResolvableSkill, choice: SkillResolveChoice): HarnessId[] =>
+  skill.needsChoice && choice.copy === 'skip' ? [] : skill.links.filter(link => !(choice.takeShared && goesWithShared(skill, link))).map(link => link.tool);
+
+/** The draft a panel starts with: the newest copy where one can be picked by itself, nothing else; no copy outside taken over. */
+export function initialDraft(skills: readonly ResolvableSkill[]): SkillResolveDraft {
+  return Object.fromEntries(skills.map(skill => [skill.key, { ...defaultChoiceFor(skill), ...(skill.newest ? { copy: { ...skill.newest }, auto: true as const } : {}) }]));
+}
+
+/** Whether every skill a preset can change has it on (Include links, Include shared). */
+export function isPresetActive(skills: readonly ResolvableSkill[], draft: SkillResolveDraft, preset: 'links' | 'shared'): boolean {
+  let any = false;
+  for (const skill of skills) {
+    const choice = draft[skill.key] ?? defaultChoiceFor(skill);
+    if (preset === 'links') {
+      const eligible = eligibleLinksFor(skill, choice);
+      if (!eligible.length) continue;
+      any = true;
+      if (!eligible.every(tool => choice.takeLinks.includes(tool))) return false;
+    } else if (canTakeSharedFor(skill, choice)) {
+      any = true;
+      if (!choice.takeShared) return false;
+    }
+  }
+  return any;
+}
+
+/**
+ * A preset over every skill, never guessing a copy: `newest` picks the newest copy where one can be picked by itself; `links`
+ * and `shared` turn every link (or shared folder) that can be picked on, or off again where all are on; `skip-all` leaves every
+ * skill as it is. A found skill with the same copies is added while anything of it is taken over (previewResolution).
+ */
+export function withPreset(skills: readonly ResolvableSkill[], current: SkillResolveDraft, preset: ResolvePreset): SkillResolveDraft {
+  const next: SkillResolveDraft = {}, allOn = preset === 'links' || preset === 'shared' ? isPresetActive(skills, current, preset) : false;
+  for (const skill of skills) {
+    const was = current[skill.key] ?? defaultChoiceFor(skill);
+    let choice: SkillResolveChoice = { ...was };
+    if (preset === 'skip-all') choice = defaultChoiceFor(skill);
+    else if (preset === 'newest') { if (skill.newest) choice = { ...was, copy: { ...skill.newest }, auto: true }; }
+    else if (preset === 'links') {
+      const eligible = eligibleLinksFor(skill, was);
+      if (eligible.length) choice = { ...was, takeLinks: allOn ? [] : eligible };
+    } else if (canTakeSharedFor(skill, was)) {
+      const takeLinks = allOn ? was.takeLinks : was.takeLinks.filter(tool => !skill.links.some(link => link.tool === tool && goesWithShared(skill, link)));
+      choice = { ...was, takeShared: !allOn, takeLinks };
+    }
+    if (choice.adopt === 'shared' && !choice.takeShared) delete choice.adopt;
+    if (choice.adopt && choice.adopt !== 'shared' && !choice.takeLinks.includes(choice.adopt)) delete choice.adopt;
+    next[skill.key] = choice;
+  }
+  return next;
+}
+
+// ---------- What Apply will do ----------
+
+/** The managed tools in their order, with how many skills each is written for. */
+const inOrder = (managed: readonly HarnessId[], counts: Map<HarnessId, number>): [HarnessId, number][] => managed.flatMap(tool => (counts.get(tool) ? [[tool, counts.get(tool)!] as [HarnessId, number]] : []));
+
+/**
+ * What Apply will do with the draft, and the plan it sends (skilltakeover.ts resolveSkills): each skill's steps in order (Add,
+ * each Take over, the copy made current). The counts are said before the click; the writes by tool are the pass's rule as the
+ * rows tell it (a tool kept out, held, or reading another tool's folder that will hold a copy is written nothing).
+ */
+export function previewResolution(skills: readonly ResolvableSkill[], draft: SkillResolveDraft, home: HomeView): SkillResolvePreview {
+  const managed = home.sync.managed, readsFrom = home.skills.readsFrom ?? {}, counts = new Map<HarnessId, number>();
+  const preview: SkillResolvePreview = { plan: [], active: 0, skipped: 0, ambiguousSkipped: 0, adds: [], writes: [], versionsKept: 0, links: [], shared: [], adopted: 0 };
+  for (const skill of skills) {
+    const choice = draft[skill.key] ?? defaultChoiceFor(skill), fact = skill.fact;
+    const takeIn = skill.inLibrary ? undefined : typeof choice.copy === 'object' ? choice.copy
+      : skill.uniform && (choice.copy === 'add' || choice.takeShared || choice.takeLinks.length) ? skill.uniform : undefined;
+    const sharedOn = !!skill.shared && choice.takeShared && (skill.inLibrary || !!takeIn);
+    const links = skill.inLibrary || takeIn ? skill.links.filter(link => choice.takeLinks.includes(link.tool) && !(sharedOn && goesWithShared(skill, link))) : [];
+    if (!takeIn && !sharedOn && !links.length) { preview.skipped++; if (skill.needsChoice && !skill.newest) preview.ambiguousSkipped++; continue; }
+    preview.active++;
+    const steps: NonNullable<SkillResolvePlanItem['takeOver']> = [];
+    if (sharedOn) steps.push({ tool: skill.shared!.tools[0]!, kind: 'shared', path: skill.shared!.path, hash: skill.shared!.hash, ...(skill.shared!.linkTo !== undefined ? { linkTo: skill.shared!.linkTo } : {}), links: skill.shared!.links });
+    for (const link of links) steps.push({ tool: link.tool, kind: 'link', path: link.path, hash: link.hash, linkTo: link.linkTo });
+    const adopt = !skill.inLibrary ? undefined : choice.adopt === 'shared' && sharedOn && skill.shared!.differs ? skill.shared!.tools[0]
+      : choice.adopt && choice.adopt !== 'shared' && links.some(link => link.tool === choice.adopt && link.differs) ? choice.adopt : undefined;
+    preview.plan.push({ key: skill.key, name: skill.name, expected: skill.expected, ...(takeIn ? { takeIn: { tool: takeIn.tool, hash: takeIn.hash } } : {}),
+      ...(steps.length ? { takeOver: steps } : {}), ...(adopt ? { adopt } : {}) });
+    if (takeIn) preview.adds.push(skill.name);
+    if (adopt) preview.adopted++;
+    if (sharedOn) preview.shared.push({ name: skill.name, path: skill.shared!.path, readers: skill.shared!.tools, linked: skill.shared!.links.map(link => link.tool) });
+    preview.links.push(...links.map(link => ({ name: skill.name, tool: link.tool, path: link.path })));
+    // Writes: the content the tools end with, in each that gets it (no copy of its own yet, or a different one).
+    const ends = adopt ? steps.find(step => step.tool === adopt)!.hash : takeIn?.hash ?? skill.libraryHash;
+    const writable = (tool: HarnessId) => !fact.except.includes(tool) && !fact.cannot[tool] && !fact.unseen?.[tool] && !home.sync.writes[tool]?.blocked
+      && !(fact.choiceAllBlocks?.[takeIn?.tool ?? tool] ?? []).some(block => block.tool === tool);
+    const freed = new Set<HarnessId>([...(sharedOn ? [...skill.shared!.tools, ...skill.shared!.links.map(link => link.tool)] : []), ...links.map(link => link.tool)]);
+    const holds = (tool: HarnessId) => !!fact.copies[tool] || ((!fact.anotherWay?.[tool] || freed.has(tool)) && writable(tool));
+    const written = new Set<HarnessId>(), kept = new Set<string>();
+    for (const tool of managed) {
+      const own = fact.copies[tool];
+      if (!writable(tool)) continue;
+      if (own) { if (own.hash !== ends) { written.add(tool); kept.add(own.hash); } continue; }
+      // A tool that reads another's folder that will hold a copy loads it from there.
+      const source = readsFrom[tool];
+      if (source && source !== tool && holds(source) && !(fact.except.includes(source))) continue;
+      if (fact.anotherWay?.[tool] && !freed.has(tool)) continue;
+      if (takeIn || freed.has(tool)) written.add(tool);
+    }
+    for (const step of steps) if (ends && step.hash !== ends) kept.add(step.hash);
+    for (const tool of written) counts.set(tool, (counts.get(tool) ?? 0) + 1);
+    preview.versionsKept += [...kept].filter(hash => hash !== ends).length;
+  }
+  preview.writes = inOrder(managed, counts);
+  return preview;
+}

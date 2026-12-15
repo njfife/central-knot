@@ -20,7 +20,8 @@ import { NO_PLUGINS, saveProfile, switchProfile, type PluginSide } from '../src/
 import { destinationReloads, hasReloadAdvice, pluginReloads, reloadAdvice, reloadStep, reloadTable, reloadsFor, rowReload, settleReloads, toolWay, waysFrom, type ReloadChange, type ReloadStep } from '../src/reload.ts';
 import { applyServers, restoreServer } from '../src/servers.ts';
 import type { ShareContext } from '../src/share.ts';
-import { applySkills, clearSwitch, restoreSkill, takeOver } from '../src/skills.ts';
+import { applySkills, clearSwitch, restoreSkill } from '../src/skills.ts';
+import { takeOver } from '../src/skilltakeover.ts';
 import { addSource, checkSource, previewSource, removeSource, rowClick } from '../src/sources.ts';
 import type { HarnessId } from '../src/types.ts';
 import type { PluginDone } from '../src/pluginplan.ts';

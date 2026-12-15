@@ -1781,11 +1781,11 @@ async function harnessFlow() {
     await t.run(`document.querySelector('#outcome-dismiss')?.click()`);
     await fullSize(t);
 
-    // On OpenCode's tab, a skill it reads from Claude Code's folder shows Another way in its switch's place (no switch) and keeps its another-way exception mark.
+    // On OpenCode's tab, a skill it reads from Claude Code's folder shows Via Claude in its switch's place (no switch) and keeps its another-way exception mark.
     await pickHarness(t, 'opencode-cli');
     await t.click('#harness-tab-skills');
-    same('OpenCode’s tab says Another way in place of the switch of a skill it reads from Claude Code’s folder and shows its exception mark',
-      await t.run(`(() => { const row = document.querySelector('.ov-row[data-key="${rowPart('', 'skills', 'skill-02')}"]'); const cell = row?.querySelector('.ov-managed'); return [cell?.textContent?.trim() ?? null, !!cell?.querySelector('.switch'), row?.querySelector('.tool-mark')?.dataset.state ?? null]; })()`), ['Another way', false, 'another-way']);
+    same('OpenCode’s tab says Via Claude in place of the switch of a skill it reads from Claude Code’s folder and shows its exception mark',
+      await t.run(`(() => { const row = document.querySelector('.ov-row[data-key="${rowPart('', 'skills', 'skill-02')}"]'); const cell = row?.querySelector('.ov-managed'); return [cell?.textContent?.trim() ?? null, !!cell?.querySelector('.switch'), row?.querySelector('.tool-mark')?.dataset.state ?? null]; })()`), ['Via Claude', false, 'another-way']);
     await pickHarness(t, 'claude-cli');
     await t.click('#harness-tab-skills');
 
@@ -12364,14 +12364,14 @@ async function sharedCopiesFlow() {
     existsSync(join(agents, name, 'SKILL.md')), existsSync(join(pi, name, 'SKILL.md')), existsSync(join(claude, name, 'SKILL.md'))];
   check('the installer’s skill is a row, found', (await rowKeys(a, 'skills')).includes(name) && !(await switchOn(a, 'skills', name)), await rowKeys(a, 'skills'));
   await opened();
-  same('each tool’s row shows Another way with its card saying how it has the skill, and that it isn’t Central Knot’s', [await rowStateOf('Pi'), await rowStateOf('Copilot CLI')],
-    [['Another way', 'Not in Central Knot · Pi also reads a copy at …/.agents/skills, which is not Central Knot’s.'], ['Another way', 'Not in Central Knot · Copilot CLI also reads a copy at …/.agents/skills, which is not Central Knot’s.']]);
+  same('each tool’s row shows Shared copy with its card saying how it has the skill, and that it isn’t Central Knot’s', [await rowStateOf('Pi'), await rowStateOf('Copilot CLI')],
+    [['Shared copy', 'Not in Central Knot · Pi also reads a copy at …/.agents/skills, which is not Central Knot’s.'], ['Shared copy', 'Not in Central Knot · Copilot CLI also reads a copy at …/.agents/skills, which is not Central Knot’s.']]);
   await a.shot('shared-unmanaged');
   // Add takes it in: Claude Code gets a copy; the link and the shared copy stay as they are.
   await a.click(`${row} .add-item`);
   for (let tries = 0; tries < 40 && !(await switchOn(a, 'skills', name)); tries++) await wait(100);
   same('turning it on takes it in, gives Claude Code a copy, and leaves the link and the shared copy alone', onDisk(), [`link:${link}`, true, false, true]);
-  check('the result says where it is on, and which tools have it another way', /opus-sol-loop is in Central Knot now, and on in Claude Code; Copilot CLI and Pi have it another way\./.test(await a.text('#header') ?? ''), await a.text('#header'));
+  check('the result says where it is on, and that the other tools read the shared copy', /opus-sol-loop is in Central Knot now, and on in Claude Code; Copilot CLI and Pi read the shared copy\./.test(await a.text('#header') ?? ''), await a.text('#header'));
   await opened(false);
   same('Copilot CLI and Pi are marked as having it another way', [await cellState(a, 'skills', name, 'copilot-cli'), await cellState(a, 'skills', name, 'pi-cli')], ['another-way', 'another-way']);
   await opened();
@@ -12386,6 +12386,16 @@ async function sharedCopiesFlow() {
   check('taking over the shared copy asks first, and says other apps won’t find it there', await a.exists(`#${rowPart('take-over-confirm', 'skills', name, 'copilot-cli')}`) && /Other apps that read that folder won’t find it there/.test(armedTitle ?? ''), [armedTitle, await a.text('.details')]);
   await fitsAtMinimum(a, 'a take-over of the shared copy, asked');
   await a.shot('shared-take-over-armed');
+  const sharedAt = statSync(join(agents, name)).mtimeMs;
+  await a.click(`#${rowPart('take-over-confirm', 'skills', name, 'copilot-cli')}`);
+  for (let tries = 0; tries < 40 && (onDisk()[1] || onDisk()[0] !== 'folder'); tries++) await wait(100);
+  // Its band offers Undo: the shared folder comes back whole, at its own time, with Copilot CLI's link; Central Knot's copies go.
+  check('the take-over’s band offers its Undo', await a.exists('#outcome-undo'), await a.text('#header'));
+  await a.click('#outcome-undo');
+  for (let tries = 0; tries < 40 && !onDisk()[1]; tries++) await wait(100);
+  same('Undo puts the shared folder and the link back as they were, and takes Pi’s copy out', [onDisk(), statSync(join(agents, name)).mtimeMs === sharedAt], [[`link:${link}`, true, false, true], true]);
+  await opened();
+  await a.click(`#${rowPart('take-over', 'skills', name, 'copilot-cli')}`);
   await a.click(`#${rowPart('take-over-confirm', 'skills', name, 'copilot-cli')}`);
   for (let tries = 0; tries < 40 && (onDisk()[1] || onDisk()[0] !== 'folder'); tries++) await wait(100);
   await opened(false);
@@ -12410,8 +12420,8 @@ async function sharedCopiesFlow() {
   for (let tries = 0; tries < 40 && !(await a.text('#header .band-text') ?? '').includes(`${name} is off`); tries++) await wait(100);
   same('Off leaves the installer’s link and shared copy in place', onDisk(), [`link:${link}`, true, false, false]);
   const reads = 'also reads a copy at …/.agents/skills, which is not Central Knot’s.';
-  check('turned off, the result names the tools that still read it another way, as a run’s result does, rather than that no tool has it',
-    /is off\. Copilot CLI and Pi still read \S+ another way\.(?! Central Knot)/.test(await a.text('#header') ?? '') && (await a.text('#header') ?? '').includes(`${name} is off. Copilot CLI and Pi still read ${name} another way.`), await a.text('#header'));
+  check('turned off, the result names the tools that still read it from the shared folder, as a run’s result does, rather than that no tool has it',
+    /is off\. Copilot CLI and Pi still read \S+ from the shared folder\.(?! Central Knot)/.test(await a.text('#header') ?? '') && (await a.text('#header') ?? '').includes(`${name} is off. Copilot CLI and Pi still read ${name} from the shared folder.`), await a.text('#header'));
   await a.click('#nav-harnesses');
   await a.click('#harness-pi-cli');
   await a.click('#harness-tab-skills');
@@ -22829,9 +22839,9 @@ async function usageFlow() {
     await wait(80);
   }
   await fullSize(a);
-  same('Turn these off: one click removes Central Knot’s copies, leaves spare’s shared copy, says Codex still reads spare another way while status bar shows Everyday · changed, with one Undo; the chip, now at 0, is gone',
+  same('Turn these off: one click removes Central Knot’s copies, leaves spare’s shared copy, says Codex still reads spare from the shared folder while status bar shows Everyday · changed, with one Undo; the chip, now at 0, is gone',
     [await headerResultWords(a), (await a.text('#status-profile'))?.trim(), Object.entries(filesOf(['standup', 'spare'])).filter(([, body]) => body), (await a.text(`.ov-row[data-key="${rowPart('', 'skills', 'spare')}"] .row-tag`))?.trim(), await withFilter(a, () => a.exists('.chip[data-tip="No use seen in 30 days"]'))],
-    ['Turned off 2 skills with no use seen in the last 30 days: spare and standup. Codex still reads spare another way.', 'Everyday · changed', [[join(shared, 'spare'), before[join(shared, 'spare')]]], 'another copy in Codex', false]);
+    ['Turned off 2 skills with no use seen in the last 30 days: spare and standup. Codex still reads spare from the shared folder.', 'Everyday · changed', [[join(shared, 'spare'), before[join(shared, 'spare')]]], 'another copy in Codex', false]);
   await a.click('#outcome-undo');
   for (let tries = 0; tries < 50 && JSON.stringify(filesOf(['standup', 'spare'])) !== JSON.stringify(before); tries++) await wait(100);
   same('its one Undo puts both back On, every file byte for byte, and the chip offers them again',
@@ -22845,7 +22855,7 @@ async function usageFlow() {
   const chipOn = () => withFilter(a, () => a.run(`document.querySelector('.chip-on')?.dataset.tip`));
   const afterOne = [await sectionsNow(a, 'skills'), await chipOn()];
   await a.clickInRun(`#${rowPart('switch', 'skills', 'spare')}`);
-  same('spare, clicked soon after standup, joins its run: said once with Everyday · changed in status bar', [await headerResultWords(a), (await a.text('#status-profile'))?.trim()], ['2 skills are off: standup and spare. Codex still reads spare another way.', 'Everyday · changed']);
+  same('spare, clicked soon after standup, joins its run: said once with Everyday · changed in status bar', [await headerResultWords(a), (await a.text('#status-profile'))?.trim()], ['2 skills are off: standup and spare. Codex still reads spare from the shared folder.', 'Everyday · changed']);
   await a.shot('usage-chip-pinned');
   same('with the chip on, rows turned Off by their own switch stay listed where they were, and the chip stays on', [afterOne, [await sectionsNow(a, 'skills'), await chipOn()], [await switchOn(a, 'skills', 'standup'), await switchOn(a, 'skills', 'spare')]],
     [[[['on', ['standup', 'spare']]], 'No use seen in 30 days'], [[['on', ['standup', 'spare']]], 'No use seen in 30 days'], [false, false]]);
@@ -30795,7 +30805,7 @@ async function headerResultFlow() {
   await mouse(a, 'mouseMoved', await middle('#header .header-result'), 0);
   same('a run of four, two still read through links: what went through, then who still reads the two, no warning and no problem line',
     [await a.text(sentence), await a.exists('#header .header-result .tone-warning'), await lines()],
-    [`4 skills are off: ${linkedRun.slice(0, 3).join(', ')} and ${linkedRun[3]}. Claude Code and Copilot CLI still read ${linkedNames.join(' and ')} another way.`, false, 0]);
+    [`4 skills are off: ${linkedRun.slice(0, 3).join(', ')} and ${linkedRun[3]}. Claude Code still reads ${linkedNames.join(' and ')} through links. Copilot CLI still reads ${linkedNames.join(' and ')} from the shared folder.`, false, 0]);
   if (shots) {
     // His own window, 1316×819, with the sidebar open and as a rail, then 860×600; folded and opened, dark, and one light.
     await sizeTo(a, 1316, 819); await a.shot('result-linked-run-1316-light');
@@ -34009,9 +34019,9 @@ async function stillLoadsFlow() {
   await a.click('#ptake-0-issue-tracker-pi-cli-skill-triage');
   await done();
   const skillTaken = await rowNow('skills', 'triage');
-  same('his skill’s row counts the five tools that load it (compact tag); beside its switch, unticked, that it has it another way (the tools that take plugins: the plugin’s lines)',
+  same('his skill’s row counts the five tools that load it (compact tag); beside its switch, unticked, that it reads Claude Code’s copy (the tools that take plugins: the plugin’s lines)',
     [skillTaken.tags.filter(tag => !tag.startsWith('from')), skillTaken.tools], [['in 5 of 5 tools'],
-      [['pi-cli', 'true', 'On'], ['opencode-cli', 'false', 'Another way']]]);
+      [['pi-cli', 'true', 'On'], ['opencode-cli', 'false', 'Via Claude']]]);
   await pictures('still-loads-taken-skill');
   // His skill one kept out of OpenCode, which reads Claude Code's folder, where Central Knot's copy stays: OpenCode still loads it.
   same('one is kept out of OpenCode', await a.run(`window.centralKnot.applySkills([{ key: 'one', on: true, except: ['opencode-cli'] }], false, ${JSON.stringify(home)}).then(result => result.stopped ?? 'ok')`), 'ok');
@@ -44336,11 +44346,95 @@ async function destinationsFlow() {
   } finally { await a.quit(); }
 }
 
+/**
+ * Resolve skills on six tools: the band, its panel with the newest copy picked where times tell it and a tie left waiting, a
+ * skill's SKILL.md one click away, details behind a click, mixed choices (a skip, a copy picked by hand, a shared folder and a
+ * link taken over), the preview, a link changed after it left alone, then its one Undo putting every file back as it was
+ * (the shared folder whole, its time too, and Pi's list byte for byte).
+ */
+async function skillResolveFlow() {
+  const until = async (test, ms = 15_000) => { const end = Date.now() + ms; while (Date.now() < end) { if (await test()) return true; await wait(100); } return false; };
+  const { home, data, real, claude } = homeWith('skill-resolve');
+  toolClis(home);
+  for (const [path, version] of [['.pi/agent/bin/pi', 'pi 1.5.2'], ['.opencode/bin/opencode', '1.19.5'], ['.local/bin/agy', '1.5.14']]) {
+    mkdirSync(join(home, path, '..'), { recursive: true });
+    writeFileSync(join(home, path), `#!/bin/sh\n[ "$1" = "--version" ] && echo "${version}" && exit 0\nexit 9\n`, { mode: 0o755 });
+  }
+  const codex = join(home, '.codex/skills'), shared = join(home, '.agents/skills'), external = join(scratch, 'skill-resolve-external');
+  for (const dir of [claude, join(home, '.copilot/skills'), codex, join(home, '.pi/agent/skills'), join(home, '.config/opencode/skills'), join(home, '.gemini/config/skills'), shared, external]) mkdirSync(dir, { recursive: true });
+  const old = new Date(Date.now() - 120_000), recent = new Date(Date.now() - 10_000), tie = new Date(Date.now() - 60_000);
+  const stamp = (dir, when) => { utimesSync(join(dir, 'SKILL.md'), when, when); utimesSync(dir, when, when); return dir; };
+  stamp(skill(claude, 'newer-skill', text('newer-skill', 'Claude newer body.')), recent);
+  stamp(skill(codex, 'newer-skill', text('newer-skill', 'Codex older body.')), old);
+  stamp(skill(claude, 'tied-skill', text('tied-skill', 'Claude tied body.')), tie);
+  stamp(skill(codex, 'tied-skill', text('tied-skill', 'Codex tied body.')), tie);
+  stamp(skill(claude, 'skip-skill', text('skip-skill', 'Claude skip body.')), recent);
+  stamp(skill(codex, 'skip-skill', text('skip-skill', 'Codex skip body.')), old);
+  const linkTarget = stamp(skill(external, 'link-skill', text('link-skill', 'External linked skill.')), recent);
+  symlinkSync(linkTarget, join(claude, 'link-skill'), 'dir');
+  const sharedDir = stamp(skill(shared, 'shared-skill', text('shared-skill', 'Shared folder skill.')), old);
+  stamp(skill(claude, 'shared-skill', text('shared-skill', 'Claude newer shared body.')), recent);
+  mkdirSync(join(home, '.pi/agent'), { recursive: true });
+  const piSettings = join(home, '.pi/agent/settings.json');
+  writeFileSync(piSettings, `${JSON.stringify({ skills: [`-${join(sharedDir, 'SKILL.md')}`] }, null, 2)}\n`);
+  const piBefore = readFileSync(piSettings, 'utf8'), sharedAt = statSync(sharedDir).mtimeMs;
+  const a = await launch(data, [], real, { CK_TEST_HOME_ONLY: 'claude,copilot,codex,pi,opencode,agy' });
+  try {
+    await openKind(a, 'skills');
+    check('Resolve skills’ band names what waits: newer copies, a choice, a link and a shared copy', await until(() => a.exists('#skills-resolve-band')));
+    const band = await a.text('#skills-resolve-band') ?? '';
+    check('its line counts each', /newer cop/.test(band) && /waiting for a choice/.test(band) && /1 link/.test(band) && /1 shared copy/.test(band), band);
+    if (shots) await shotAt(a, 'skill-resolve-band-1316-dark', [1316, 819], 'dark');
+    await a.click('#skills-resolve-open');
+    check('the panel opens above the list', await until(() => a.exists('#skills-resolve-panel')));
+    const selected = id => a.run(`document.getElementById(${JSON.stringify(id)})?.value`);
+    same('the tie waits for a choice; the newer copy is picked by itself', [await selected('resolve-copy-tied-skill'), (await selected('resolve-copy-newer-skill'))?.split(':')[0]], ['skip', 'claude-cli']);
+    same('nothing outside is taken over until picked', [await a.run(`document.getElementById('resolve-shared-shared-skill')?.checked`), await a.run(`document.getElementById('resolve-link-link-skill-claude-cli')?.checked`)], [false, false]);
+    await a.click('[data-resolve-key="tied-skill"] .row-file-btn');
+    check('a skill’s SKILL.md opens in its row with one click', await until(() => a.exists('#skills-resolve-file')) && /tied body/.test(await a.text('#skills-resolve-file') ?? ''), await a.text('#skills-resolve-file'));
+    await a.press('Escape');
+    check('Escape closes it', await until(async () => !(await a.exists('#skills-resolve-file'))));
+    await a.click('#resolve-details-shared-skill');
+    check('Details says where the shared copy is and what Undo does', /agents\/skills\/shared-skill/.test(await a.text('#resolve-detail-box-shared-skill') ?? '') && /Undo puts it back/.test(await a.text('#resolve-detail-box-shared-skill') ?? ''), await a.text('#resolve-detail-box-shared-skill'));
+    const pick = (id, value) => a.run(`(() => { const s = document.getElementById(${JSON.stringify(id)}); s.value = ${value}; s.dispatchEvent(new Event('change')); })()`);
+    await pick('resolve-copy-skip-skill', `'skip'`);
+    await pick('resolve-copy-tied-skill', `[...document.getElementById('resolve-copy-tied-skill').options].find(o => o.value.startsWith('codex-cli:')).value`);
+    await a.click('#resolve-shared-shared-skill');
+    await a.click('#resolve-link-link-skill-claude-cli');
+    const preview = await a.text('#skills-resolve-preview') ?? '';
+    check('the preview says what Apply does before it', /Applies to 4 skills/.test(preview) && /writes: /.test(preview) && /Replaces 1 link with Central Knot’s copy/.test(preview)
+      && /Moves 1 entry of .*agents\/skills into Central Knot’s keeping/.test(preview) && /until you undo it/.test(preview), preview);
+    for (const [width, height] of [[1316, 819], [860, 560]]) {
+      await sizeTo(a, width, height);
+      same(`the panel fits at ${width}×${height}`, await a.run(CUT_OFF), []);
+      if (shots) for (const theme of ['dark', 'light']) await shotAt(a, `skill-resolve-panel-${width}-${theme}`, [width, height], theme);
+    }
+    await sizeTo(a, 1316, 819);
+    // link-skill's target changes after the preview: Apply leaves it as it is.
+    writeFileSync(join(linkTarget, 'SKILL.md'), text('link-skill', 'Edited after the preview.'));
+    await a.click('#resolve-apply');
+    check('Apply ends with one band and its Undo', await until(() => a.exists('#outcome-undo')));
+    const said = await a.text('#header') ?? '';
+    check('the band says what was done and what was left as it was', /Resolved 3 skills\./.test(said) && /link-skill changed since the preview/.test(said), said);
+    same('on disk: the link stays, skip-skill as it was, the shared folder moved, tied-skill Codex’s in Claude Code',
+      [lstatSync(join(claude, 'link-skill')).isSymbolicLink(), readFileSync(join(codex, 'skip-skill/SKILL.md'), 'utf8').includes('Codex skip body.'), existsSync(sharedDir),
+        readFileSync(join(claude, 'tied-skill/SKILL.md'), 'utf8').includes('Codex tied body.')], [true, true, false, true]);
+    if (shots) await shotAt(a, 'skill-resolve-result-1316-dark', [1316, 819], 'dark');
+    await a.click('#outcome-undo');
+    check('its Undo ends with a band saying so', await until(async () => /Undid \d+ steps/.test(await a.text('#header') ?? '')), await a.text('#header'));
+    same('Undo put back the shared folder whole (its time too), Pi’s list byte for byte, and Claude Code’s own tied-skill',
+      [readFileSync(join(sharedDir, 'SKILL.md'), 'utf8').includes('Shared folder skill.'), statSync(sharedDir).mtimeMs === sharedAt, readFileSync(piSettings, 'utf8') === piBefore,
+        readFileSync(join(claude, 'tied-skill/SKILL.md'), 'utf8').includes('Claude tied body.')], [true, true, true, true]);
+    if (shots) await shotAt(a, 'skill-resolve-undone-1316-light', [1316, 819], 'light');
+    same('no page errors', a.pageErrors, []);
+  } finally { await a.quit(); }
+}
+
 const groups = [
   [recentEventsFlow, practiceFlow, destinationsFlow, suggestedFlow, pluginRowsFitFlow, dockedListFlow, realHomeFlow, libraryFlow, libraryToolbarFlow, selectFlow,
     sessionStripFlow, hookRunFlow, toolPageOffFlow, fromFlow, claudeWholeFlow],
   [releasedStartupFlow, updateFlow, otherAppsFlow, rowsKeepTheirPlacesFlow, headerResultFlow, pluginUpdatesFlow, pluginTextFlow, ownPartsFlow, overviewFlow, searchFlow, sessionsFlow, keepSessionCostsFlow, sessionsWeekFlow],
-  [fewToolsFlow, openCodeFlow, antigravityFlow, freedOtherWaysFlow, thisMacTakeOverFlow, pluginJourneyFlow, pluginSwitchFlow, pluginBulkResultFlow, pluginPageSaysLessFlow, pluginItemSwitchesFlow, pluginRecordHoldsFlow, renamedSkillFlow, profilePluginsFlow, stillLoadsFlow, sameNamePluginFlow, sourcesFlow, draftFlow, sharedInstructionsFlow, sharedCopiesFlow, syncEverythingFlow, staleFlow, clickReadsFlow],
+  [fewToolsFlow, openCodeFlow, antigravityFlow, freedOtherWaysFlow, thisMacTakeOverFlow, pluginJourneyFlow, pluginSwitchFlow, pluginBulkResultFlow, pluginPageSaysLessFlow, pluginItemSwitchesFlow, pluginRecordHoldsFlow, renamedSkillFlow, profilePluginsFlow, stillLoadsFlow, sameNamePluginFlow, sourcesFlow, draftFlow, sharedInstructionsFlow, sharedCopiesFlow, skillResolveFlow, syncEverythingFlow, staleFlow, clickReadsFlow],
   [shellFlow, backFlow, backPlaceFlow, libraryLinesFlow, pluginAloneFlow, tabWholeTurnFlow, takeApartFlow, harnessFlow, manageFlow, arrivalFlow, otherBuildFlow, listDiffersFlow, repoBaseFlow, usageFlow, mcpConnectionsFlow, mcpSigninFlow, mcpSigninPiOpenCodeFlow, firstSetupFlow, skillFileFlow, crashFlow],
 ];
 // crashFlow needs a home the app writes, and a round to kill in.

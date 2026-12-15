@@ -50,8 +50,9 @@ import { afterLayout, button, cardPlace, closeButton, emptyState, findInput, fol
 import type { IconName } from './icons.ts';
 import { byName, byUsage, inOrder, kindSource, lastUpdated, noPins, partId, pin, placeIn, rankIn, rowId, sameRow, type ItemRow, type KindSource, type Pinned, type RowKey, type RowOrder, type RowUsage, type Tool } from './itemrow.ts';
 import { readFlag, writeFlag } from './flags.ts';
-import { addLabel, asksWhichCopy, canAdd, copiesDiffer, drawsLibrarySwitch, waitsForSync, fromSourceWords, harnessIs, hashesOf, inHarnessDoes, offTabNotes, readersNow, switchDrawn, tabToolSwitch, TOOL_STATE_WORDS, type QuietState, type SwitchDrawn, inLibrary, loadingIn, madeFrom, ownCopies, placeOf as libraryPlace, pluginToolsCard, rowClicks, showsPlaceTag, statusLine, stillIn, stillReadWords, switchedOffWords, switchLabel, versionClock, type DetailPart, type HarnessIs, isPartial, writtenEveryWay } from './libraryrow.ts';
+import { addLabel, anotherWayWord, asksWhichCopy, canAdd, copiesDiffer, drawsLibrarySwitch, waitsForSync, fromSourceWords, harnessIs, hashesOf, inHarnessDoes, offTabNotes, readersNow, switchDrawn, tabToolSwitch, TOOL_STATE_WORDS, type QuietState, type SwitchDrawn, inLibrary, loadingIn, madeFrom, ownCopies, placeOf as libraryPlace, pluginToolsCard, rowClicks, showsPlaceTag, statusLine, stillIn, stillReadWords, switchedOffWords, switchLabel, versionClock, type DetailPart, type HarnessIs, isPartial, writtenEveryWay } from './libraryrow.ts';
 import { copilotClearName, libraryPages, type LibraryPage } from './librarypages.ts';
+import { forgetResolveUi, skillsResolveBand } from './skillresolveui.ts';
 import { versionList, type VersionText } from './versionlist.ts';
 import { aloneId, aloneTools, itemKey, listed, wantedIn, type ItemKind, type LibraryItem, type Version } from './library.ts';
 import { skillSupplier } from './pluginskill.ts';
@@ -1011,7 +1012,7 @@ const fromFacts = (kind: PageKind, facts: LibraryFacts): ItemRow => ({
   // An MCP entry has no lines or edit time of its own: the copy question quotes its summary alone.
   versions: Object.fromEntries(Object.entries({ ...facts.linkedCopies, ...facts.copies }).map(([tool, copy]) => [tool, copy!.lines ? { lines: `${copy!.lines} lines`, changed: ago(copy!.modified), at: copy!.modified, text: copy!.summary || facts.description, ...(copy!.body !== undefined ? { body: copy!.body } : {}) } : { lines: '', changed: '', text: copy!.summary }])),
   ownPart: Object.fromEntries(Object.entries(facts.copies).flatMap(([tool, copy]) => (copy!.ownPart?.length ? [[tool, copy!.ownPart]] : []))),
-  loads: facts.loads, alsoLoads: facts.alsoLoads, anotherWay: facts.anotherWay, readsFrom: facts.readsFrom, readBy: facts.readBy, takeOver: facts.takeOver, switchedOff: facts.switchedOff,
+  loads: facts.loads, alsoLoads: facts.alsoLoads, anotherWay: facts.anotherWay, way: facts.way, readsFrom: facts.readsFrom, readBy: facts.readBy, takeOver: facts.takeOver, switchedOff: facts.switchedOff,
   namedIn: facts.namedIn,
 });
 
@@ -2244,7 +2245,9 @@ function problemBand(text: string, raw: string, fullPath?: string): HTMLElement 
 function listBands(t: Table) {
   const home = state.home!, parts = kindParts(t), several = parts.length > 1, bands: HTMLElement[] = [];
   const walk = walkthroughBand(t.kinds, (kind, key, then) => copyQuestion(t, kind, key, then));
-  for (const band of [syncOffBand(t), walk]) if (band) bands.push(band);
+  // Resolve skills waits while the walkthrough asks about copies one by one.
+  const resolve = !walk ? skillsResolveBand(t) : null;
+  for (const band of [syncOffBand(t), walk, resolve]) if (band) bands.push(band);
   // What is the home's is said once, whatever the kinds listed.
   if (!home.sync.access.allowed) bands.push(h('div.band', { role: 'status' }, icon('eye', 14), h('span.band-text', {}, home.sync.access.reason)));
   // A record that stops every write (damaged, newer, another generation): the home's, or a kind's own (that kind's alone, led
@@ -2394,6 +2397,7 @@ function forgetOtherHomes(t: Table, name: keyof typeof views) {
     keptNotices.clear();
     foldedNotices.clear();
     clearNoticeFile();
+    forgetResolveUi();
     tableHomes.notices = now;
   }
   if (now === was) return;
@@ -3756,7 +3760,7 @@ function tabSwitch(t: Table, tool: Tool, skill: ItemRow, id: string) {
   if (!item || at === 'none') return null;
   if (at !== 'switch') {
     const why = at === 'unseen' ? shortUnseen(skill.kind, tool, skill.unseen?.[tool]) : at === 'cannot' ? skill.cannot?.[tool] : at === 'another-way' ? skill.anotherWay?.[tool] : libraryPages[skill.kind].say.harnessLine(skill, item, tool, names[tool]);
-    return h('span.tab-state', { title: why }, TOOL_STATE_WORDS[at]);
+    return h('span.tab-state', { title: why }, at === 'another-way' ? anotherWayWord(skill, tool) : TOOL_STATE_WORDS[at]);
   }
   const { kind, key } = skill, wanted = wantedOn(kind, key, tool), { label, readers } = toolSwitchWords(libraryPages[kind], skill, item, tool);
   return toggle({ on: wanted ?? wantedIn(item, tool as HarnessId), label: wanted === undefined ? label : turningLabel(nameOf(skill), wanted, names[tool], readers), disabled: queueOff(kindStops(kind)), id,
@@ -4833,13 +4837,13 @@ function toolSwitchWords(lib: LibraryPage, skill: ItemRow, item: LibraryItem, to
     return { word: 'Off', readers, label: `${name} in ${where}: off${out ? ', kept out' : ''}. Click to turn it on in ${also ? `${where}; ${also}` : `${where} only`}.${ownCopy}` };
   }
   const loads = loadingIn(skill, item, [tool]);
-  const runs = loads.own.length ? 'its own copy' : loads.another.length ? 'another way' : undefined;
+  const runs = loads.own.length ? 'its own copy' : loads.another.length ? anotherWayWord(skill, tool).replace(/^./, first => first.toLowerCase()) : undefined;
   const plugin = !!pluginOf(skill.fromSource?.link ?? ''), now = out ? (plugin ? (runs ? `running ${runs}` : 'off') : `kept out${runs ? `, running ${runs}` : ''}`) : 'on';
   const keeps = out ? [] : reading.filter(each => !item.except.includes(each)).map(each => names[each]);
   const given = keeps.length === 1 ? `Turning it off here gives ${keeps[0]} its own copy, so ${keeps[0]} keeps it.`
     : keeps.length ? `Turning it off here gives ${andList(keeps)} their own copies, so they keep it.` : '';
   const label = [`${name} in ${where}: ${now}.`, inHarnessDoes(where, out, lib.words.copy, plugin), readers, given].filter(Boolean).join(' ');
-  return { word: loads.another.length ? TOOL_STATE_WORDS['another-way'] : out ? 'Off' : 'On', readers, label };
+  return { word: loads.another.length ? anotherWayWord(skill, tool) : out ? 'Off' : 'On', readers, label };
 }
 
 /**

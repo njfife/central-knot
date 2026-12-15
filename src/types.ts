@@ -132,8 +132,15 @@ export interface DesktopApi {
   applySkills(changes: Change[], resume: boolean, home: string): Promise<PassResult>;
   /** Clears a tool's own switch that turns a skill, Pi agent, or Copilot CLI MCP server off there (skills.ts clearSwitch, servers.ts clearServerSwitch). `resume`: as a click's (app.ts clickResumes). */
   clearSkillSwitch(key: string, tool: HarnessId, resume: boolean, home: string, of?: 'skill' | 'agent' | { kind: 'mcp'; expectedName?: string }): Promise<PassResult>;
-  /** Makes a copy outside Central Knot's own (a link, a copy in ~/.agents/skills) Central Knot's (skills.ts takeOver). `resume`: as a click's. */
-  takeOverSkill(key: string, tool: HarnessId, resume: boolean, home: string): Promise<PassResult>;
+  /**
+   * Makes a copy outside Central Knot's own (a link, a folder in ~/.agents/skills) Central Knot's (skilltakeover.ts takeOver), as
+   * the page showed it (`expected`: refused if it changed since). `resume`: as a click's. Its History entry's Undo puts it back.
+   */
+  takeOverSkill(key: string, tool: HarnessId, resume: boolean, home: string, expected?: TakeOverExpected): Promise<PassResult>;
+  /** Resolve skills' Apply: each skill's steps as previewed, a skill that changed since left alone (skilltakeover.ts resolveSkills). */
+  resolveSkills(items: SkillResolvePlanItem[], resume: boolean, home: string): Promise<SkillResolveResult>;
+  /** Resolve skills' Undo: each skill's History entries undone newest first, stopping at a skill's first that can't be (skilltakeover.ts undoResolution). */
+  undoSkillResolution(eventIds: string[], home: string): Promise<SkillUndoResolveResult>;
   /** One version of a skill: its SKILL.md and the names of its other files (skills.ts skillVersion). */
   skillVersion(key: string, hash: string): Promise<{ skill: string; files: string[] } | null>;
   /** One regular file of a stored skill version, with every regular file of its folder (skills.ts skillVersionFile). */
@@ -658,6 +665,94 @@ export interface TakenInNotice {
 }
 
 /**
+ * Skills: how a tool has a skill outside Central Knot's own folder, by where it is (skills.ts toolFacts, from its Way), which its
+ * line names (libraryrow.ts anotherWayWord): a folder in the shared skills folder (~/.agents/skills, itself a folder or a link
+ * there), a link in the tool's own skills folder, another tool's skills folder it reads (managed here or not), a plugin, its own
+ * skills folder being a link or another's (`pinned-root`), or another folder. The two Take over can make Central Knot's,
+ * `shared` and `link`, say what they hold now (`hash`, and `at`, ms) and why Central Knot won't take them over, if it won't
+ * (`refused`, skills.ts takeRefusal); `shared` also names the links in managed tools' folders that lead to it, which go
+ * with it.
+ */
+export type SkillWay =
+  | { kind: 'shared'; path: string; hash: string; at: number; linkTo?: string; links: SkillWayLink[]; refused?: string }
+  | { kind: 'link'; path: string; linkTo: string; target: string; hash: string; at: number; refused?: string }
+  | { kind: 'tool-folder'; from: HarnessId; managed: boolean }
+  | { kind: 'plugin'; plugin?: string }
+  | { kind: 'pinned-root'; path: string }
+  | { kind: 'folder'; path: string };
+/** A link in a managed tool's own skills folder that leads to a folder in the shared skills folder. */
+export interface SkillWayLink { tool: HarnessId; path: string; linkTo: string }
+
+/** A copy Take over is asked to make Central Knot's, as the page showed it: refused when what is there now differs. */
+export interface TakeOverExpected { kind: 'link' | 'shared'; path: string; hash: string; linkTo?: string; links?: SkillWayLink[] }
+
+/**
+ * A folder as Take over found it (skillfiles.ts folderIdentity): its real path and `dev:ino`, checked again before each change
+ * in it; only the real path where it wasn't there yet (a tool's skills folder the pass after makes: skilltakeover.ts rootAt).
+ */
+export interface FolderIdentity { real: string; id?: string }
+
+/**
+ * Take over's record on its History entry (skilltakeover.ts), written before anything moves: what its Undo puts back. Only
+ * entries with it have an Undo.
+ */
+export interface TakenOver {
+  /** The current version when it was taken over: its Undo takes out only Central Knot's copies that still hold it. */
+  placed: string;
+  /** Tools that had the skill through it and no copy of their own, with their skills folder: Central Knot's copy there goes with Undo. */
+  tools: { tool: HarnessId; root: FolderIdentity }[];
+  /** Links taken out of tools' skills folders, each with its text: Undo puts each back. */
+  links: { tool: HarnessId; path: string; linkTo: string; root: FolderIdentity }[];
+  /**
+   * The entry in the shared skills folder: a folder moved whole into Central Knot's keeping (`kept`, skillstore.ts takenFolder,
+   * with its `dev:ino` as `id`), or a link there taken out (`linkTo`). Undo moves the folder back, or makes the link again.
+   */
+  shared?: { path: string; root: FolderIdentity; kept?: string; id?: string; linkTo?: string };
+  /** What Take over changed in tools' own switches so a copy kept off there stays off: Undo takes back exactly this. */
+  switches?: TakeOverSwitch[];
+  /** Set as its Undo starts: an Undo that stopped part way is finished by the next one. */
+  undoing?: true;
+}
+/** One tool's switch edit a take-over made (skillswitch.ts revertTakeOverSwitch): Pi's list entries it added and took out for the copy, or Codex's earlier explicit rule. */
+export interface TakeOverSwitch { tool: HarnessId; target: SwitchTarget; listEdit?: { added: string[]; removed: string[] }; priorEnabled?: true }
+
+/**
+ * What Resolve skills saw of one skill, as skillresolve.ts snapshotOf reads it from its row's facts: Apply refuses a skill whose
+ * snapshot, read again in main from a fresh look, differs.
+ */
+export interface SkillSnapshot {
+  managed: HarnessId[];
+  item?: { on: boolean; hash: string; except: HarnessId[] };
+  copies: Partial<Record<HarnessId, string>>;
+  outside: Partial<Record<HarnessId, TakeOverExpected & { refused?: string }>>;
+  latest?: string;
+  pending: HarnessId[];
+}
+
+/** One skill's steps in Resolve skills, as previewed: Add from a chosen copy, Take over copies outside Central Knot's, and one of those made current. */
+export interface SkillResolvePlanItem {
+  key: string;
+  name: string;
+  expected: SkillSnapshot;
+  /** A found skill taken in from this copy (a click's Add with `use` and `useHash`). */
+  takeIn?: { tool: HarnessId; hash: string };
+  takeOver?: (TakeOverExpected & { tool: HarnessId })[];
+  /** The tool of the step in `takeOver` whose content becomes the current version once taken over (an ordinary version click). */
+  adopt?: HarnessId;
+}
+/** What Apply did for one skill: done; left alone because it changed since the preview; stopped before any step; or stopped after some. */
+export interface SkillResolveOutcome { key: string; name: string; status: 'done' | 'changed' | 'failed' | 'partial'; message: string; made: string[] }
+export interface SkillResolveResult { stopped?: string; items: SkillResolveOutcome[]; results: DestinationResult[]; writes: number; made: string[]; reloads: ReloadChange[] }
+export interface SkillUndoResolveResult {
+  stopped?: string;
+  /** The entries undone. */
+  undone: string[];
+  /** The entries not undone, each with why (a later step of the same skill that couldn't be undone stops the earlier ones). */
+  skipped: { id: string; item: string; reason: string }[];
+  results: DestinationResult[]; writes: number; reloads: ReloadChange[];
+}
+
+/**
  * A skill's take-over from before the library (Replace with managed copies), as its History entry recorded it: links replaced
  * by real copies, shared copies removed, copies made for tools that read the shared one. Only read to tell such an entry
  * apart (historyactions.ts librarySentence): it shows as past, with no action.
@@ -723,7 +818,8 @@ export interface HistoryEvent {
   of?: PartKind;
   /** 'profile': a profile switch, or the profiles migration (key 'profiles:switch', item the profile's name: `profile`).
    * 'switched': a skill's tool switch cleared, or its Undo (`switched`).
-   * 'took-over': a skill's copy outside Central Knot taken over (`losers`: that copy), which has no Undo.
+   * 'took-over': a skill's copy outside Central Knot taken over (`losers`: that copy; `takenOver`: what its Undo puts back), or
+   *   (`cause` 'take-over-undo') that Undo.
    * From before an item was on the library, read only for their sentences (historypage.ts describe): 'added' (copies a change
    * wrote, `rejoined` where it synced to more tools), 'removed', 'written' (Claude Code's
    * own entry written over, which History didn't hold), 'restored', and 'took-over' with `tookOver`.
@@ -796,7 +892,7 @@ export interface HistoryEvent {
    * over ('on'; `losers`, each with what it held), a copy put in one harness that had none ('on', `only`), or copies removed
    * ('off', or 'deleted' for a deleted item) (librarypass.ts logItem).
    */
-  cause?: 'switch' | 'found' | 'sync-everything' | 'pulled' | 'source' | 'source-merged' | 'source-kept' | 'source-dropped' | 'own-now' | 'plugin-taken' | 'deleted-by-hand' | 'tool-back' | 'own-copy' | 'in-line';
+  cause?: 'switch' | 'found' | 'sync-everything' | 'pulled' | 'source' | 'source-merged' | 'source-kept' | 'source-dropped' | 'own-now' | 'plugin-taken' | 'deleted-by-hand' | 'tool-back' | 'own-copy' | 'in-line' | 'take-over-undo';
   /**
    * A take's 'edit' (`cause` 'plugin-taken'): his item's On and the tools it was kept out of before it, and each other tool it let
    * go with the copy it held then (`copies`, a hash each), which its Undo puts back.
@@ -818,6 +914,8 @@ export interface HistoryEvent {
   version?: string;
   /** 'took-over' from before the library: what was replaced, removed and placed (read only to tell such an entry apart). */
   tookOver?: TookOver;
+  /** 'took-over': what its Undo puts back (skilltakeover.ts). */
+  takenOver?: TakenOver;
   /**
    * 'profile': a profile switch (`toName`: the profile, by its name then; `toId`, by its id), or the profiles migration's one entry (`migrated`,
    * `toName` the profile last switched to before it, written when it turns something Off): the library items it turned On and
@@ -1404,8 +1502,18 @@ export interface LibraryFacts {
    * tool holding another copy that wouldn't load this one, with why (copywords.ts cantUse leads it in).
    */
   choiceBlocks?: Partial<Record<HarnessId, { tool: HarnessId; reason: string }[]>>;
-  /** Skills: a copy outside Central Knot's own that Take over can make Central Knot's, by tool: a link in its folder, or a copy in ~/.agents/skills. */
-  takeOver?: Partial<Record<HarnessId, { kind: 'link' | 'shared'; path: string }>>;
+  /**
+   * Skills, in Central Knot and On: a copy outside Central Knot's own that Take over can make Central Knot's, by tool: a link in
+   * its folder, or a folder in ~/.agents/skills; with why it won't now, if it won't (`refused`). What it holds is in `way`.
+   */
+  takeOver?: Partial<Record<HarnessId, { kind: 'link' | 'shared'; path: string; refused?: string }>>;
+  /** Skills: how each tool has it outside Central Knot's own folder, by where it is (SkillWay). */
+  way?: Partial<Record<HarnessId, SkillWay>>;
+  /**
+   * Skills, found with copies that differ: for each copy (by the tool holding it), the managed tools that can't load it though
+   * they could load another of the copies, with why. A copy with any is no "newest" Resolve skills picks by itself.
+   */
+  choiceAllBlocks?: Partial<Record<HarnessId, { tool: HarnessId; reason: string }[]>>;
   /**
    * Skills: the copy each tool loads (its own, or one it has another way where no plugin's part on there gives it; never a
    * plugin's), as its own switch names it, and whether that switch turns it off there (`switchedOff`): the copy stays, and the

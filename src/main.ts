@@ -28,7 +28,8 @@ import { everythingEntryAction, setSyncEverything, undoAdded } from './everythin
 import { chooseTools, joiningFile, manageRefused, sameJoin, whatJoiningDoes } from './toolchoice.ts';
 import { configurationObserver, pluginActivities } from './activity.ts';
 import { pruneHistory, readHistory, recordActivity } from './history.ts';
-import { applySkills, clearSwitch, restoreSkill, skillChange, skillFolders, skillFoundFile, skillPluginFile, skillVersion, skillVersionFile, skillsView, takeOver } from './skills.ts';
+import { applySkills, clearSwitch, restoreSkill, skillChange, skillFolders, skillFoundFile, skillPluginFile, skillVersion, skillVersionFile, skillsView } from './skills.ts';
+import { resolveSkills, takeOver, undoResolution, undoTakeOver } from './skilltakeover.ts';
 import { agentTools, mcpTools, noteTools, pluginTools, presentTools, takesPlugins } from './presence.ts';
 import { forgetRefusals, installedPlugins, pluginRecordFiles, sameSource, unreadableRecordFiles } from './plugins.ts';
 import { readPluginRecord } from './pluginrecord.ts';
@@ -69,7 +70,7 @@ import { deleteProfile, profilesWithLast, saveProfile, switchProfile, undoSwitch
 import { applyUndoRestoreId, consumeRestore, homeItems, inferredNow, inUse, nameNow, pluginLive, profileNow, switchable, switchOffer, switchPreview, type LiveItem, type PluginHome, type PluginLive } from './profileplan.ts';
 import { atMostEvery, defaultHistoryDays, historyDayChoices, holdingBuild, holdsUntil, oneTurn } from './model.ts';
 import { keepEntries, linuxPlaces, placeAutostart, readAutostart, signInArgs, signInLabel, signInState, whyNoSignIn } from './signin.ts';
-import type { Activity, BaseWritten, InstructionWrite, ActionReport, Appearance, ApplyResult, BuildOutcome, OtherBuild, PartRef, AppPreferences, PluginActionResult, PluginUpdatesView, UpdateView, BaseApply, BaseDraft, BaseUndo, Change, DestinationResult, HarnessId, HistoryDays, HistoryList, HistoryPrune, HistoryWindowSaved, HomeMode, HomeView, PassResult as LibraryPass, ProfilesView, LogFolderOpened, LogTail, Snapshot, SyncNotice } from './types.ts';
+import type { Activity, BaseWritten, InstructionWrite, ActionReport, Appearance, ApplyResult, BuildOutcome, OtherBuild, PartRef, AppPreferences, PluginActionResult, PluginUpdatesView, UpdateView, BaseApply, BaseDraft, BaseUndo, Change, DestinationResult, HarnessId, HistoryDays, HistoryList, HistoryPrune, HistoryWindowSaved, HomeMode, HomeView, PassResult as LibraryPass, ProfilesView, LogFolderOpened, LogTail, SkillResolvePlanItem, Snapshot, SyncNotice, TakeOverExpected } from './types.ts';
 import { machineNames, writesRealHome } from './machine.ts';
 import { autoAddName, CHANGED, changedName, HOOK_SOURCE_UNREADABLE, pageNames, toolList, toolName } from './words.ts';
 import { buildTag, startUpdater, type PendingUpdate } from './updater.ts';
@@ -1394,6 +1395,40 @@ const isTool = (value: unknown): value is HarnessId => isTools([value]);
 const dayBounds = (value: unknown): value is number[] => Array.isArray(value) && value.length >= 2 && value.length <= 32
   && value.every((at, index) => Number.isFinite(at) && (index === 0 || at > value[index - 1]));
 /** An object keyed by tool ids whose every value passes `valid`. */
+/**
+ * A copy Take over is asked to take as the page showed it (types.ts TakeOverExpected), field by field; anything else is no copy
+ * asked, and the click is refused as changed (skilltakeover.ts takeOver compares it with what is there).
+ */
+function takeOverAsked(value: unknown): TakeOverExpected | undefined {
+  const asked = record(value);
+  if (!asked || (asked.kind !== 'link' && asked.kind !== 'shared') || typeof asked.path !== 'string' || typeof asked.hash !== 'string') return undefined;
+  if (asked.linkTo !== undefined && typeof asked.linkTo !== 'string') return undefined;
+  const links = asked.links === undefined ? undefined : Array.isArray(asked.links) ? asked.links.map(record) : null;
+  if (links === null || links?.some(link => !link || !isTool(link.tool) || typeof link.path !== 'string' || typeof link.linkTo !== 'string')) return undefined;
+  return { kind: asked.kind, path: asked.path, hash: asked.hash, ...(asked.linkTo !== undefined ? { linkTo: asked.linkTo as string } : {}),
+    ...(links ? { links: links.map(link => ({ tool: link!.tool as HarnessId, path: link!.path as string, linkTo: link!.linkTo as string })) } : {}) };
+}
+/**
+ * Resolve skills' plan, item by item (types.ts SkillResolvePlanItem): its key and name, its steps each checked here, and what
+ * the page saw (`expected`) passed on whole, since main compares it with its own snapshot of a fresh read and any other shape
+ * is simply a change. An item with a malformed step is dropped.
+ */
+function resolvePlan(value: unknown): SkillResolvePlanItem[] {
+  return (Array.isArray(value) ? value : []).flatMap((raw): SkillResolvePlanItem[] => {
+    const asked = record(raw);
+    if (!asked || typeof asked.key !== 'string' || typeof asked.name !== 'string' || !record(asked.expected)) return [];
+    const takeIn = asked.takeIn === undefined ? undefined : record(asked.takeIn);
+    if (takeIn === undefined && asked.takeIn !== undefined) return [];
+    if (takeIn && (!isTool(takeIn.tool) || typeof takeIn.hash !== 'string')) return [];
+    const steps = asked.takeOver === undefined ? [] : Array.isArray(asked.takeOver) ? asked.takeOver : null;
+    if (steps === null) return [];
+    const takeOverSteps = steps.map(step => { const expected = takeOverAsked(step); return expected && isTool(record(step)?.tool) ? { ...expected, tool: record(step)!.tool as HarnessId } : undefined; });
+    if (takeOverSteps.some(step => !step) || (asked.adopt !== undefined && !takeOverSteps.some(step => step!.tool === asked.adopt))) return [];
+    return [{ key: asked.key, name: asked.name, expected: JSON.parse(JSON.stringify(asked.expected)) as SkillResolvePlanItem['expected'],
+      ...(takeIn ? { takeIn: { tool: takeIn.tool as HarnessId, hash: takeIn.hash as string } } : {}),
+      ...(takeOverSteps.length ? { takeOver: takeOverSteps as NonNullable<SkillResolvePlanItem['takeOver']> } : {}), ...(asked.adopt !== undefined ? { adopt: asked.adopt as HarnessId } : {}) }];
+  });
+}
 const isToolMap = <T>(value: unknown, valid: (entry: T) => boolean) => !!value && typeof value === 'object' && isTools(Object.keys(value)) && Object.values(value as Record<string, T>).every(valid);
 const isBaseApply = (value: unknown): value is BaseApply => {
   const request = value as BaseApply;
@@ -1996,6 +2031,11 @@ app.whenReady().then(async () => {
       const version = typeof choice === 'string' ? choice : undefined;
       // A tool's switch cleared: skill and Pi-agent entries undo via restoreSkill; MCP entries route to restoreServer's rule-only branch.
       const shared = context(), tools = await toolsNow();
+      // A skill's copy taken over: its Undo puts back what it moved (skilltakeover.ts undoTakeOver).
+      if (past.kind === 'took-over' && past.takenOver && whose.kind === 'skills') {
+        const undone = await undoTakeOver(shared, tools, eventId);
+        return { stopped: undone.stopped, results: undone.results, harnessWrites: undone.writes, made: undone.made, reloads: undone.reloads };
+      }
       const restored = await (isClearedSwitch(past) && !past.undoneBy && whose.kind !== 'mcp' ? restoreSkill
         : whose.kind === 'mcp' ? (ctx: ShareContext, list: HarnessId[], id: string, ver?: string) => restoreServer(ctx, list, id, ver, () => readPluginItems(pluginItemsContext(ctx.overrides), ['copilot-cli']))
         : { skills: restoreSkill, agents: restoreAgent }[whose.kind])(shared, tools, eventId, version);
@@ -2136,8 +2176,19 @@ app.whenReady().then(async () => {
     if (mcp?.kind !== 'mcp' || tool !== 'copilot-cli' || (mcp.expectedName !== undefined && typeof mcp.expectedName !== 'string')) return { stopped: 'That switch cannot be cleared here. Nothing was changed.', results: [], writes: 0, reloads: [] };
     return clearServerSwitch(shared, await toolsNow(), key, tool, resume === true, mcp.expectedName, () => readPluginItems(pluginItemsContext(shared.overrides), ['copilot-cli']));
   });
-  handle('skills:take-over', async (key, tool, resume, home) => (home === current?.home && typeof key === 'string' && isTool(tool)
-    ? takeOver(context(), await toolsNow(), key, tool, resume === true) : { stopped: elsewhere, results: [], writes: 0, reloads: [] }));
+  handle('skills:take-over', async (key, tool, resume, home, expected) => {
+    if (home !== current?.home || typeof key !== 'string' || !isTool(tool)) return { stopped: elsewhere, results: [], writes: 0, reloads: [] };
+    const asked = expected === undefined ? undefined : takeOverAsked(expected);
+    if (expected !== undefined && !asked) return { stopped: 'That copy changed since the page showed it. Nothing was changed; look again.', results: [], writes: 0, reloads: [] };
+    return takeOver(context(), await toolsNow(), key, tool, resume === true, asked);
+  });
+  // Resolve skills: Apply runs each skill's steps as previewed; Undo takes each skill's entries back, newest first (skilltakeover.ts).
+  handle('skills:resolve', async (plan, resume, home) => (home === current?.home
+    ? resolveSkills(context(), await toolsNow(), resolvePlan(plan), resume === true)
+    : { stopped: elsewhere, items: [], results: [], writes: 0, made: [], reloads: [] }));
+  handle('skills:undo-resolve', async (eventIds, home) => (home === current?.home
+    ? undoResolution(context(), await toolsNow(), strings(eventIds) ?? [])
+    : { stopped: elsewhere, undone: [], skipped: [], results: [], writes: 0, reloads: [] }));
   handleNow('skills:version', async (key, hash) => (current && typeof key === 'string' && typeof hash === 'string' ? (await skillVersion(context(), key, hash)) ?? null : null));
   handleNow('skills:version-file', async (key, hash, file) => (current && typeof key === 'string' && typeof hash === 'string' && typeof file === 'string' ? (await skillVersionFile(context(), key, hash, file)) ?? null : null));
   handleNow('skills:found-file', async (key, tool, rootLabel, file) => {

@@ -84,7 +84,7 @@
 // the pass that sees it so, or that removes the harness's own copy as one too many; kept while that harness can't be seen for
 // sure; let go when it has a copy of its own, has the item another way (a plugin's), can't take it, isn't wanted there or isn't
 // managed, when its folder is made again or it is managed again (librarypass.ts guardFolders, cameBack), and by Take over of that
-// folder (skills.ts runTakeOver). With it, no copy there now is the table's deletion by hand, settled as any (librarypass.ts
+// folder (skilltakeover.ts keepIt). With it, no copy there now is the table's deletion by hand, settled as any (librarypass.ts
 // copyIn); the kind says how (`sharedWay`: `copy`, its folder there gone, said "in the shared folder"; `link`, its link gone).
 // While the shared folder can't be vouched for, nothing is concluded from it, nothing is written because of it, and nothing is
 // taken from it: it can't be listed, or, of the folders it is known to hold (the record's, and those a link in a harness's own

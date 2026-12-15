@@ -774,7 +774,7 @@ export interface PassOptions<Content> {
   source?: SourceRead<Content>;
   /**
    * The clicks are told to History in one entry the caller wrote first (a profile switch: profiles.ts; Take over, whose pass has
-   * no click: skills.ts takeOver), so their own On and Off entries are not written, nor one for a copy the pass puts where there
+   * no click: skilltakeover.ts takeOver), so their own On and Off entries are not written, nor one for a copy the pass puts where there
    * was none (logItem). What else the pass finds (an edit taken in, a copy deleted by hand) is told as ever.
    */
   told?: boolean;
