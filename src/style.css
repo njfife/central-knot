@@ -3841,6 +3841,17 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .shared-latest[open] summary, .shared-file[open] summary, .shared-preview[open] summary { margin-bottom: 8px; }
 .shared-preview .base-file { margin-left: 10px; overflow-wrap: anywhere; }
 .shared-compare pre, .shared-file pre, .shared-preview pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+/* Short windows (e.g. 860×560): keep Start/Replace discoverable while keeping the first tool card's header and hooks fold in view on arrival. */
+@media (max-height: 600px) {
+  .ins-nav-bar { padding-block: 4px; }
+  #instructions-scroll { padding-top: 8px; gap: 10px; }
+  #instructions-scroll .base-card { padding: 10px 14px; gap: 6px; }
+  #instructions-scroll .base-starts-bar { padding: 6px 10px; gap: 3px; }
+  #instructions-scroll .shared-write { gap: 4px; }
+  #instructions-scroll .shared-write > .ins-text { height: 68px; min-height: 68px; padding: 6px 10px; }
+  #instructions-scroll .shared-write > .ins-actions { margin-top: 0; }
+  #instructions-scroll .ins-tool-cards > .ins-card { padding-top: 10px; }
+}
 /* Installed plugins, update review and the supplier of a skill. Keep all of a source readable at narrow widths. */
 .plugin-bar, .plugin-actions, .plugin-auto-control, .plugin-choices, .plugin-choices label {
   display: flex;
