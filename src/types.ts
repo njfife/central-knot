@@ -407,9 +407,10 @@ export interface PluginActionResult {
  * (`keep-out`: turned off there, kept installed where the tool can, and kept out) or ticked (`let-in`: let in, and turned on or
  * installed there), Uninstall… in one tool (`uninstall`: kept out as by `keep-out`, and uninstalled by the tool's own command),
  * Off pressed on that tool's own page, its Plugins tab or its hooks' Turn off plugin (`tool-off`: that tool alone, marketplaces.ts turn),
- * or taking a plugin apart in Claude Code for one skill (`take-apart`: uninstalls there, places each other eligible part alone).
+ * taking a plugin apart in Claude Code for one skill (`take-apart`: uninstalls there, places each other eligible part alone),
+ * or batch-placing / batch-removing compatible standalone individual items in whole-plugin-blocked native tools (`place-items`, `remove-items`).
  */
-export type PluginTurn = 'on' | 'off' | 'add' | 'keep-out' | 'let-in' | 'uninstall' | 'tool-off' | 'take-apart';
+export type PluginTurn = 'on' | 'off' | 'add' | 'keep-out' | 'let-in' | 'uninstall' | 'tool-off' | 'take-apart' | 'place-items' | 'remove-items';
 /** Confirmed material consequences of taking a plugin apart in Claude Code, compared against fresh preflight facts before uninstall. */
 export interface TakeApartConfirm {
   placed: string[];
@@ -602,6 +603,8 @@ export interface Change {
   putOnly?: true;
   /** With `forPlugin`, its Undo's: the item goes back to placed in no tool (library.ts LibraryItem unplaced). Made in main alone. */
   unplaced?: true;
+  /** With `forPlugin` and `writeIn`: refuse overwriting an unmanaged personal or outside copy on disk inside the locked pass (librarypass.ts click). Made in main alone. */
+  keepOwn?: true;
   /**
    * With `version`, `on` and `except`, the Undo of a take (HistoryEvent cause `plugin-taken`; library.ts TAKE): the item made his
    * own again, unlinked, at his version, On or Off and kept out as before the take; each tool the take let go, with the copy it
@@ -1104,7 +1107,7 @@ export interface MarketplaceView {
  * and no longer linked (`removed`), one of its own he deleted (`deleted`), one not brought in, with why (`not-brought`), or one he
  * has of the same content, his as it is (`alike`).
  */
-export interface PluginItemLine { kind: ItemKind; key: string; name: string; restored?: true; localEdit?: true; state: 'linked' | 'update' | 'going' | 'new' | 'removed' | 'deleted' | 'not-brought' | 'alike'; on?: boolean; except?: HarnessId[]; why?: string; stagedByPutOnly?: true; canCreate?: true }
+export interface PluginItemLine { kind: ItemKind; key: string; name: string; restored?: true; localEdit?: true; state: 'linked' | 'update' | 'going' | 'new' | 'removed' | 'deleted' | 'not-brought' | 'alike'; on?: boolean; except?: HarnessId[]; switchedOff?: HarnessId[]; why?: string; stagedByPutOnly?: true; canCreate?: true }
 /**
  * A plugin's items as its page shows them: its lines; of its `of` items (those linked to it and the names he has), how many are
  * there in each tool with no installer, as the page's look reads them, his of the same content counting (`on`); whether Update has
