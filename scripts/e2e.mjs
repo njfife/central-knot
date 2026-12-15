@@ -9090,23 +9090,64 @@ async function sourcesFlow() {
   await a.click('#nav-plugins');
   same('the Plugins page’s title says Plugins', await a.text('.page-title'), 'Plugins');
   const LINK_CARD = 'Any link to a repository, branch, folder or file; owner/repo or a git clone address works too. Uses this computer’s git sign-in.';
-  const ADD_CARD = 'Each comes into Central Knot Off, in no tool, until you turn it on. Nothing is ever written to the source.';
+  const ADD_CARD = 'New items come into Central Knot Off, in no tool, until you turn them on. Nothing is ever written to the source.';
   const SYNC_CARD = 'Syncs from the link now, and once a day while Automatic sync is on: changed items update unless changed here; removed ones turn off, with Turn it on to put them back.';
   const WAIT_CARD = 'Merge: puts the source’s changes into yours and keeps yours as a version (with Undo), or changes nothing and names what clashes.\nReplace mine: takes the source’s version and keeps yours as a version (with Undo).\nKeep mine: leaves yours current and keeps the source’s as a version (with Undo); waits again only if the source changes further.';
-  const EMPTY_CARD = 'A link that skills, agents and MCP servers are read from. Each arrives Off.';
+  const LEAD_TEXT = 'Reads skills, agents and MCP servers from a Git link without writing to it. New items arrive Off.';
   const NOT_COMING_CARD = 'A whole plugin installs only from a marketplace that lists it.';
+
+  const setRail = async rail => { if ((await a.run(`document.body.classList.contains('rail')`)) !== rail) await a.click('#sidebar-toggle'); };
+  const sourcesShot = async (name, [width, height], theme, rail, ready = async () => {}) => {
+    if (!shots) return;
+    await sizeTo(a, width, height);
+    await setRail(rail);
+    await ready();
+    await a.run(`window.centralKnot.setAppearance(${JSON.stringify(theme)})`);
+    await wait(80);
+    await a.shot(name);
+    await a.run(`window.centralKnot.setAppearance('system')`);
+    await wait(80);
+    await fullSize(a);
+  };
 
   await a.click('#nav-sources');
   const emptyPage = await a.text('.page') ?? '';
-  same('the page’s title says Library sources, and the old link paragraph, empty essay and marketplace aside are gone', [
-    await a.text('.page-title'), await a.exists('.repo-aside'), await a.exists('#source-link-below'),
+  same('the page’s title says Library sources, and the old link paragraph, empty essay, empty tooltip and marketplace aside are gone', [
+    await a.text('.page-title'), await a.exists('.repo-aside'), await a.exists('#source-link-below'), await a.exists('#source-empty-info'),
     emptyPage.includes('A marketplace’s link isn’t a library source'), emptyPage.includes('A source is a GitHub or GitLab link'),
     await a.run(`document.querySelector('#source-link')?.getAttribute('aria-describedby')`),
-  ], ['Library sources', false, false, false, false, 'source-link-info-card']);
-  check('the Sources page opens empty, with its field and No sources yet', await a.exists('#source-link') && /No sources yet/.test(emptyPage), emptyPage);
+  ], ['Library sources', false, false, false, false, false, 'source-link-info-card']);
+  check('the Sources page opens empty with visible lead copy, link field and plain No sources yet without requiring a hover',
+    await a.exists('#source-link')
+    && (await a.text('#source-lead'))?.trim() === LEAD_TEXT
+    && (await a.text('#source-empty'))?.trim() === 'No sources yet', emptyPage);
   await checkCard(a, 'source-link-info', LINK_CARD, 'link field info card');
-  await checkCard(a, 'source-empty-info', EMPTY_CARD, 'No sources yet info card');
   same('Library sources submit button reads Preview source', (await a.text('#source-look'))?.trim(), 'Preview source');
+  for (const [label, [width, height], rail] of [
+    ['860×560 open', SMALLEST, false], ['860×560 rail', SMALLEST, true],
+    ['1316×819 open', [1316, 819], false], ['1316×819 rail', [1316, 819], true],
+  ]) {
+    await sizeTo(a, width, height);
+    await setRail(rail);
+    const fit = await a.run(`(() => {
+      const scroll = document.getElementById('sources-scroll'), lead = document.getElementById('source-lead'), empty = document.getElementById('source-empty');
+      const input = document.getElementById('source-link'), look = document.getElementById('source-look');
+      if (!scroll || !lead || !empty || !input || !look) return ['missing empty elements'];
+      const sr = scroll.getBoundingClientRect(), out = [];
+      for (const [name, el] of [['lead', lead], ['empty', empty], ['input', input], ['look', look]]) {
+        const r = el.getBoundingClientRect();
+        if (!el.checkVisibility({ visibilityProperty: true, opacityProperty: true }) || r.width <= 0 || r.height <= 0) out.push(name + ' not visible');
+        if (r.left < sr.left - 1 || r.right > sr.right + 1) out.push(name + ' clips horizontally');
+      }
+      if (scroll.scrollWidth > scroll.clientWidth + 1) out.push('sources-scroll overflows horizontally');
+      return out;
+    })()`);
+    same(`empty Library sources lead and controls fit cleanly at ${label}`, [...fit, ...await a.run(CUT_OFF), ...await a.run(SIDEBAR_CUT)], []);
+  }
+  await sourcesShot('ck15-sources-empty-860-open-light', SMALLEST, 'light', false);
+  await sourcesShot('ck15-sources-empty-860-rail-light', SMALLEST, 'light', true);
+  await sourcesShot('ck15-sources-empty-1316-open-dark', [1316, 819], 'dark', false);
+  await sourcesShot('ck15-sources-empty-1316-rail-dark', [1316, 819], 'dark', true);
   await sizeTo(a, ...SMALLEST);
   await a.run(`window.centralKnot.setAppearance('light')`);
   await wait(80);
@@ -9475,19 +9516,12 @@ async function sourcesFlow() {
     (await a.text('.source-confirm') ?? '').includes('Remove this source? Its skills, agents and MCP servers stay in Central Knot as they are')
     && await a.exists(`#source-${kitId} #source-sync-info-${kitId}`), await a.text('.source-rows'));
   await a.click(`#source-remove-cancel-${id}`);
-  const setRail = async rail => { if ((await a.run(`document.body.classList.contains('rail')`)) !== rail) await a.click('#sidebar-toggle'); };
-  const sourcesShot = async (name, [width, height], theme, rail, ready = async () => {}) => {
-    if (!shots) return;
-    await sizeTo(a, width, height);
-    await setRail(rail);
-    await ready();
-    await a.run(`window.centralKnot.setAppearance(${JSON.stringify(theme)})`);
-    await wait(80);
-    await a.shot(name);
-    await a.run(`window.centralKnot.setAppearance('system')`);
-    await wait(80);
-    await fullSize(a);
-  };
+  same('nonempty Library sources keeps one visible lead in Add a source and hides No sources yet', [
+    await a.run(`document.querySelectorAll('#source-lead').length`),
+    (await a.text('#source-lead'))?.trim(),
+    await a.exists('#source-empty'),
+    await a.exists('#source-empty-info'),
+  ], [1, LEAD_TEXT, false, false]);
   const sourcesSwitchFit = async (label, switchSelectors, { waitingSelector, expectWrap = false } = {}) => {
     for (const rail of [false, true]) {
       await sizeTo(a, ...SMALLEST);
@@ -9551,6 +9585,7 @@ async function sourcesFlow() {
   await sourcesShot('w17-sources-switches-860-open-light', SMALLEST, 'light', false);
   await sourcesShot('w17-sources-switches-860-rail-light', SMALLEST, 'light', true);
   await sourcesShot('w17-sources-switches-1316-dark', [1316, 819], 'dark', false);
+  await sourcesShot('ck15-sources-nonempty-1316-rail-dark', [1316, 819], 'dark', true);
   for (const [w, h] of [[860, 560], [1316, 819]]) {
     await withSidebarOpen(a, w, h, async () => { same(`two sources fit at ${w}×${h} with sidebar open`, await a.run(CUT_OFF), []); });
   }
