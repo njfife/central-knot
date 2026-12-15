@@ -1785,7 +1785,9 @@ export const skillAction = (action: 'clear-switch' | 'take-over', key: string, t
     // A take-over that stopped part way keeps its entry: its Undo is offered with why it stopped.
     if (result.stopped) { tell({ page, item: name, rows: [row], text: result.stopped, warn: true, band: true, refused: !entry, ...(act ? { act } : {}) }); return; }
     if (state.page === page && entry && kind === 'mcp') focusAfterBusy = 'outcome-undo';
-    tellWritten({ page, item: name, rows: [row], band: true, text: `${name}: ${result.results[0]?.message ?? 'done.'}`, act }, result.reloads);
+    // A tool held or failed after it (a switch that couldn't be carried, a copy that couldn't be written) is said, warned.
+    const problems = [...new Set(result.results.slice(1).filter(each => each.outcome === 'failed' || each.outcome === 'held').map(each => (each.harness ? `${toolName(each.harness)}: ${each.message}` : each.message)))];
+    tellWritten({ page, item: name, rows: [row], band: true, text: `${name}: ${result.results[0]?.message ?? 'done.'}`, act, ...(problems.length ? { warn: true, reasons: problems.map((why): Reason => [name, `: ${why}`]) } : {}) }, result.reloads);
     flashRow(row);
   });
 
@@ -1798,9 +1800,9 @@ export const skillAction = (action: 'clear-switch' | 'take-over', key: string, t
 export const resolveSkillsAction = (plan: SkillResolvePlanItem[], onDone?: (result: SkillResolveResult) => void, onUndone?: () => void) =>
   busy(`Resolving ${plan.length === 1 ? '1 skill' : `${plan.length} skills`}…`, async page => {
     const home = state.home!, result = await api().resolveSkills(plan, clickResumes(home), home.home);
+    onDone?.(result);
     setHome(await api().refresh());
     keepOwn([{ kind: 'skills', results: result.results }]);
-    onDone?.(result);
     if (result.stopped && !result.made.length) { tell({ page, text: result.stopped, warn: true, band: true, refused: true }); return; }
     const by = (status: SkillResolveOutcome['status']) => result.items.filter(item => item.status === status);
     const done = by('done'), changed = by('changed'), failed = by('failed'), partial = by('partial');
@@ -1820,9 +1822,9 @@ export const resolveSkillsAction = (plan: SkillResolvePlanItem[], onDone?: (resu
 const undoResolveAction = (steps: SkillResolveSteps[], onUndone?: () => void) =>
   busy('Undoing…', async page => {
     const home = state.home!, result = await api().undoSkillResolution(steps, home.home);
+    onUndone?.();
     setHome(await api().refresh());
     keepOwn([{ kind: 'skills', results: result.results }]);
-    onUndone?.();
     if (result.stopped && !result.undone.length) { tell({ page, text: result.stopped, warn: true, band: true, refused: true }); return; }
     const reasons = result.skipped.map((entry): Reason => [entry.item, `: ${entry.reason}`]);
     const text = result.undone.length ? `Undid ${result.undone.length === 1 ? '1 step' : `${result.undone.length} steps`}.${result.skipped.length ? ` ${result.skipped.length === 1 ? '1 was' : `${result.skipped.length} were`} not undone.` : ''}` : 'Nothing was undone.';

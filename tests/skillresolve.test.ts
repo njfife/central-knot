@@ -77,13 +77,13 @@ test('The preview counts the tools written in the managed tools’ order, skips 
   assert.deepEqual([preview.active, preview.adopted, preview.versionsKept, preview.shared.map(each => each.name)], [2, 1, 1, ['adopted']]);
 });
 
-test('A skill’s snapshot changes with any copy (what it holds, where, when), the newest, how a tool has it another way, the item, the managed tools or the folders it is in, and with nothing else', () => {
+test('A skill’s snapshot changes with any copy (what it holds, where, when), the newest, how a tool has it another way, the item, the managed tools or any managed tool’s skills folder, and with nothing else', () => {
   const base = fact('x', { on: true, copies: { 'claude-cli': copy('a') }, way: { 'codex-cli': shared('s') } }), held = item('x', 'a');
   const folders = { roots: { 'claude-cli': { id: '1:2' }, 'codex-cli': { id: '1:3' }, 'pi-cli': { id: '1:4' } }, shared: '1:5' };
   const snap = (one: LibraryFacts, managed = SIX, at = held, where: HomeView['skills']['folders'] = folders) => snapshotOf(one, managed, at, where);
   const was = snap(base);
   assert.ok(sameSnapshot(was, snap({ ...base, description: 'said otherwise' })), 'its description is no part of it');
-  assert.ok(sameSnapshot(was, snap(base, SIX, held, { ...folders, roots: { ...folders.roots, 'pi-cli': { id: '9:9' } } })), 'nor the folder of a tool it isn’t in');
+  assert.ok(!sameSnapshot(was, snap(base, SIX, held, { ...folders, roots: { ...folders.roots, 'pi-cli': { id: '9:9' } } })), 'nor even the folder of a tool it isn’t in: every managed tool’s');
   for (const [what, now] of [
     ['a copy', snap({ ...base, copies: { 'claude-cli': copy('a2') } })],
     ['a copy’s time', snap({ ...base, copies: { 'claude-cli': copy('a', '2026-12-09T00:00:00Z') } })],
@@ -99,5 +99,21 @@ test('A skill’s snapshot changes with any copy (what it holds, where, when), t
     ['the newest', snap({ ...base, takeInAnswers: differ('a') })],
     ['the folder of a tool it is in', snap(base, SIX, held, { ...folders, roots: { ...folders.roots, 'claude-cli': { id: '9:9' } } })],
     ['the shared folder', snap(base, SIX, held, { ...folders, shared: '9:9' })],
+    ['a tool’s skills folder that can’t be written now', snap(base, SIX, held, { ...folders, roots: { ...folders.roots, 'pi-cli': { id: '1:4', locked: true } } })],
+    ['a tool’s skills folder made since', snap(base, SIX, held, { ...folders, roots: { ...folders.roots, 'antigravity-cli': { id: '1:6' } } })],
+    ['a tool that can’t load the copy', snap({ ...base, cannot: { 'pi-cli': 'no description' } } as LibraryFacts)],
+    ['a copy holding what no version keeps', snap({ ...base, copies: { 'claude-cli': { ...copy('a'), leftOut: '.git' } } })],
   ] as const) assert.ok(!sameSnapshot(was, now), what);
+});
+
+test('A copy taken over is made current only where every tool the skill is in can load it, as the copy chosen is: one a wanted tool can’t load is taken over and kept, never made current; a tool kept out is no reason', () => {
+  const unloadable = fact('unloadable', { on: true, copies: { 'claude-cli': copy('l') }, way: { 'copilot-cli': shared('s', { cannot: ['codex-cli'] }) } });
+  const keptOut = fact('kept', { on: true, copies: { 'claude-cli': copy('l') }, way: { 'copilot-cli': shared('s', { cannot: ['codex-cli'] }) } });
+  const view = home([unloadable, keptOut], { unloadable: item('unloadable', 'l'), kept: item('kept', 'l', { except: ['codex-cli'] }) });
+  const skills = resolvableSkills(view);
+  assert.deepEqual(skills.map(skill => [skill.key, skill.shared?.adoptable]), [['unloadable', false], ['kept', true]]);
+  const draft = withPreset(skills, initialDraft(skills), 'shared');
+  for (const key of ['unloadable', 'kept']) draft[key] = { ...draft[key]!, adopt: 'shared' };
+  const plan = previewResolution(skills, draft, view).plan;
+  assert.deepEqual(plan.map(each => [each.key, each.takeOver?.map(step => step.tool), each.adopt]), [['unloadable', ['copilot-cli'], undefined], ['kept', ['copilot-cli'], 'copilot-cli']]);
 });

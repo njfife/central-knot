@@ -16,12 +16,12 @@
 // callers outside it: skilltakeover.ts takeOver keeps a version (library.ts keepVersion), and the profiles migration turns items Off,
 // once (profilemigrate.ts). This module only reads and writes what it is given.
 import { randomUUID } from 'node:crypto';
-import { lstat, mkdir, rename, rmdir } from 'node:fs/promises';
+import { lstat, mkdir, rename, rmdir, stat, utimes } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { emptyLibrary, readLibraryFile, saveLibraryFile, type RecordFile, type StoredLibrary } from './kindstore.ts';
 import type { LibraryItem } from './library.ts';
 import type { KindLibrary } from './librarypass.ts';
-import { FORMAT_VERSION, copyTree, errorCode, exists, finishCopy, readRecord, readTree, removeTree, saveRecord, storeDirectory, storeFolder, writeDurably, type ShareContext } from './share.ts';
+import { FORMAT_VERSION, copyTree, errorCode, exists, finishCopy, readRecord, readTree, removeTree, saveRecord, storeDirectory, storeFolder, writeDurably, type ShareContext, type Tree } from './share.ts';
 import { NOTHING_CHANGED } from './words.ts';
 import { migrateSkills, type Migrated, type ToolsRead } from './skillmigrate.ts';
 import type { HarnessId } from './types.ts';
@@ -105,7 +105,24 @@ export async function storeVersion(context: ShareContext, key: string, { directo
     if ((await readTree(staging)).hash !== hash) throw Object.assign(new Error('It changed while it was being kept.'), { code: 'CK_CHANGED' });
     await rename(staging, target);
     await finishCopy(directory, target);
+    await copyTimes(directory, target, tree);
   } finally { await removeTree(staging).catch(() => undefined); }
+}
+
+/**
+ * Gives `to`'s files and folders the times `from`'s have, by `tree`'s names: each file, then each folder from the deepest, the top
+ * one last (a folder's time moves as its files are touched). A version keeps the times of the copy it was stored from, so a copy
+ * an Undo gives back (skills.ts skillKind dated) has its own again, and which copy is the latest reads as before (library.ts
+ * latestCopy). One that can't be set is let go.
+ */
+export async function copyTimes(from: string, to: string, tree: Tree): Promise<void> {
+  const give = async (name: string) => {
+    const info = await stat(join(from, name)).catch(() => undefined);
+    if (info) await utimes(join(to, name), info.atime, info.mtime).catch(() => undefined);
+  };
+  for (const name of tree.files.keys()) await give(name);
+  for (const name of [...tree.directories].sort((first, second) => second.length - first.length)) await give(name);
+  await give('');
 }
 
 /** Versions a migration found that no writer has stored yet (openLibrary), by where they will be stored: where they are now. */

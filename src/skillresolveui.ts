@@ -65,9 +65,10 @@ function choose(skill: ResolvableSkill, patch: Partial<SkillResolveChoice>): voi
 /** How an outside copy compares with the current version, as a badge or an option says it. */
 const cue = (compared?: OutsideDateCompare) => (compared === 'newer' ? 'newer' : compared === 'older' ? 'older' : compared === 'tied' ? 'same time' : compared === 'undated' ? 'differs' : '');
 const badge = (text: string, tone: '' | 'ok' | 'warn' = '', title?: string) => h(`span.resolve-badge${tone ? `.resolve-badge-${tone}` : ''}`, title ? { title } : {}, text);
-const check = (id: string, label: string, title: string, checked: boolean, disabled: boolean, onchange: (on: boolean) => void) =>
+/** A row's checkbox, named for its skill too (`of`): the same words stand on every row. */
+const check = (id: string, label: string, of: string, title: string, checked: boolean, disabled: boolean, onchange: (on: boolean) => void) =>
   h('label.resolve-check', { title },
-    h('input', { type: 'checkbox', id, checked, disabled, onchange: (event: Event) => onchange((event.target as HTMLInputElement).checked) }),
+    h('input', { type: 'checkbox', id, checked, disabled, 'aria-label': `${label}: ${of}`, onchange: (event: Event) => onchange((event.target as HTMLInputElement).checked) }),
     h('span', {}, label));
 
 /** One skill's row in the panel: its name and file, what is so of it (badges), and its choices. */
@@ -105,31 +106,34 @@ function resolveRow(skill: ResolvableSkill, choice: SkillResolveChoice, disabled
     ...skill.groups.map(group => {
       const at = `${group.tool}:${group.hash}`, newest = skill.newest?.hash === group.hash ? ' (newer)' : '';
       const blocked = group.blocked.length ? ` (not ${group.blocked.map(each => short(each.tool)).join('/')})` : '', from = group.outsideNotes.length ? ` · ${group.outsideNotes[0]}` : '';
-      return h('option', { value: at, selected: value === at }, `Use ${andList(group.tools.map(short))}${from}${newest}${blocked}`);
+      // A copy that would go over a folder holding what no version keeps can't be picked: its option says why.
+      return h('option', { value: at, selected: value === at, disabled: !!group.overwrites, ...(group.overwrites ? { title: group.overwrites } : {}) },
+        `Use ${andList(group.tools.map(short))}${from}${newest}${blocked}${group.overwrites ? ' (would go over files of yours)' : ''}`);
     })));
   } else if (skill.uniform) {
     const forced = choice.takeShared || choice.takeLinks.length > 0;
-    controls.push(check(`resolve-add-${skill.key}`, 'Add to Central Knot', forced ? 'Taking a copy over adds it first' : `Add ${skill.name} to Central Knot, on in every tool`,
+    controls.push(check(`resolve-add-${skill.key}`, 'Add to Central Knot', skill.name, forced ? 'Taking a copy over adds it first' : `Add ${skill.name} to Central Knot, on in every tool`,
       forced || choice.copy === 'add', disabled || forced, on => choose(skill, { copy: on ? 'add' : 'skip' })));
   }
   if (skill.shared) {
     const what = skill.shared.linkTo !== undefined ? 'link' : 'folder', can = canTakeSharedFor(skill, choice);
-    controls.push(check(`resolve-shared-${skill.key}`, `Take over shared ${what === 'link' ? 'link' : 'copy'}`,
-      !can ? 'Choose a copy first' : `Move the ${what} at ${shownPath(skill.shared.path)} into Central Knot’s keeping and give each tool that read it Central Knot’s copy; Undo puts it back`,
+    const does = what === 'link' ? `Take out the link at ${shownPath(skill.shared.path)} (what it leads to stays as it is)` : `Move the folder at ${shownPath(skill.shared.path)} into Central Knot’s keeping`;
+    controls.push(check(`resolve-shared-${skill.key}`, `Take over shared ${what === 'link' ? 'link' : 'copy'}`, skill.name,
+      !can ? 'Choose a copy first' : `${does} and give each tool that read it Central Knot’s copy; Undo puts it back`,
       choice.takeShared, disabled || !can, on => choose(skill, { takeShared: on, takeLinks: on ? choice.takeLinks.filter(tool => !skill.links.some(link => link.tool === tool && goesWithShared(skill, link))) : choice.takeLinks })));
   }
   const eligible = eligibleLinksFor(skill, choice);
   for (const link of skill.links) {
     const withShared = choice.takeShared && goesWithShared(skill, link);
-    controls.push(check(`resolve-link-${skill.key}-${link.tool}`, withShared ? `${short(link.tool)} link (with the shared copy)` : `Take over ${short(link.tool)} link`,
+    controls.push(check(`resolve-link-${skill.key}-${link.tool}`, withShared ? `${short(link.tool)} link (with the shared copy)` : `Take over ${short(link.tool)} link`, skill.name,
       withShared ? 'It leads to the shared copy, and goes with it' : waits ? 'Choose a copy first' : `Replace ${toolName(link.tool)}’s link with Central Knot’s copy; ${shownPath(link.target)} stays as it is, and Undo makes the link again`,
       withShared || choice.takeLinks.includes(link.tool), disabled || withShared || !eligible.includes(link.tool),
       on => choose(skill, { takeLinks: on ? [...new Set([...choice.takeLinks, link.tool])] : choice.takeLinks.filter(tool => tool !== link.tool) })));
   }
   if (skill.inLibrary) {
     const options: { value: 'shared' | HarnessId; label: string }[] = [
-      ...(choice.takeShared && skill.shared?.differs ? [{ value: 'shared' as const, label: `Use the shared copy${cue(skill.shared.compared) ? ` (${cue(skill.shared.compared)})` : ''}` }] : []),
-      ...skill.links.filter(link => link.differs && choice.takeLinks.includes(link.tool) && !(choice.takeShared && goesWithShared(skill, link)))
+      ...(choice.takeShared && skill.shared?.differs && skill.shared.adoptable ? [{ value: 'shared' as const, label: `Use the shared copy${cue(skill.shared.compared) ? ` (${cue(skill.shared.compared)})` : ''}` }] : []),
+      ...skill.links.filter(link => link.differs && link.adoptable && choice.takeLinks.includes(link.tool) && !(choice.takeShared && goesWithShared(skill, link)))
         .map(link => ({ value: link.tool, label: `Use ${short(link.tool)}’s link${cue(link.compared) ? ` (${cue(link.compared)})` : ''}` })),
     ];
     if (options.length) {
@@ -159,7 +163,7 @@ function detailLines(skill: ResolvableSkill): HTMLElement[] {
     ...skill.groups.map(group => line(andList(group.tools.map(toolName)), ` (${when(group.at)})${group.summary ? ` — “${group.summary.length > 90 ? `${group.summary.slice(0, 89)}…` : group.summary}”` : ''}`
       + `${group.blocked.length ? ` ${andList(group.blocked.map(each => toolName(each.tool)))} can’t load it.` : ''}`)),
     ...(skill.shared ? [line(`Shared ${skill.shared.linkTo !== undefined ? 'link' : 'copy'}: `, `${shownPath(skill.shared.path)}, read by ${andList(skill.shared.tools.map(toolName))}`
-      + `${skill.shared.links.length ? `; linked from ${andList(skill.shared.links.map(link => toolName(link.tool)))}` : ''}. Taking it over moves it into Central Knot’s keeping as it is; Undo puts it back.`)] : []),
+      + `${skill.shared.links.length ? `; linked from ${andList(skill.shared.links.map(link => toolName(link.tool)))}` : ''}. ${skill.shared.linkTo !== undefined ? 'Taking it over takes the link out; what it leads to stays as it is' : 'Taking it over moves it into Central Knot’s keeping as it is'}; Undo puts it back.`)] : []),
     ...skill.links.map(link => line(`${toolName(link.tool)} link: `, `${shownPath(link.path)} → ${shownPath(link.target)}. Only the link is replaced; what it leads to stays as it is, and Undo makes the link again.`)),
   ];
 }
@@ -182,7 +186,7 @@ function previewLines(preview: ReturnType<typeof previewResolution>): HTMLElemen
   const folders = preview.shared.filter(each => !each.isLink), links = preview.shared.filter(each => each.isLink), linked = preview.shared.reduce((sum, each) => sum + each.linked.length, 0);
   if (preview.shared.length) lines.push(h('p.resolve-preview-line.resolve-preview-warn', {}, icon('triangle-alert', 12, 'tone-warning'),
     h('span', {}, `${[folders.length ? `Moves ${count(folders.length, 'folder', 'folders')} of ${shownPath(preview.shared[0]!.path.replace(/[\\/][^\\/]+$/, ''))} into Central Knot’s keeping, as ${folders.length === 1 ? 'it is' : 'they are'}` : '',
-      links.length ? `takes out ${count(links.length, 'link', 'links')} there (what ${links.length === 1 ? 'it leads' : 'they lead'} to stays as it is)` : '',
+      links.length ? `takes out ${count(links.length, 'link', 'links')} in ${shownPath(preview.shared.find(each => each.isLink)!.path.replace(/[\\/][^\\/]+$/, ''))} (what ${links.length === 1 ? 'it leads' : 'they lead'} to stays as it is)` : '',
       linked ? `takes out ${count(linked, 'link', 'links')} to ${preview.shared.length === 1 ? 'it' : 'them'} in tools’ folders` : ''].filter(Boolean).join(', and ').replace(/^t/, 'T')}: other apps that read that folder won’t find ${preview.shared.length === 1 ? 'it' : 'them'} there until you undo it.`)));
   return lines;
 }
@@ -245,5 +249,7 @@ export function skillsResolveBand(t: { tool?: string; kinds: readonly string[] }
       h('div.resolve-actions', {},
         button({ variant: 'ghost', size: 'small', id: 'resolve-cancel', label: 'Cancel', disabled: !!acting(), onclick: () => { close(); rerender(); } }),
         button({ variant: 'primary', size: 'small', id: 'resolve-apply', label: preview.active ? `Apply (${preview.active})` : 'Apply', disabled: disabled || !preview.active,
-          onclick: () => void resolveSkillsAction(preview.plan, result => { if (!result.stopped && result.items.every(item => item.status === 'done')) close(); }, () => { ui.reset = []; }) }))));
+          // Before the page reads the home again: what Apply or its Undo changed is no change to warn of.
+          onclick: () => void resolveSkillsAction(preview.plan, result => { if (!result.stopped && result.items.every(item => item.status === 'done')) close(); else { ui.draft = {}; ui.seen = {}; ui.reset = []; } },
+            () => { ui.draft = {}; ui.seen = {}; ui.reset = []; }) }))));
 }

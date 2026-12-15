@@ -2083,7 +2083,7 @@ test('Pi reads a different, unversioned copy in ~/.agents/skills and holds a lin
     await writeFile(join(shared, 'SKILL.md'), skillText('Unversioned shared bytes.'));
     const before = [await bytes(shared), (await itemOf(box))!.versions.length, (await readHistory(box.context)).length];
     const done = await takeOver(box.context, ['claude-cli', 'pi-cli'], 'notes', 'pi-cli');
-    assert.match(done.stopped ?? '', /Pi also has a link of its own \(…\/\.pi\/agent\/skills\/notes\), so it stays where it is\. Nothing was changed\./);
+    assert.match(done.stopped ?? '', /Pi also has “notes” in its skills folder, which Central Knot’s copy would meet, so it stays where it is\. Nothing was changed\./);
     assert.deepEqual([await bytes(shared), (await itemOf(box))!.versions.length, (await readHistory(box.context)).length, await readlink(folderOf(box, 'pi-cli'))], [...before, elsewhere]);
   } finally { await box.cleanup(); }
 });

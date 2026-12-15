@@ -115,3 +115,14 @@ test('Open, nothing is picked for a person by a refresh: after Skip all, a skill
   assert.match(textOf(findById(root!, 'skills-resolve-list')!), /Skipped/);
   assert.doesNotMatch(textOf(findById(root!, 'skills-resolve-list')!), /Needs a choice/);
 });
+
+test('Each row’s checkboxes are named for their skill too, so a screen reader tells one row’s from another’s', () => {
+  forgetResolveUi();
+  const one = fact('alpha', { copies: {}, way: { 'copilot-cli': shared('s'), 'claude-cli': link('l') } });
+  state.home = homeOf([one], { alpha: item('alpha', 's') });
+  setRenderer(() => draw());
+  draw();
+  findById(root!, 'skills-resolve-open')!.click();
+  assert.equal(findById(root!, 'resolve-shared-alpha')!.attrs['aria-label'], 'Take over shared copy: alpha');
+  assert.match(findById(root!, 'resolve-link-alpha-claude-cli')!.attrs['aria-label'] as string, /link.*: alpha$/);
+});

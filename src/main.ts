@@ -2037,7 +2037,7 @@ app.whenReady().then(async () => {
       // A tool's switch cleared: skill and Pi-agent entries undo via restoreSkill; MCP entries route to restoreServer's rule-only branch.
       const shared = context(), tools = await toolsNow();
       // A skill's copy taken over: its Undo puts back what it moved (skilltakeover.ts undoTakeOver).
-      if (past.kind === 'took-over' && past.takenOver && whose.kind === 'skills') {
+      if (past.kind === 'took-over' && past.takenOver && past.cause !== 'take-over-undo' && whose.kind === 'skills') {
         const undone = await undoTakeOver(shared, tools, eventId);
         return { stopped: undone.stopped, results: undone.results, harnessWrites: undone.writes, made: undone.made, reloads: undone.reloads };
       }

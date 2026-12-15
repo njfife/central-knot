@@ -2,14 +2,17 @@
 // and takeRefusal, the one answer to whether a copy may be taken over), then library.ts THE SHARED FOLDER.
 //
 // One rule above the rest: Take over is done only where its Undo can put every file back exactly as it was; where that can't
-// be made sure, it is declined, saying why, and nothing outside Central Knot is touched (takeRefusal, and checkTakeOver here).
+// be made sure, it is declined, saying why, and nothing outside Central Knot is touched (takeRefusal). Nothing a person keeps in
+// a folder that no version holds (.git, an editor's draft~ or swap file: share.ts Tree leftOut) is ever written over or removed:
+// every write here asks it of the folder writes (ShareContext keepLeftOut), which refuse, naming it.
 //
 // TAKE OVER (takeOver) makes a copy outside Central Knot's own that a tool has a skill through Central Knot's: a link in that
 // tool's own skills folder, or an entry in the shared skills folder (~/.agents/skills), a folder or a link there. In order:
 //   1. Checked, writing nothing: the skill is in Central Knot and On, no edit waits in a tool to be taken in, the copy is as the
 //      page showed it (`expected`), takeRefusal has nothing against it, each tool to get a copy can be written, the shared folder
 //      and Central Knot's own are one disk, Pi's switch file (where Pi gets a copy) and that of each tool whose switch is carried
-//      can be read and name nothing of the new copy's yet (checkTakeOver), and the gate lets this build write.
+//      can be read and name nothing of the new copy's yet (all of it takeRefusal), Central Knot's current version reads back
+//      from its store as it is, and the gate lets this build write.
 //   2. Its content is kept as a version (library.ts keepVersion); what tools had through that entry of the shared folder is let
 //      go (LibraryItem throughShared). The item as it was is held, to be put back if what follows stops.
 //   3. Its History entry, with what its Undo puts back (types.ts TakenOver), is written before anything moves.
@@ -18,8 +21,10 @@
 //      each, its folder and the entry itself are checked to be the ones read. Where one fails, what moved is put back (each place
 //      checked again first) and then, all of it back, the item, its version and the entry too: nothing changed. Else the entry
 //      stays, and its Undo puts back the rest.
-//   5. A pass gives each tool that had the skill through it Central Knot's current version; a tool's own switch that had that
-//      copy off has the new one off too (skills.ts's header); what that and the pass added to Pi's list is recorded, for Undo.
+//   5. Each tool's skills folder is checked to be the one recorded and to hold nothing of the skill's name yet (metSince; else
+//      what moved goes back as in 4). Then a pass gives each tool that had the skill through it Central Knot's current version;
+//      a tool's own switch that had that copy off has the new one off too (skills.ts's header); what that and the pass added to
+//      Pi's list is recorded, for Undo.
 //
 // ITS UNDO (undoTakeOver) puts it all back: the folder moved back where it was, each link made again with its text, Central
 // Knot's copies taken out of the tools that got them, and the switches as before. Checked first, writing nothing
@@ -47,7 +52,7 @@ import { destinationReloads } from './reload.ts';
 import { errorCode, folderAccess, itemKey, landingOf, libraryGate, plainError, readTree, storeDirectory, type ShareContext } from './share.ts';
 import { folderIdentity, folderMoved, folderTime, isFolder, removeFolder, rootOf, sharedFolder } from './skillfiles.ts';
 import { sameSnapshot, snapshotOf } from './skillresolve.ts';
-import { applySkills, linksThrough, loadTarget, loadedCopy, pathWords, restoreSkill, skillKind, skillsView, takeRefusal, type SkillLook } from './skills.ts';
+import { applySkills, linksThrough, loadTarget, loadedCopy, pathWords, restoreSkill, sharedKey, skillKind, skillsView, takeRefusal, type SkillLook } from './skills.ts';
 import { emptyTaken, readVersion, saveLibrary, takenFolder, versionPath } from './skillstore.ts';
 import { codexNamesPath, isDisabled, netEdit, piEntriesFor, piListWords, readSwitchFile, revertTakeOverSwitch, setDisabled, switchFailure } from './skillswitch.ts';
 import { pluginsRecordHold } from './sourcestore.ts';
@@ -95,9 +100,11 @@ async function canWrite(context: ShareContext, root: string): Promise<boolean> {
   return folderAccess(context, folder, constants.W_OK).then(() => true, () => false);
 }
 
-/** The switch a tool would name Central Knot's copy by, once the pass puts it in its own folder. */
-const ownTarget = (context: ShareContext, tool: HarnessId, name: string, like?: SwitchTarget): SwitchTarget =>
-  ({ ...(like ?? { name }), folder: name, skillFile: join(rootOf(context, tool), name, 'SKILL.md') });
+/** The switch a tool would name Central Knot's copy by, once the pass puts it in its own folder: by its folder, its path and the current version's name (`named`). */
+const ownTarget = (context: ShareContext, tool: HarnessId, folder: string, named: string): SwitchTarget =>
+  ({ folder, name: named, skillFile: join(rootOf(context, tool), folder, 'SKILL.md') });
+/** The name the skill's current version gives it (its SKILL.md's), as a tool's switch names a copy. */
+const currentName = (look: SkillLook, item: LibraryItem) => { const shape = look.disk.shapes.get(item.key); return shape && !shape.opencodeProblem ? shape.name : item.name; };
 
 /**
  * Takes over the copy `tool` has a skill in the library through (the module's header, TAKE OVER). `expected`: the copy as the
@@ -125,8 +132,10 @@ export async function takeOver(context: ShareContext, tools: HarnessId[], key: s
   if (expected && !sameExpected(expected, seen)) return stop(`${item.name}’s copy at ${pathWords(context, way.path)} changed since you looked at it. ${NOTHING} Look again before taking it over.`);
   const id = randomUUID(), record = await recordFor(context, look, item, tool, seen, id);
   if (typeof record === 'string') return stop(`${record} ${NOTHING}`);
-  const heldOff = switchedOff(context, look, key, record), checked = await checkTakeOver(context, item, record, heldOff);
-  if (checked) return stop(`${checked} ${NOTHING}`);
+  // The current version, which each tool is to be given, must read back from the store as it is before anything moves.
+  const current = await readVersion(context, key, item.hash), currentTree = current && await readTree(current.directory).catch(() => undefined);
+  if (currentTree?.hash !== item.hash) return stop(`Central Knot’s current version of ${item.name} doesn’t read back from its store as it should. ${NOTHING}`);
+  const heldOff = switchedOff(context, look, key, record), named = currentName(look, item);
   const gate = await libraryGate(context, { start: true, resume });
   if ('refused' in gate) return stop(gate.refused);
   const known = item.versions.some(version => version.hash === at.hash), before = await keepIt(context, item, tool, seen, way.path);
@@ -140,10 +149,16 @@ export async function takeOver(context: ShareContext, tools: HarnessId[], key: s
     const { said, kept } = await rollBack(context, record, event.id, moved, before);
     return { ...stop(said), ...(kept ? { made: [event.id] } : {}) };
   }
+  // Before the pass puts a copy in: each tool's skills folder is still the one recorded, and holds nothing of that name yet.
+  const met = await metSince(context, item, record);
+  if (met) {
+    const { said, kept } = await rollBack(context, record, event.id, { why: met, done: record.links.length + (record.shared ? 1 : 0), made: !!record.shared?.kept || undefined }, before);
+    return { ...stop(said), ...(kept ? { made: [event.id] } : {}) };
+  }
   await letGoStaged(context, key);
   // The copies it puts in the tools that had it through the copy taken over are the take-over's: its entry tells them.
-  const done = await applySkills(context, tools, [], { only: new Set([key]), told: true });
-  const carried = await carrySwitches(context, item, record, heldOff);
+  const done = await applySkills({ ...context, keepLeftOut: true }, tools, [], { only: new Set([key]), told: true });
+  const carried = await carrySwitches(context, item, record, heldOff, named);
   if (carried.switches.length || carried.said.length) {
     record.switches = carried.switches;
     if (carried.said.length) event.settingsChanged = carried.said;
@@ -153,7 +168,7 @@ export async function takeOver(context: ShareContext, tools: HarnessId[], key: s
   const said = way.take === 'link' ? `Replaced the link in ${toolName(tool)}’s skills folder with Central Knot’s copy.`
     : way.linkTo !== undefined ? `Took out the link at ${pathWords(context, way.path)} (what it leads to stays as it is); other apps that read that folder won’t find it there until you undo this.`
       : `Moved the folder at ${pathWords(context, way.path)} into Central Knot’s keeping; other apps that read that folder won’t find it there until you undo this.`;
-  const reloads = done.reloads.filter(entry => !heldOff.some(each => each.tool === entry.tool));
+  const reloads = done.reloads.filter(entry => !heldOff.some(each => each.tool === entry.tool) && !carried.failed.some(each => each.harness === entry.tool));
   const main: DestinationResult = { item: item.name, harness: tool, outcome: 'written', message: [said, ...(known ? [] : ['It is kept as a version.']), ...carried.said].join(' ') };
   return { ...done, results: [main, ...carried.failed, ...done.results], made: [event.id], reloads };
 }
@@ -171,7 +186,7 @@ async function recordFor(context: ShareContext, look: SkillLook, item: LibraryIt
   const tools: TakenOver['tools'] = [];
   for (const each of losing) {
     const source = disk.readsFrom[each];
-    if (source && source !== each && holds(source) && !linkTools.includes(each)) continue;
+    if (source && source !== each && holds(source)) continue;
     const root = await rootAt(context, each);
     if (!root) return `${toolName(each)}’s skills folder can’t be checked just now.`;
     if (!(await canWrite(context, rootOf(context, each)))) return `${toolName(each)}’s skills folder can’t be written, so it would be left with no copy.`;
@@ -192,24 +207,16 @@ async function recordFor(context: ShareContext, look: SkillLook, item: LibraryIt
 }
 
 /**
- * The last checks before anything is written, each a refusal in words: a folder to be moved can go into Central Knot's own
- * folder by one rename (the same disk, which can be written); each tool whose switch the take-over carries or whose Pi list
- * follows the copy has a switch file that can be read and names nothing of the new copy yet (his rule for that path would make
- * what the take-over changes there his and its own one edit).
+ * Whether anything met a take-over's tools since it was checked, the moment before the pass puts Central Knot's copy in: a tool's
+ * skills folder that isn't the one recorded, or holds something of the skill's name already. Why, if so: then nothing is written.
  */
-async function checkTakeOver(context: ShareContext, item: LibraryItem, record: TakenOver, heldOff: { tool: HarnessId }[]): Promise<string | undefined> {
-  if (record.shared?.kept) {
-    const [shared, store] = await Promise.all([stat(sharedFolder(context)).catch(() => undefined), stat(storeDirectory(context.home)).catch(() => undefined)]);
-    if (!shared || !store || shared.dev !== store.dev) return 'Central Knot’s own folder is on another disk than the shared skills folder, so the folder can’t be moved there whole.';
-    if (!(await folderAccess(context, storeDirectory(context.home), constants.W_OK).then(() => true, () => false))) return 'Central Knot’s own folder can’t be written.';
-  }
-  for (const { tool } of record.tools) {
-    const carries = heldOff.some(each => each.tool === tool);
-    if (tool !== 'pi-cli' && !carries) continue;
-    const file = await readSwitchFile(context, tool), target = ownTarget(context, tool, item.name);
-    if (file.problem) return `${toolName(tool)}’s settings can’t be changed just now (${file.problem.reason.replace(/\.$/, '')}).`;
-    if (tool === 'pi-cli' && (await piEntriesFor(context, target))?.length) return `Pi’s skills list names ${pathWords(context, target.skillFile)} already, so it stays where it is.`;
-    if (tool === 'codex-cli' && carries && await codexNamesPath(context, target)) return `Codex’s settings have a rule for ${pathWords(context, target.skillFile)} already, so it stays where it is.`;
+async function metSince(context: ShareContext, item: LibraryItem, record: TakenOver): Promise<string | undefined> {
+  for (const { tool, root } of record.tools) {
+    const folder = rootOf(context, tool);
+    if (!(await there(folder))) continue;
+    if (!(await isFolder(folder, root))) return `${toolName(tool)}’s skills folder changed just now, so nothing is put in it.`;
+    const name = (await readdir(folder).catch(() => [] as string[])).find(each => itemKey(each) === item.key);
+    if (name) return `${toolName(tool)} has “${name}” in its skills folder now, so nothing is put in its place.`;
   }
   return undefined;
 }
@@ -220,11 +227,13 @@ async function checkTakeOver(context: ShareContext, item: LibraryItem, record: T
  * the store had that version, for rollBack; or why not, with nothing written. A version the store has already whose bytes no
  * longer read as it is refused first.
  */
-/** The item as it was before a take-over kept its version, and that version: whether the store had it already. */
-interface Kept { item: LibraryItem; hash: string; stored: boolean }
+/** The item as it was before a take-over kept its version, and that version: whether this take-over stored it (`created`). */
+interface Kept { item: LibraryItem; hash: string; created: boolean }
 async function keepIt(context: ShareContext, item: LibraryItem, tool: HarnessId, seen: TakeOverExpected, path: string): Promise<Kept | string> {
+  // Whatever is at the version's place in the store already must be that version, read back as it is; else nothing is written.
+  const place = versionPath(context, item.key, seen.hash), was = await there(place);
   const stored = await readVersion(context, item.key, seen.hash), tree = stored && await readTree(stored.directory).catch(() => undefined);
-  if (stored && tree?.hash !== seen.hash) return 'The version Central Knot keeps of it doesn’t read back as it should.';
+  if (was && tree?.hash !== seen.hash) return 'The version Central Knot keeps of it doesn’t read back as it should.';
   const { library, problem } = await skillKind.open(context, true);
   const held = library.items[item.key];
   if (problem || !held) return problem ?? 'It changed since the page was read.';
@@ -234,7 +243,7 @@ async function keepIt(context: ShareContext, item: LibraryItem, tool: HarnessId,
   delete held.throughShared;
   try { await keepVersion(shelf, held, keep, { directory: path, hash: seen.hash }); }
   catch (error) { if (!errorCode(error)) throw error; return `Could not keep what it holds: ${plainError(error)}`; }
-  return { item: before, hash: seen.hash, stored: !!stored };
+  return { item: before, hash: seen.hash, created: !was && await there(place) };
 }
 
 /** A take of a plugin's version staged by Put only (library.ts A PLUGIN) is let go once a take-over of the item is done. */
@@ -256,10 +265,10 @@ function switchedOff(context: ShareContext, look: SkillLook, key: string, record
  * list gained for the copy, the pass's and this together, is recorded (`switches`) and said (`said`) as one net edit; a switch
  * that couldn't be set is a result of its own (`failed`), so a copy kept off is never let in without a word.
  */
-async function carrySwitches(context: ShareContext, item: LibraryItem, record: TakenOver, heldOff: { tool: HarnessId; target: SwitchTarget }[]) {
+async function carrySwitches(context: ShareContext, item: LibraryItem, record: TakenOver, heldOff: { tool: HarnessId }[], named: string) {
   const switches: TakeOverSwitch[] = [], failed: DestinationResult[] = [], said: string[] = [];
-  for (const { tool, target } of heldOff) {
-    const carried = ownTarget(context, tool, item.name, target);
+  for (const { tool } of heldOff) {
+    const carried = ownTarget(context, tool, item.name, named);
     try {
       const { changed } = await setDisabled(context, tool, carried, true);
       if (changed && tool !== 'pi-cli') switches.push({ tool, target: carried });
@@ -268,7 +277,7 @@ async function carrySwitches(context: ShareContext, item: LibraryItem, record: T
     }
   }
   if (record.tools.some(each => each.tool === 'pi-cli')) {
-    const target = ownTarget(context, 'pi-cli', item.name), edit = netEdit([], await piEntriesFor(context, target) ?? []);
+    const target = ownTarget(context, 'pi-cli', item.name, named), edit = netEdit([], await piEntriesFor(context, target) ?? []);
     if (edit) { switches.push({ tool: 'pi-cli', target, listEdit: edit }); said.push(piListWords(edit)); }
   }
   return { switches, failed, said };
@@ -276,6 +285,8 @@ async function carrySwitches(context: ShareContext, item: LibraryItem, record: T
 
 /** Where Take over keeps the shared folder it moves (skillstore.ts takenFolder), made new for this entry; or why not. */
 const keptAt = (context: ShareContext, shared: NonNullable<TakenOver['shared']>, make = false) => takenFolder(context, shared.kept!, basename(shared.path), make);
+/** Whether two names in one folder are one entry there: the same name where the disk tells case apart (Linux), else without case. */
+const sameEntry = (one: string, other: string) => sharedKey(one) === sharedKey(other);
 /** Whether `path` is a link whose text is `linkTo`. */
 const isLink = async (path: string, linkTo: string) => (await lstat(path).catch(() => undefined))?.isSymbolicLink() && await readlink(path).catch(() => undefined) === linkTo;
 /** Whether `path` is the real folder whose `dev:ino` is `id` (never a link to one). */
@@ -319,33 +330,44 @@ async function moveAway(context: ShareContext, record: TakenOver, entry: string)
   } catch (error) {
     if (!errorCode(error)) throw error;
     const why = errorCode(error) === 'EXDEV' ? 'Central Knot’s own folder is on another disk than the shared skills folder, so the folder can’t be moved there whole.'
-      : errorCode(error) === 'CK_CHANGED' ? (error as Error).message : plainError(error);
+      : ['CK_CHANGED', 'CK_KEPT'].includes(errorCode(error)) ? (error as Error).message : plainError(error);
     return { why, done, ...(made ? { made } : {}) };
   }
 }
 
 /**
- * Puts back what moveAway moved before it stopped (`done` of the links: the shared entry is the last step, so it never moved),
- * each link only where its folder is the one recorded and its place is empty, and words the result. Once all of it is back
- * and the copy is where it was: the item as it was before (`before`: its versions, what it had through the shared folder),
- * the version stored for it if the store didn't have it, its folder in Central Knot's keeping and, only from a History that was
- * read, the entry, so nothing was changed. Else the entry stays (`kept`), and its Undo puts back the rest.
+ * Puts back what was moved before a take-over stopped (`done` of its steps: the links, then the shared entry), each in the place
+ * recorded only where that is empty and, for the folder, only the one moved; and words the result. Once all of it is back and the
+ * copy is where it was: the item as it was before (`before`; only into a record that opened sound, never one of a newer format
+ * or one that can't be read), the version stored for it only where this take-over stored it, its folder in Central Knot's
+ * keeping and, only from a History that was read, the entry, so nothing was changed. Else the entry stays (`kept`), and its Undo
+ * puts back the rest.
  */
 async function rollBack(context: ShareContext, record: TakenOver, entry: string, moved: { why: string; done: number; made?: true }, before: Kept): Promise<{ said: string; kept: boolean }> {
   let back = true;
   for (const link of record.links.slice(0, moved.done)) {
     if (await isFolder(dirname(link.path), link.root) && !(await there(link.path))) await symlink(link.linkTo, link.path).catch(() => { back = false; });
-    else back = false;
+    else if (!(await isLink(link.path, link.linkTo))) back = false;
   }
-  if (record.shared && !(await there(record.shared.path))) back = false;
-  if (moved.made) await emptyTaken(context, entry);
+  const shared = record.shared;
+  if (shared && moved.done > record.links.length && !(await there(shared.path)) && await isFolder(dirname(shared.path), shared.root)) {
+    if (shared.linkTo !== undefined) await symlink(shared.linkTo, shared.path).catch(() => undefined);
+    else {
+      const kept = await keptAt(context, shared);
+      if (typeof kept === 'string' && await isEntry(kept, shared.id)) await rename(kept, shared.path).catch(() => undefined);
+    }
+  }
+  // The entry, where this take-over moved it, must be back where it was (one it never moved is no part of what is put back).
+  if (shared && moved.done > record.links.length && !(shared.linkTo !== undefined ? await isLink(shared.path, shared.linkTo) : await isEntry(shared.path, shared.id))) back = false;
+  if (moved.made && back) await emptyTaken(context, entry);
   if (!back) return { said: `Could not take it over: ${moved.why} Part of it moved; its Undo puts it back.`, kept: true };
   const history = await readHistory(context);
   if (history.some(each => each.id === entry)) await replaceHistory(context, history.filter(each => each.id !== entry));
-  const { library } = await skillKind.open(context, true);
+  const { library, problem } = await skillKind.open(context, true);
+  if (problem) return { said: `Could not take it over: ${moved.why} What moved is back; Central Knot’s record of it couldn’t be put back (${problem})`, kept: false };
   library.items[before.item.key] = before.item;
   await saveLibrary(context.home, library);
-  if (!before.stored) await rm(versionPath(context, before.item.key, before.hash), { recursive: true, force: true }).catch(() => undefined);
+  if (before.created) await rm(versionPath(context, before.item.key, before.hash), { recursive: true, force: true }).catch(() => undefined);
   return { said: `Could not take it over: ${moved.why} ${NOTHING}`, kept: false };
 }
 
@@ -374,7 +396,8 @@ export async function undoTakeOver(context: ShareContext, tools: HarnessId[], ev
   if (failed) return stop(`${failed} What was put back stays; click Undo again to finish.`);
   const notes = (await Promise.all((record.switches ?? []).map(each => revertTakeOverSwitch(context, each.tool, each.target, each.listEdit)))).filter((note): note is string => !!note);
   if (notes.length) return stop(`${notes.join(' ')} The rest was put back; click Undo again to finish.`);
-  const event: HistoryEvent = { id: randomUUID(), at: now(), key: past.key, of: 'skill', item: past.item, kind: 'took-over', cause: 'take-over-undo', losers: past.losers, orderProved: true };
+  // Its entry keeps the record of what it put back, for its words (historyactions.ts librarySentence); it has no Undo of its own.
+  const event: HistoryEvent = { id: randomUUID(), at: now(), key: past.key, of: 'skill', item: past.item, kind: 'took-over', cause: 'take-over-undo', losers: past.losers, orderProved: true, takenOver: record };
   const after = await readHistory(context);
   await replaceHistory(context, [...after.map(each => (each.id === past.id ? { ...each, undoneBy: event.id } : each)), event]);
   if (record.shared?.kept) await emptyTaken(context, record.shared.kept);
@@ -440,7 +463,7 @@ async function undoRefusal(context: ShareContext, look: SkillLook, event: Histor
   }
   for (const link of record.links) {
     if (await isLink(link.path, link.linkTo)) continue;
-    const ours = todo.copies.find(copy => copy.tool === link.tool && itemKey(basename(copy.directory)) === itemKey(basename(link.path)));
+    const ours = todo.copies.find(copy => copy.tool === link.tool && sameEntry(basename(copy.directory), basename(link.path)));
     if (await there(link.path) && !ours) return `Something else is at ${pathWords(context, link.path)} now.`;
     if (!(await isFolder(dirname(link.path), link.root))) return `${toolName(link.tool)}’s skills folder isn’t the one it was.`;
     // A link to the shared folder's entry leads there again once that is back (below); any other must lead somewhere now.
@@ -495,17 +518,19 @@ async function putBack(context: ShareContext, item: LibraryItem, record: TakenOv
     }
     context.fault?.('undo-applied-let-go');
     for (const copy of todo.copies) {
-      if (!(await exactlyVersion(context, item.key, record.placed, copy.directory))) throw changedJustNow(copy.directory);
-      await removeFolder(context, copy.directory, record.placed, copy.root);
+      // Checked once more inside the removal, after anything that may come between: exactly the version, and nothing of his.
+      await removeFolder({ ...context, keepLeftOut: true }, copy.directory, record.placed, copy.root, () => exactlyVersion(context, item.key, record.placed, copy.directory));
       context.fault?.('undo-copy-out');
-      const link = todo.links.find(each => each.tool === copy.tool && itemKey(basename(each.path)) === itemKey(basename(copy.directory)));
+      // Pi's list follows the copy as a pass's removal would have it (skillswitch.ts followCopy).
+      if (copy.tool === 'pi-cli') await skillKind.follow?.(context, item, copy.tool, false);
+      const link = todo.links.find(each => each.tool === copy.tool && sameEntry(basename(each.path), basename(copy.directory)));
       if (link) await makeLink(link);
     }
     for (const link of todo.links) if (!(await isLink(link.path, link.linkTo))) await makeLink(link);
     return undefined;
   } catch (error) {
     if (!errorCode(error)) throw error;
-    return `Could not put it all back: ${errorCode(error) === 'CK_CHANGED' ? (error as Error).message : plainError(error)}`;
+    return `Could not put it all back: ${['CK_CHANGED', 'CK_KEPT', 'CK_LINK'].includes(errorCode(error)) ? (error as Error).message : plainError(error)}`;
   }
 }
 /** Makes a link again, only in the folder recorded and only where its place is empty. */
@@ -518,39 +543,70 @@ const makeLink = async (link: TakenOver['links'][number]) => {
 // ---------- Resolve skills ----------
 
 /**
- * The tools whose `held` result in a skill's step is no stop: each held as the skill's row said before its steps (it has the skill
- * another way, can't take it, can't be read for sure, or its folder can't be written), less those its take-overs free (`freed`).
+ * The tools whose `held` result in a skill's step is no stop: each held as the preview saw it (it has the skill another way, can't
+ * take it, can't be read for sure, or its folder can't be written), less those its take-overs free (`freed`).
  */
-const standing = (fact: LibraryFacts, view: { folders?: { roots: Partial<Record<HarnessId, { locked?: true }>> } }, freed: readonly HarnessId[]) => new Set(
-  (Object.keys({ ...fact.anotherWay, ...fact.cannot, ...fact.unseen, ...view.folders?.roots }) as HarnessId[])
-    .filter(tool => (fact.anotherWay?.[tool] || fact.cannot[tool] || fact.unseen?.[tool] || view.folders?.roots[tool]?.locked) && !freed.includes(tool)));
+const standing = (seen: SkillResolvePlanItem['expected'], freed: readonly HarnessId[]) => new Set((seen.managed).filter(tool =>
+  (seen.way[tool] || seen.cannot[tool] || seen.unseen[tool] || seen.folders.roots[tool]?.locked) && !freed.includes(tool)));
+
+/**
+ * Why a skill's Add or a copy made current would write over something of a person's, if it would, read fresh just before its
+ * steps: a tool's copy it replaces holding what no version keeps (a .git, an editor's leftover), or a link of its name that
+ * leads nowhere where a new copy would go. Nothing is written then: the skill is left as it is (ShareContext keepLeftOut also
+ * refuses each such write, should one appear between).
+ */
+async function overwrites(context: ShareContext, fact: LibraryFacts, ends: string | undefined, tools: readonly HarnessId[]): Promise<string | undefined> {
+  for (const tool of tools) {
+    const copy = fact.copies[tool];
+    if (copy && copy.hash !== ends && !fact.anotherWay?.[tool] && copy.leftOut) return `${toolName(tool)}’s copy holds ${copy.leftOut}, which Central Knot’s copy would leave out, so it is left as it is.`;
+    if (copy) continue;
+    const root = rootOf(context, tool);
+    for (const name of (await readdir(root).catch(() => [] as string[])).filter(each => itemKey(each) === fact.key)) {
+      const path = join(root, name);
+      if ((await lstat(path).catch(() => undefined))?.isSymbolicLink() && !(await stat(path).then(() => true, () => false))) return `${toolName(tool)} has a link named “${name}” that leads nowhere, which a new copy would replace, so it is left as it is.`;
+    }
+  }
+  return undefined;
+}
 
 /**
  * Resolve skills' Apply (the module's header, RESOLVE SKILLS): each skill of the plan in turn, read again just before its steps,
- * and left alone where it isn't as previewed; then its steps, the clicks it is made of. A step that is refused, fails, or leaves a
- * tool it was for held stops the skill: `failed` where nothing was done, `partial` where earlier steps were (their entries are
- * in `made`, for Undo); `done` only where every step did what it was for.
+ * and left alone where it isn't as previewed (a tool's skills folder that an earlier skill of the same Apply made is no change),
+ * or where its steps would write over something of a person's (overwrites) or make current a copy a tool can't load; then its
+ * steps, the clicks it is made of, none writing over or removing a folder that holds what no version keeps. A step that is
+ * refused, fails, or leaves a tool it was for held stops the skill: `failed` where nothing was done, `partial` where earlier steps
+ * were (their entries are in `made`, for Undo); `done` only where every step did what it was for.
  */
 export async function resolveSkills(context: ShareContext, tools: HarnessId[], asked: SkillResolvePlanItem[], resume = false): Promise<SkillResolveResult> {
   const items: SkillResolveOutcome[] = [], results: DestinationResult[] = [], made: string[] = [], reloads: ReloadChange[] = [];
-  let writes = 0;
+  const careful: ShareContext = { ...context, keepLeftOut: true };
+  let writes = 0, absent: Set<HarnessId> | undefined;
   for (const skill of asked) {
     const view = await skillsView(context, tools), fact = view.items.find(each => each.key === skill.key), mine: string[] = [];
+    absent ??= new Set(view.tools.filter(tool => !view.folders?.roots[tool]?.id));
     const outcome = (status: SkillResolveOutcome['status'], message: string) => { items.push({ key: skill.key, name: skill.name, status, message, made: mine }); made.push(...mine); };
-    if (!fact || !sameSnapshot(snapshotOf(fact, view.tools, view.library[skill.key], view.folders), skill.expected)) { outcome('changed', 'It changed since you previewed it, so it was left as it is.'); continue; }
+    const now = fact && snapshotOf(fact, view.tools, view.library[skill.key], view.folders);
+    // A tool's skills folder not there when Apply began, and made since (by an earlier skill's step), is as the preview saw it.
+    for (const tool of absent) if (now && !skill.expected.folders.roots[tool]?.id && now.folders.roots[tool]?.id && !now.folders.roots[tool]?.locked) now.folders.roots[tool] = skill.expected.folders.roots[tool] ?? {};
+    if (!fact || !now || !sameSnapshot(now, skill.expected)) { outcome('changed', 'It changed since you previewed it, so it was left as it is.'); continue; }
+    const adopt = skill.takeOver?.find(step => step.tool === skill.adopt);
+    const wanted = view.tools.filter(tool => !(view.library[skill.key]?.except ?? []).includes(tool)), adoptWay = adopt && fact.way?.[adopt.tool];
+    const unloadable = adoptWay && (adoptWay.kind === 'shared' || adoptWay.kind === 'link') ? adoptWay.cannot?.find(tool => wanted.includes(tool)) : undefined;
+    if (unloadable) { outcome('failed', `${toolName(unloadable)} can’t load the copy to be made current, so it is left as it is.`); continue; }
+    const blocked = await overwrites(context, fact, adopt?.hash ?? skill.takeIn?.hash, skill.takeIn || adopt ? view.tools : []);
+    if (blocked) { outcome('failed', blocked); continue; }
     const freed = (skill.takeOver ?? []).flatMap(step => [step.tool, ...(step.links ?? []).map(link => link.tool)]);
-    const steady = standing(fact, view, freed);
+    const steady = standing(skill.expected, freed);
     const steps: (() => Promise<PassResult>)[] = [];
     if (skill.takeIn) {
       const { tool, hash } = skill.takeIn;
-      steps.push(() => applySkills(context, tools, [{ key: skill.key, on: true, except: [], seenOn: false, use: tool, useHash: hash }], { only: new Set([skill.key]), resume }));
+      steps.push(() => applySkills(careful, tools, [{ key: skill.key, on: true, except: [], seenOn: false, use: tool, useHash: hash }], { only: new Set([skill.key]), resume }));
     }
     for (const step of skill.takeOver ?? []) {
       const { tool, ...expected } = step;
-      steps.push(() => takeOver(context, tools, skill.key, tool, resume, expected));
+      steps.push(() => takeOver(careful, tools, skill.key, tool, resume, expected));
     }
-    const adopt = skill.takeOver?.find(step => step.tool === skill.adopt);
-    if (adopt) steps.push(async () => adoptVersion(context, tools, skill.key, adopt.hash, resume));
+    if (adopt) steps.push(async () => adoptVersion(careful, tools, skill.key, adopt.hash, resume));
     let stopped: string | undefined;
     for (const step of steps) {
       const done = await step();
@@ -578,10 +634,10 @@ async function adoptVersion(context: ShareContext, tools: HarnessId[], key: stri
 /**
  * Resolve skills' Undo: each skill's steps (the entries its Apply made, in order) undone newest first. A take-over's by its own
  * Undo (undoTakeOver); any other only by History's exact Undo of it (historyactions.ts libraryAction answering "Undo"), never by
- * what History offers instead once a step changed since (Turn it off, Use the version before this): such a step is passed
- * over, said. A skill stops at its first step that can't be undone, its earlier steps passed over with it (an Add's Undo before
- * a take-over still in place would take out the skill that take-over's Undo needs); and a skill one of whose steps is no longer
- * in History is passed over whole.
+ * what History offers instead once a step changed since (Turn it off, Use the version before this), and only where it can be
+ * done whole (undoStep): such a step is passed over, said. A skill stops at its first step that can't be undone, its earlier steps
+ * passed over with it (an Add's Undo before a take-over still in place would take out the skill that take-over's Undo needs);
+ * and a skill one of whose steps is no longer in History is passed over whole.
  */
 export async function undoResolution(context: ShareContext, tools: HarnessId[], skills: SkillResolveSteps[]): Promise<SkillUndoResolveResult> {
   const result: SkillUndoResolveResult = { undone: [], skipped: [], results: [], writes: 0, reloads: [] };
@@ -601,17 +657,29 @@ export async function undoResolution(context: ShareContext, tools: HarnessId[], 
   return result;
 }
 
-/** One step of a resolve undone, its results added to `result`; why not, if it wasn't. */
+/**
+ * One step of a resolve undone, its results added to `result`; why not, if it wasn't. A step other than a take-over is undone only
+ * where, read fresh, nothing waits to be taken in, no tool's copy holds what no version keeps (it would be written over or
+ * removed), each tool with a copy can be written, and History's action for it is its exact Undo; then any tool held or failed is
+ * said as the step not undone whole.
+ */
 async function undoStep(context: ShareContext, tools: HarnessId[], event: HistoryEvent, result: SkillUndoResolveResult): Promise<string | undefined> {
   if (event.kind !== 'took-over') {
     const view = await skillsView(context, tools), fact = view.items.find(each => each.key === event.key);
-    const action = libraryAction(event, view.library[event.key], { managed: view.tools, pending: fact?.plan ? pendingChanges(fact.plan) : [] }, undefined, fact?.loads);
+    const pending = fact?.plan ? pendingChanges(fact.plan) : [];
+    if (pending.length) return `${andList(pending.map(toolName))} ${pending.length === 1 ? 'holds' : 'hold'} a change no pass has taken in yet, so it isn’t undone here.`;
+    // A copy the skill was taken in from is no copy its Undo writes over or takes out (and keepLeftOut refuses that at the time anyway).
+    const takenFrom = (tool: HarnessId) => !!view.library[event.key]?.versions.some(version => version.hash === fact!.copies[tool]!.hash && version.from.harness === tool && ['found', 'chosen'].includes(version.from.how));
+    const held = (Object.keys(fact?.copies ?? {}) as HarnessId[]).find(tool => fact!.copies[tool]!.leftOut && !takenFrom(tool));
+    if (held) return `${toolName(held)}’s copy holds ${fact!.copies[held]!.leftOut}, which Undo would take with it, so it isn’t undone here.`;
+    const locked = (Object.keys(fact?.copies ?? {}) as HarnessId[]).find(tool => view.folders?.roots[tool]?.locked);
+    if (locked) return `${toolName(locked)}’s skills folder can’t be written, so it isn’t undone here.`;
+    const action = libraryAction(event, view.library[event.key], { managed: view.tools, pending }, undefined, fact?.loads);
     if (action?.label !== 'Undo') return 'It changed since, so it isn’t undone here.';
   }
-  const done = event.kind === 'took-over' ? await undoTakeOver(context, tools, event.id) : await restoreSkill(context, tools, event.id);
+  const careful: ShareContext = { ...context, keepLeftOut: true };
+  const done = event.kind === 'took-over' ? await undoTakeOver(careful, tools, event.id) : await restoreSkill(careful, tools, event.id);
   result.results.push(...done.results); result.writes += done.writes; result.reloads.push(...done.reloads);
-  // A copy it was to give back and couldn't (held) is no clean Undo.
-  const backTo = new Set((event.tookFrom ?? []).map(copy => copy.tool));
-  const problem = done.results.find(each => each.outcome === 'failed' || each.unchanged || (each.outcome === 'held' && each.harness && backTo.has(each.harness)));
+  const problem = done.results.find(each => each.outcome === 'failed' || each.unchanged || (event.kind !== 'took-over' && each.outcome === 'held'));
   return done.stopped ?? (problem && `${problem.harness ? `${toolName(problem.harness)}: ` : ''}${problem.message}`);
 }

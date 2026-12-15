@@ -21,11 +21,14 @@ export interface ResolveCopyGroup {
   blocked: { tool: HarnessId; reason: string }[];
   /** "Shared copy" or "Via link" where a tool holds it outside its own folder. */
   outsideNotes: string[];
+  /** Why this copy can't be the one every tool takes, if so: a tool's own copy it would go over holds what no version keeps (a .git, an editor's leftover). */
+  overwrites?: string;
 }
 /** A link in a tool's own folder Take over may take, and how it compares with the current version. */
-export interface ResolveLink { tool: HarnessId; path: string; linkTo: string; target: string; hash: string; differs: boolean; compared?: OutsideDateCompare }
+export interface ResolveLink { tool: HarnessId; path: string; linkTo: string; target: string; hash: string; differs: boolean; compared?: OutsideDateCompare; adoptable: boolean }
 /** A folder (or a link) in the shared skills folder Take over may take: the tools that read it, the links to it that go with it. */
-export interface ResolveShared { tools: HarnessId[]; path: string; folder: string; hash: string; linkTo?: string; links: { tool: HarnessId; path: string; linkTo: string }[]; differs: boolean; compared?: OutsideDateCompare }
+/** `adoptable` (here and on ResolveLink): every tool the skill is in can load what it holds, so it may be made the current version. */
+export interface ResolveShared { tools: HarnessId[]; path: string; folder: string; hash: string; linkTo?: string; links: { tool: HarnessId; path: string; linkTo: string }[]; differs: boolean; compared?: OutsideDateCompare; adoptable: boolean }
 
 /** One skill Resolve skills offers. `attention`: 'align' where something differs or waits for a choice; 'optional' where its outside copies hold the current version already. */
 export interface ResolvableSkill {
@@ -85,17 +88,19 @@ const pendingOf = (fact: LibraryFacts): HarnessId[] => [...(fact.edited ?? []), 
  */
 export function snapshotOf(fact: LibraryFacts, managed: readonly HarnessId[], item: LibraryItem | undefined, folders: LibraryView['folders']): SkillSnapshot {
   const live = item && !item.deleted ? item : undefined, click = fact.takeInAnswers?.click;
-  const copies: SkillSnapshot['copies'] = {}, way: SkillSnapshot['way'] = {}, unseen: SkillSnapshot['unseen'] = {}, roots: SkillSnapshot['folders']['roots'] = {};
+  const copies: SkillSnapshot['copies'] = {}, way: SkillSnapshot['way'] = {}, unseen: SkillSnapshot['unseen'] = {}, roots: SkillSnapshot['folders']['roots'] = {}, cannot: SkillSnapshot['cannot'] = {};
   for (const tool of managed) {
     const copy = fact.copies[tool] ?? fact.linkedCopies?.[tool], other = fact.way?.[tool];
-    if (copy) copies[tool] = { hash: copy.hash, ...(copy.directory ? { directory: copy.directory } : {}), modified: copy.modified };
+    if (copy) copies[tool] = { hash: copy.hash, ...(copy.directory ? { directory: copy.directory } : {}), modified: copy.modified, ...(copy.leftOut ? { leftOut: copy.leftOut } : {}) };
     if (other) way[tool] = other;
     if (fact.unseen?.[tool]) unseen[tool] = fact.unseen[tool];
-    if ((copy || other) && folders?.roots[tool]) roots[tool] = folders.roots[tool];
+    if (fact.cannot?.[tool]) cannot[tool] = fact.cannot[tool];
+    roots[tool] = folders?.roots[tool] ?? {};
   }
   const shared = Object.values(way).some(each => each?.kind === 'shared') ? folders?.shared : undefined;
   return { managed: [...managed], ...(live ? { item: { on: live.on, hash: live.hash, except: [...live.except] } } : {}), copies, way, unseen,
-    folders: { roots, ...(shared ? { shared } : {}) }, ...(click && 'wait' in click && click.latest ? { latest: click.latest } : {}), pending: pendingOf(fact) };
+    folders: { roots, ...(shared ? { shared } : {}) }, cannot, ...(fact.choiceWrites ? { choiceWrites: fact.choiceWrites } : {}),
+    ...(click && 'wait' in click && click.latest ? { latest: click.latest } : {}), pending: pendingOf(fact) };
 }
 export const sameSnapshot = (one: SkillSnapshot, other: SkillSnapshot) => JSON.stringify(one) === JSON.stringify(other);
 
@@ -120,7 +125,9 @@ function groupsOf(fact: LibraryFacts, managed: readonly HarnessId[]): ResolveCop
     const tool = tools.find(each => !!fact.copies[each]) ?? tools[0]!, copy = (fact.copies[tool] ?? fact.linkedCopies?.[tool])!;
     const times = tools.map(each => Date.parse((fact.copies[each] ?? fact.linkedCopies?.[each])!.modified)).filter(at => !Number.isNaN(at));
     const notes = [...new Set(tools.filter(each => !fact.copies[each]).map(each => (fact.way?.[each]?.kind === 'shared' ? 'Shared copy' : 'Via link')))];
-    return { hash, tools, tool, summary: copy.summary, ...(times.length ? { at: Math.min(...times) } : {}), blocked: fact.choiceAllBlocks?.[tool] ?? [], outsideNotes: notes };
+    const over = managed.find(each => { const own = fact.copies[each]; return !!own && own.hash !== hash && !!own.leftOut && !fact.anotherWay?.[each]; });
+    const overwrites = over && `${toolName(over)}’s copy holds ${fact.copies[over]!.leftOut}, which this copy would go over`;
+    return { hash, tools, tool, summary: copy.summary, ...(times.length ? { at: Math.min(...times) } : {}), blocked: fact.choiceAllBlocks?.[tool] ?? [], outsideNotes: notes, ...(overwrites ? { overwrites } : {}) };
   });
 }
 
@@ -137,23 +144,24 @@ export function resolvableSkills(home: HomeView): ResolvableSkill[] {
     if ((item && !item.on) || Object.keys(fact.unseen ?? {}).length || pendingOf(fact).length) continue;
     if (!item && (!click || 'leave' in click)) continue;
     let shared: ResolveShared | undefined;
-    const links: ResolveLink[] = [];
+    const links: ResolveLink[] = [], loads = (cannot?: HarnessId[]) => !(cannot ?? []).some(tool => !(item?.except ?? []).includes(tool));
     for (const tool of managed) {
       const way = fact.way?.[tool];
       if (way?.kind === 'shared' && !way.refused) {
-        if (!shared) shared = { tools: [], path: way.path, folder: way.path.split(/[\\/]/).at(-1)!, hash: way.hash, ...(way.linkTo !== undefined ? { linkTo: way.linkTo } : {}), links: way.links,
+        if (!shared) shared = { tools: [], path: way.path, folder: way.path.split(/[\\/]/).at(-1)!, hash: way.hash, ...(way.linkTo !== undefined ? { linkTo: way.linkTo } : {}), links: way.links, adoptable: loads(way.cannot),
           differs: !!item && way.hash !== item.hash, ...(item && way.hash !== item.hash ? { compared: compared(item, way) } : {}) };
         if (way.path === shared.path) shared.tools.push(tool);
       } else if (way?.kind === 'link' && !way.refused) {
         const differs = !!item && way.hash !== item.hash;
-        links.push({ tool, path: way.path, linkTo: way.linkTo, target: way.target, hash: way.hash, differs, ...(item && differs ? { compared: compared(item, way) } : {}) });
+        links.push({ tool, path: way.path, linkTo: way.linkTo, target: way.target, hash: way.hash, differs, adoptable: loads(way.cannot), ...(item && differs ? { compared: compared(item, way) } : {}) });
       }
     }
     const needsChoice = !item && !!click && 'wait' in click;
     if (!needsChoice && !shared && !links.length) continue;
     const groups = needsChoice ? groupsOf(fact, managed) : [];
     const latest = click && 'wait' in click ? groups.find(group => group.hash === click.latest) : undefined;
-    const ambiguous = !needsChoice || (latest && !latest.blocked.length) ? undefined
+    const ambiguous = !needsChoice || (latest && !latest.blocked.length && !latest.overwrites) ? undefined
+      : latest?.overwrites ? `${latest.overwrites}: choose a copy.`
       : latest ? `The newest copy can’t be loaded by ${latest.blocked.map(each => toolName(each.tool)).join(', ')}: choose a copy.`
         : groups.some(group => group.at === undefined) ? 'The copies have no times to tell which is newest: choose a copy.'
           : 'The copies were changed within a second of each other: choose a copy.';
@@ -161,7 +169,7 @@ export function resolvableSkills(home: HomeView): ResolvableSkill[] {
       key: fact.key, name: fact.name, description: fact.description, inLibrary: !!item, ...(item ? { libraryHash: item.hash } : {}),
       attention: !item || shared?.differs || links.some(link => link.differs) ? 'align' : 'optional', needsChoice,
       ...(!item && click && 'take' in click ? { uniform: { tool: click.take.harness, hash: click.take.hash } } : {}),
-      groups, ...(latest && !latest.blocked.length ? { newest: { tool: latest.tool, hash: latest.hash } } : {}), ...(ambiguous ? { ambiguous } : {}),
+      groups, ...(latest && !latest.blocked.length && !latest.overwrites ? { newest: { tool: latest.tool, hash: latest.hash } } : {}), ...(ambiguous ? { ambiguous } : {}),
       // The snapshot names the tools as the skills' view does, as main's fresh read of it will (skilltakeover.ts resolveSkills).
       ...(shared ? { shared } : {}), links, expected: snapshotOf(fact, home.skills.tools ?? managed, item, home.skills.folders), fact,
     });
@@ -254,8 +262,8 @@ export function previewResolution(skills: readonly ResolvableSkill[], draft: Ski
     const steps: NonNullable<SkillResolvePlanItem['takeOver']> = [];
     if (sharedOn) steps.push({ tool: skill.shared!.tools[0]!, kind: 'shared', path: skill.shared!.path, hash: skill.shared!.hash, ...(skill.shared!.linkTo !== undefined ? { linkTo: skill.shared!.linkTo } : {}), links: skill.shared!.links });
     for (const link of links) steps.push({ tool: link.tool, kind: 'link', path: link.path, hash: link.hash, linkTo: link.linkTo });
-    const adopt = !skill.inLibrary ? undefined : choice.adopt === 'shared' && sharedOn && skill.shared!.differs ? skill.shared!.tools[0]
-      : choice.adopt && choice.adopt !== 'shared' && links.some(link => link.tool === choice.adopt && link.differs) ? choice.adopt : undefined;
+    const adopt = !skill.inLibrary ? undefined : choice.adopt === 'shared' && sharedOn && skill.shared!.differs && skill.shared!.adoptable ? skill.shared!.tools[0]
+      : choice.adopt && choice.adopt !== 'shared' && links.some(link => link.tool === choice.adopt && link.differs && link.adoptable) ? choice.adopt : undefined;
     preview.plan.push({ key: skill.key, name: skill.name, expected: skill.expected, ...(takeIn ? { takeIn: { tool: takeIn.tool, hash: takeIn.hash } } : {}),
       ...(steps.length ? { takeOver: steps } : {}), ...(adopt ? { adopt } : {}) });
     if (takeIn) preview.adds.push(skill.name);
@@ -267,7 +275,7 @@ export function previewResolution(skills: readonly ResolvableSkill[], draft: Ski
     // engine's answer for the copy chosen (choiceWrites).
     const ends = adopt ? steps.find(step => step.tool === adopt)!.hash : takeIn?.hash ?? skill.libraryHash;
     const blocked = new Set((takeIn ? fact.choiceAllBlocks?.[takeIn.tool] ?? [] : []).map(block => block.tool));
-    const writable = (tool: HarnessId) => !fact.except.includes(tool) && !(skill.needsChoice ? blocked.has(tool) : fact.cannot[tool]) && !fact.unseen?.[tool]
+    const writable = (tool: HarnessId) => !fact.except.includes(tool) && !(skill.needsChoice ? blocked.has(tool) : fact.cannot?.[tool]) && !fact.unseen?.[tool]
       && !home.sync.writes[tool]?.blocked && !home.skills.folders?.roots[tool]?.locked;
     const freed = new Set<HarnessId>([...(sharedOn ? [...skill.shared!.tools, ...skill.shared!.links.map(link => link.tool)] : []), ...links.map(link => link.tool)]);
     const gets = (tool: HarnessId) => writable(tool) && (skill.needsChoice && takeIn && fact.choiceWrites?.[takeIn.hash] ? fact.choiceWrites[takeIn.hash]!.includes(tool) || freed.has(tool)
@@ -277,7 +285,8 @@ export function previewResolution(skills: readonly ResolvableSkill[], draft: Ski
     const written = new Set<HarnessId>(), kept = new Set<string>();
     for (const tool of managed) {
       const own = fact.copies[tool];
-      if (own) { if (own.hash !== ends && writable(tool)) { written.add(tool); kept.add(own.hash); } continue; }
+      // A tool's own copy is written over where it gets the content (a copy of its own beside another way is left alone).
+      if (own) { if (own.hash !== ends && writable(tool) && (!fact.anotherWay?.[tool] || freed.has(tool))) { written.add(tool); kept.add(own.hash); } continue; }
       const source = readsFrom[tool];
       if (source && source !== tool && holds(source)) continue;
       if (gets(tool)) written.add(tool);

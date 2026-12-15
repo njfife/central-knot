@@ -58,13 +58,13 @@ function serverParts(server: NeutralServer): { name: string; text: string; block
 
 /**
  * A take-over that asks to be confirmed (it moves a copy other apps may read): its skill and tool, and the copy, the skill's version,
- * its kept-out tools and the managed tools as the page showed them then; a read that shows any otherwise disarms it, so the second
+ * its kept-out tools, the managed tools and their skills folders as the page showed them then; a read that shows any otherwise disarms it, so the second
  * click never takes over what the first didn't see.
  */
 let armed: { key: string; shown: string } | undefined;
 const shownOf = (row: ItemRow, tool: HarnessId) => {
   const item = state.home?.skills.library[row.key];
-  return JSON.stringify([row.takeOver?.[tool] ?? null, row.way?.[tool] ?? null, item?.hash ?? null, item?.except ?? null, state.home?.sync.managed ?? null]);
+  return JSON.stringify([row.takeOver?.[tool] ?? null, row.way?.[tool] ?? null, item?.hash ?? null, item?.except ?? null, state.home?.sync.managed ?? null, state.home?.skills.folders ?? null]);
 };
 const isArmed = (row: ItemRow, tool: HarnessId) => armed?.key === `${row.key}:${tool}` && armed.shown === shownOf(row, tool);
 /** What Take over is to find (types.ts TakeOverExpected), from the row's `way`: the engine refuses if the copy differs now. */
@@ -137,7 +137,7 @@ function takeOverNote(row: ItemRow, tool: HarnessId): HTMLElement | null {
     .filter(each => !item?.except.includes(each)).map(toolName);
   const gets = readers.length ? `; ${andList(readers)} ${readers.length === 1 ? 'gets' : 'get'} Central Knot’s copy instead` : '';
   return h('p.delete-armed-note.details-tool-note', { id: partId('take-over-note', rowId(row.kind, row.key), tool) },
-    `Take over now moves the ${entryWord(row, tool) === 'link' ? 'link' : 'folder'} at ${shownPath(outside.path)} into Central Knot’s keeping, as it is${gets}. `
+    `${entryWord(row, tool) === 'link' ? `Take over now takes out the link at ${shownPath(outside.path)} (what it leads to stays as it is)` : `Take over now moves the folder at ${shownPath(outside.path)} into Central Knot’s keeping, as it is`}${gets}. `
     + 'Other apps that read that folder won’t find it there until you undo it.');
 }
 

@@ -267,7 +267,7 @@ export function librarySentence(
         const was = copy.linkTo !== undefined ? `the link in ${toolName(copy.tool)}’s skills folder (to ${copy.linkTo})` : `the copy at ${copy.path}`;
         return { glyph: 'arrow-right-left', text: `Took over ${was}: ${toolName(copy.tool)} has Central Knot’s copy now, and what that copy held is a version. This has no Undo.` };
       }
-      const shared = event.takenOver ? !!event.takenOver.shared : copy.linkTo === undefined;
+      const shared = !!event.takenOver?.shared;
       const what = !shared ? `the link in ${toolName(copy.tool)}’s skills folder (to ${copy.linkTo})` : `the ${copy.linkTo !== undefined ? 'link' : 'folder'} at ${copy.path}`;
       if (event.cause === 'take-over-undo') return { glyph: 'undo-2', text: `Put back ${what}, as it was before it was taken over; Central Knot’s copies it had put in its place were taken out.` };
       const given = event.takenOver!.tools.map(each => each.tool), kept = shared && copy.linkTo === undefined ? '; the folder is kept as it was, for Undo' : '';

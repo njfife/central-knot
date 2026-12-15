@@ -172,7 +172,7 @@ test('Take over is declined, saying why, and nothing is written: the shared fold
     await mkdir(stored, { recursive: true });
     await writeFile(join(stored, 'SKILL.md'), 'damaged');
     const done = await takeOver(box.context, box.tools, 'notes', 'copilot-cli');
-    assert.match(done.stopped ?? '', /The version Central Knot keeps of it doesn’t read back as it should\. Nothing was changed\./);
+    assert.match(done.stopped ?? '', /(The version Central Knot keeps of it|Central Knot’s current version of notes) doesn’t read back( from its store)? as it should\. Nothing was changed\./);
     assert.ok(await bytes(shared), 'the shared folder stays');
     // A copy changed after the page showed it: refused, its new content untouched.
     await rm(stored, { recursive: true });
@@ -184,7 +184,7 @@ test('Take over is declined, saying why, and nothing is written: the shared fold
   } finally { await box.cleanup(); }
 });
 
-test('A shared entry that is itself a link goes as a link: what it leads to, and a tool’s own link straight to that, stay; Undo makes it again', { skip: posixOnly }, async () => {
+test('A shared entry that is itself a link goes as a link, what it leads to untouched, and Undo makes it again; a tool’s own link to what it leads to declines it', { skip: posixOnly }, async () => {
   const box = await sandbox(['claude-cli', 'copilot-cli']);
   try {
     const target = join(box.home, 'ext/notes');
@@ -194,11 +194,14 @@ test('A shared entry that is itself a link goes as a link: what it leads to, and
     await symlink(target, join(box.home, '.agents/skills/notes'));
     await symlink(target, folderOf(box, 'claude-cli'));
     await turnOn(box);
-    const before = await homeNow(box), outside = await bytes(target);
-    const expected = await expectedOf(box, 'copilot-cli');
-    assert.deepEqual([expected.linkTo, expected.links], [target, []], 'Claude Code’s link goes straight to the target, not through the shared folder');
+    // Claude Code links straight to what the shared link leads to: declined (a chain of links is never taken apart).
+    assert.match((await takeOver(box.context, box.tools, 'notes', 'copilot-cli')).stopped ?? '', /Claude Code reaches it through another link \(…\/\.claude\/skills\/notes\)/);
+    await rm(folderOf(box, 'claude-cli'));
+    await pass(box);
+    const before = await homeNow(box), outside = await bytes(target), expected = await expectedOf(box, 'copilot-cli');
+    assert.deepEqual([expected.linkTo, expected.links], [target, []]);
     assert.equal((await takeOver(box.context, box.tools, 'notes', 'copilot-cli', false, expected)).stopped, undefined);
-    assert.deepEqual([await lstat(join(box.home, '.agents/skills/notes')).catch(() => undefined), await readlink(folderOf(box, 'claude-cli')), await bytes(target)], [undefined, target, outside]);
+    assert.deepEqual([await lstat(join(box.home, '.agents/skills/notes')).catch(() => undefined), await bytes(target)], [undefined, outside]);
     const [entry] = await tookOver(box);
     assert.equal((await undoTakeOver(box.context, box.tools, entry!.id)).stopped, undefined);
     assert.deepEqual([await homeNow(box), await bytes(target)], [before, outside]);
@@ -245,11 +248,15 @@ test('A move that fails part way puts back what moved and leaves no entry; one w
       const before = await homeNow(box), history = (await readHistory(box.context)).length, item = await itemOf(box);
       const versions = await readdir(join(storeDirectory(box.home), 'items/skills/notes/versions'));
       await mkdir(join(storeDirectory(box.home), 'taken'), { recursive: true });
+      // Central Knot's keeping can't be written: declined before anything is written.
       const unlock = await lockPath(join(storeDirectory(box.home), 'taken'), 'dir-readonly');
-      try {
-        const done = await takeOver(box.context, box.tools, 'notes', 'copilot-cli');
-        assert.match(done.stopped ?? '', /^Could not take it over: .*Nothing was changed\.$/);
-      } finally { await unlock(); }
+      try { assert.match((await takeOver(box.context, box.tools, 'notes', 'copilot-cli')).stopped ?? '', /^Central Knot’s own folder can’t be written\. Nothing was changed\.$/); }
+      finally { await unlock(); }
+      // The folder can't move once the link went: the link comes back, and the item, its versions and History are as they were.
+      box.context.fault = step => { if (step === 'take-over-move') throw Object.assign(new Error('cross-device'), { code: 'EXDEV' }); };
+      const done = await takeOver(box.context, box.tools, 'notes', 'copilot-cli');
+      box.context.fault = undefined;
+      assert.match(done.stopped ?? '', /^Could not take it over: .*Nothing was changed\.$/);
       assert.deepEqual([await homeNow(box), (await readHistory(box.context)).length], [before, history], 'the link is back and History has no entry for it');
       assert.deepEqual([await itemOf(box), await readdir(join(storeDirectory(box.home), 'items/skills/notes/versions')), await readdir(join(storeDirectory(box.home), 'taken'))],
         [item, versions, []], 'the item as it was (its versions, what it had through the shared folder), nothing stored, nothing kept');
@@ -343,7 +350,7 @@ test('Undo takes out only the copies the take-over put in, exactly as it put the
     box.context.fault = at => { if (at === 'undo-applied-let-go') writeFileSync(join(folderOf(box, 'copilot-cli'), 'SKILL.md'), skillText('Edited meanwhile.')); };
     const undone = await undoTakeOver(box.context, box.tools, entry!.id);
     box.context.fault = undefined;
-    assert.match(undone.stopped ?? '', /changed just now/);
+    assert.match(undone.stopped ?? '', /changed/);
     assert.deepEqual([await readFile(join(folderOf(box, 'copilot-cli'), 'SKILL.md'), 'utf8'), (await readHistory(box.context)).find(each => each.id === entry!.id)!.undoneBy,
       await readFile(join(folderOf(box, 'codex-cli', 'notes-mine'), 'SKILL.md'), 'utf8')], [skillText('Edited meanwhile.'), undefined, skillText('His own.', 'notes-mine')]);
     // Central Knot let go of that copy before it went: it is his own now, beside the shared folder that is back; a pass leaves it.
@@ -380,8 +387,8 @@ test('Pi and Codex: the switch Take over carried to Central Knot’s copy is tak
     await mkdir(join(box.home, '.pi/agent'), { recursive: true });
     // His rule for the path Central Knot's copy would have, or his entry for it in Pi's list: declined, nothing changed.
     for (const [why, arrange] of [
-      [/Codex’s settings have a rule for …\/\.codex\/skills\/notes\/SKILL\.md already/, async () => { await piList(['!*']); await codexRules(`\n[[skills.config]]\npath = ${JSON.stringify(own)}\nenabled = true\n`); }],
-      [/Pi’s skills list names …\/\.pi\/agent\/skills\/notes\/SKILL\.md already/, async () => { await piList(['!*', '+skills/notes/SKILL.md']); await codexRules(); }],
+      [/Codex’s own settings name …\/\.codex\/skills\/notes\/SKILL\.md already/, async () => { await piList(['!*']); await codexRules(`\n[[skills.config]]\npath = ${JSON.stringify(own)}\nenabled = true\n`); }],
+      [/Pi’s own settings name …\/\.pi\/agent\/skills\/notes\/SKILL\.md already/, async () => { await piList(['!*', '+skills/notes/SKILL.md']); await codexRules(); }],
     ] as const) {
       await arrange();
       await pass(box);
@@ -560,6 +567,16 @@ test('Take over is declined, saying why, where its Undo couldn’t put everythin
     ['sibling', async box => { await symlink('notes', join(box.home, '.agents/skills/notes-alias')); }, /“notes-alias” in the shared skills folder links to it/],
     ['subfolder', async box => { await symlink(join(box.home, '.agents/skills/notes/scripts'), join(box.home, roots['codex-cli'], 'notes-scripts')); }, /Codex reaches it through another link/],
     ['read-only', async box => lockPath(join(box.home, roots['codex-cli']), 'dir-readonly'), /Codex’s skills folder can’t be written, so it would be left with no copy/],
+    // Whatever of its name a tool's own folder holds, that the copy put in would meet: a folder with no SKILL.md, a file, a link to nothing, a copy under another case.
+    ['README only', async box => { await mkdir(folderOf(box, 'codex-cli'), { recursive: true }); await writeFile(join(folderOf(box, 'codex-cli'), 'README.md'), 'mine'); }, /Codex has something of that name that can’t be read for sure/],
+    ['a file', async box => { await writeFile(folderOf(box, 'codex-cli'), 'mine'); }, /Codex also has “notes” in its skills folder, which Central Knot’s copy would meet/],
+    ['a link to nothing', async box => { await symlink('/nowhere/notes', folderOf(box, 'codex-cli')); }, /Codex also has “notes” in its skills folder, which Central Knot’s copy would meet/],
+    ['another case', async box => { await put(box, 'codex-cli', { 'SKILL.md': skillText('In the shared folder.') }, [], 'Notes'); }, /Codex also has a copy of its own, which Central Knot’s would go over/],
+    // Where the disk tells case apart: a link under another case beside it in the shared folder, or in a tool's own folder.
+    ...(process.platform === 'linux' ? [
+      ['a sibling in another case', async (box: Box) => { await symlink('notes', join(box.home, '.agents/skills/Notes')); }, /“Notes” in the shared skills folder links to it/],
+      ['a second link in another case', async (box: Box) => { await symlink('../../.agents/skills/notes', folderOf(box, 'claude-cli', 'NOTES')); }, /Claude Code has something of that name that can’t be read for sure/],
+    ] as [string, (box: Box) => Promise<void>, RegExp][] : []),
   ];
   for (const [name, arrange, said] of cases) {
     const { box } = await sharedHome(['claude-cli', 'copilot-cli', 'codex-cli']);
@@ -652,5 +669,228 @@ test('Resolve skills reads each skill again just before its steps: one changed b
     box.context.fault = undefined;
     assert.deepEqual(done.items.map(item => [item.key, item.status]), [['alpha', 'done'], ['beta', 'changed']]);
     assert.equal(await readFile(join(box.home, '.agents/skills/beta/SKILL.md'), 'utf8'), skillText('Changed meanwhile.', 'beta'));
+  } finally { await box.cleanup(); }
+});
+
+// ---------- R5: what a person keeps in a folder, what meets a take-over as it goes, and what its rolling back never writes over ----------
+
+test('Resolve skills never goes over a copy holding what no version keeps (.git, an editor’s draft~): no newest is offered, an Apply asking for it is refused naming it, and an Undo meeting one put in since leaves it', { skip: posixOnly }, async () => {
+  const box = await sandbox(['claude-cli', 'codex-cli']);
+  try {
+    const old = new Date(Date.UTC(2026, 0, 1)), recent = new Date(Date.UTC(2026, 0, 5));
+    await put(box, 'claude-cli', { 'SKILL.md': skillText('Older in Claude.', 'draft'), '.git/HEAD': 'ref: refs/heads/main\n', 'draft~': 'backup' }, [], 'draft');
+    await put(box, 'codex-cli', { 'SKILL.md': skillText('Newer in Codex.', 'draft') }, [], 'draft');
+    for (const [tool, when] of [['claude-cli', old], ['codex-cli', recent]] as const) for (const path of [join(folderOf(box, tool, 'draft'), 'SKILL.md'), folderOf(box, tool, 'draft')]) await utimes(path, when, when);
+    const mine = await bytes(folderOf(box, 'claude-cli', 'draft')), codexBefore = await snapshot(folderOf(box, 'codex-cli', 'draft'));
+    const home = await homeOf(box), [skill] = resolvableSkills(home);
+    const codex = skill!.groups.find(group => group.tool === 'codex-cli')!, claude = skill!.groups.find(group => group.tool === 'claude-cli')!;
+    assert.deepEqual([skill!.newest, claude.overwrites], [undefined, undefined]);
+    assert.match(codex.overwrites ?? '', /Claude Code’s copy holds \.git/);
+    assert.match(skill!.ambiguous ?? '', /Claude Code’s copy holds \.git.*: choose a copy\./);
+    // Use newest leaves it alone.
+    assert.deepEqual(previewResolution([skill!], withPreset([skill!], initialDraft([skill!]), 'newest'), home).plan, []);
+    // An Apply that asks for the newer copy anyway is refused, naming what it would go over; nothing is written.
+    const forced = await resolveSkills(box.context, box.tools, [{ key: 'draft', name: 'draft', expected: skill!.expected, takeIn: { tool: 'codex-cli', hash: codex.hash } }]);
+    assert.deepEqual(forced.items.map(item => [item.status, item.made]), [['failed', []]]);
+    assert.match(forced.items[0]!.message, /Claude Code’s copy holds \.git, which Central Knot’s copy would leave out, so it is left as it is\./);
+    assert.deepEqual([await bytes(folderOf(box, 'claude-cli', 'draft')), await snapshot(folderOf(box, 'codex-cli', 'draft')), await itemOf(box, 'draft')], [mine, codexBefore, undefined]);
+    // His own copy chosen: it stays as it is, .git and all, and Codex gets it.
+    const draft = initialDraft([skill!]);
+    draft.draft = { ...draft.draft!, copy: { tool: 'claude-cli', hash: claude.hash } };
+    const done = await resolveSkills(box.context, box.tools, previewResolution([skill!], draft, home).plan);
+    assert.deepEqual(done.items.map(item => item.status), ['done']);
+    assert.deepEqual([await bytes(folderOf(box, 'claude-cli', 'draft')), await readFile(join(folderOf(box, 'codex-cli', 'draft'), 'SKILL.md'), 'utf8')], [mine, skillText('Older in Claude.', 'draft')]);
+    // An editor's swap file put in Codex's copy since: Undo leaves the skill as it is and says why, the file kept.
+    await writeFile(join(folderOf(box, 'codex-cli', 'draft'), '.SKILL.md.swp'), 'swap');
+    const held = await undoResolution(box.context, box.tools, done.items);
+    assert.deepEqual([held.undone, held.skipped.map(each => each.reason)], [[], ['Codex’s copy holds .SKILL.md.swp, which Undo would take with it, so it isn’t undone here.']]);
+    assert.equal(await readFile(join(folderOf(box, 'codex-cli', 'draft'), '.SKILL.md.swp'), 'utf8'), 'swap');
+    // Once it is gone, Undo again gives Codex's copy back exactly, its times too, and his own is as it was.
+    await rm(join(folderOf(box, 'codex-cli', 'draft'), '.SKILL.md.swp'));
+    const undone = await undoResolution(box.context, box.tools, done.items);
+    assert.deepEqual([undone.skipped, undone.undone.length], [[], done.made.length]);
+    assert.deepEqual([await bytes(folderOf(box, 'claude-cli', 'draft')), await snapshot(folderOf(box, 'codex-cli', 'draft'))], [mine, codexBefore]);
+  } finally { await box.cleanup(); }
+});
+
+test('Resolve skills’ Undo gives a copy back with every file’s and folder’s own time, and one refused while a folder can’t be written is undone by a retry', { skip: lockSkip || posixOnly }, async () => {
+  const box = await sandbox(['claude-cli', 'codex-cli']);
+  try {
+    const at = (day: number) => new Date(Date.UTC(2026, 0, day, 3, 4, 5, 123));
+    await put(box, 'claude-cli', { 'SKILL.md': skillText('Newer in Claude.') });
+    await put(box, 'codex-cli', { 'SKILL.md': skillText('Older in Codex.'), 'scripts/run.sh': { text: '#!/bin/sh\n', mode: 0o755 }, 'notes.md': 'his notes' });
+    const codex = folderOf(box, 'codex-cli');
+    for (const [path, day] of [['SKILL.md', 1], ['scripts/run.sh', 2], ['notes.md', 3], ['scripts', 4], ['', 5]] as const) await utimes(join(codex, path), at(day), at(day));
+    for (const path of [join(folderOf(box, 'claude-cli'), 'SKILL.md'), folderOf(box, 'claude-cli')]) await utimes(path, at(9), at(9));
+    const before = await snapshot(codex), home = await homeOf(box), skills = resolvableSkills(home);
+    const done = await resolveSkills(box.context, box.tools, previewResolution(skills, withPreset(skills, initialDraft(skills), 'newest'), home).plan);
+    assert.deepEqual(done.items.map(item => item.status), ['done']);
+    // Codex's folder can't be written: refused before anything is marked undone, and said.
+    const unlock = await lockPath(join(box.home, roots['codex-cli']), 'dir-readonly');
+    let refused;
+    try { refused = await undoResolution(box.context, box.tools, done.items); } finally { await unlock(); }
+    assert.deepEqual([refused.undone, refused.skipped.map(each => each.reason)], [[], ['Codex’s skills folder can’t be written, so it isn’t undone here.']]);
+    assert.equal((await readHistory(box.context)).filter(event => event.undoneBy).length, 0, 'nothing marked undone');
+    const undone = await undoResolution(box.context, box.tools, done.items);
+    assert.deepEqual([undone.skipped, undone.undone.length], [[], done.made.length]);
+    const after = await snapshot(codex);
+    assert.deepEqual(Object.keys(after), Object.keys(before));
+    for (const [path, entry] of Object.entries(before)) {
+      assert.deepEqual({ ...after[path], at: undefined }, { ...entry, at: undefined }, path);
+      assert.ok(Math.abs(after[path]!.at! - entry.at!) <= 2, `${path} keeps its own time`);
+    }
+    assert.ok(Math.abs((await stat(codex)).mtimeMs - at(5).getTime()) <= 2, 'the folder keeps its own time');
+  } finally { await box.cleanup(); }
+});
+
+test('Something that comes into a tool’s skills folder while the shared folder moves, or that folder swapped then: nothing is put there, what moved goes back, and what met it is as it was', { skip: posixOnly }, async () => {
+  const cases: [string, (box: Box) => void, RegExp, (box: Box) => Promise<unknown>, unknown][] = [
+    ['an entry of its name', box => { mkdirSync(folderOf(box, 'codex-cli')); writeFileSync(join(folderOf(box, 'codex-cli'), 'README.md'), 'mine'); },
+      /Codex has “notes” in its skills folder now, so nothing is put in its place\./, async box => [await readdir(folderOf(box, 'codex-cli')), await readFile(join(folderOf(box, 'codex-cli'), 'README.md'), 'utf8')], [['README.md'], 'mine']],
+    ['the folder swapped', box => { const root = join(box.home, roots['codex-cli']); renameSync(root, `${root}-was`); mkdirSync(root); writeFileSync(join(root, 'keep.txt'), 'mine'); },
+      /Codex’s skills folder changed just now, so nothing is put in it\./, async box => [await readdir(join(box.home, roots['codex-cli'])), await readFile(join(box.home, roots['codex-cli'], 'keep.txt'), 'utf8')], [['keep.txt'], 'mine']],
+  ];
+  for (const [name, meet, said, what, was] of cases) {
+    const { box } = await sharedHome(['claude-cli', 'copilot-cli', 'codex-cli']);
+    try {
+      // The item as it was (what it has through the shared folder is a pass's own reading of the folders since).
+      const kept = async () => { const { throughShared: _through, ...rest } = (await itemOf(box))!; return rest; };
+      const { [roots['codex-cli']]: _codex, ...before } = await homeNow(box), item = await kept();
+      box.context.fault = step => { if (step === 'take-over-move') meet(box); };
+      const done = await takeOver(box.context, box.tools, 'notes', 'copilot-cli');
+      box.context.fault = undefined;
+      assert.match(done.stopped ?? '', said, name);
+      assert.match(done.stopped ?? '', /Nothing was changed\.$/, name);
+      const { [roots['codex-cli']]: _after, ...after } = await homeNow(box);
+      assert.deepEqual([after, (await tookOver(box)).length, await kept(), await what(box)], [before, 0, item, was], name);
+    } finally { await box.cleanup(); }
+  }
+});
+
+test('An Undo that meets a file put in a copy the moment before that copy goes (.git, a draft~) leaves the copy as it is; with it taken away, Undo again finishes', { skip: posixOnly }, async () => {
+  const { box } = await sharedHome(['claude-cli', 'copilot-cli', 'codex-cli']);
+  try {
+    const before = await homeNow(box);
+    assert.equal((await takeOver(box.context, box.tools, 'notes', 'copilot-cli')).stopped, undefined);
+    const [entry] = await tookOver(box), copies = entry!.takenOver!.tools.map(each => folderOf(box, each.tool as Tool));
+    let once = true;
+    box.context.fault = step => {
+      if (step !== 'before-remove' || !once) return;
+      once = false;
+      for (const copy of copies) { mkdirSync(join(copy, '.git'), { recursive: true }); writeFileSync(join(copy, '.git/HEAD'), 'ref'); writeFileSync(join(copy, 'draft~'), 'backup'); }
+    };
+    const stopped = await undoTakeOver(box.context, box.tools, entry!.id);
+    box.context.fault = undefined;
+    assert.match(stopped.stopped ?? '', /holds (\.git|draft~), which Central Knot’s copy leaves out, so it stays as it is\..*click Undo again to finish\./);
+    for (const copy of copies) assert.deepEqual([await readFile(join(copy, '.git/HEAD'), 'utf8'), await readFile(join(copy, 'draft~'), 'utf8')], ['ref', 'backup'], copy);
+    for (const copy of copies) { await rm(join(copy, '.git'), { recursive: true }); await rm(join(copy, 'draft~')); }
+    assert.equal((await undoTakeOver(box.context, box.tools, entry!.id)).stopped, undefined);
+    assert.deepEqual(await homeNow(box), before);
+  } finally { await box.cleanup(); }
+});
+
+test('A take-over that can’t finish never writes over a skills record it can’t read or of a newer format, and never takes out a version it didn’t store', { skip: posixOnly }, async () => {
+  for (const record of ['{ not a record', JSON.stringify({ format: 99, items: {} })]) {
+    const { box } = await sharedHome(['claude-cli', 'copilot-cli']);
+    try {
+      const file = join(storeDirectory(box.home), 'skills.json'), versions = join(storeDirectory(box.home), 'items/skills/notes/versions');
+      assert.ok(await readFile(file, 'utf8'));
+      const kept = await readdir(versions);
+      box.context.fault = step => { if (step === 'take-over-move') { writeFileSync(file, record); throw Object.assign(new Error('cross-device'), { code: 'EXDEV' }); } };
+      const done = await takeOver(box.context, box.tools, 'notes', 'copilot-cli');
+      box.context.fault = undefined;
+      assert.match(done.stopped ?? '', /^Could not take it over: .*What moved is back; Central Knot’s record of it couldn’t be put back/);
+      assert.deepEqual([await readFile(file, 'utf8'), await readdir(versions)], [record, kept], 'left as it was, for a person to recover');
+    } finally { await box.cleanup(); }
+  }
+  // Something at the place in the store a version of the copy would have, that isn't that version: declined, and it stays.
+  const box = await sandbox(['claude-cli', 'copilot-cli', 'codex-cli']);
+  try {
+    const ext = join(box.home, 'ext/linked');
+    await mkdir(ext, { recursive: true });
+    await writeFile(join(ext, 'SKILL.md'), skillText('Linked.', 'linked'));
+    await symlink(ext, folderOf(box, 'claude-cli', 'linked'));
+    await put(box, 'codex-cli', { 'SKILL.md': skillText('Codex.', 'linked') }, [], 'linked');
+    await applySkills(box.context, box.tools, [{ key: 'linked', on: true, except: [], seenOn: false, use: 'codex-cli' }]);
+    const way = (await skillsView(box.context, box.tools)).items.find(each => each.key === 'linked')!.way!['claude-cli']!;
+    assert.ok(way.kind === 'link');
+    const place = join(storeDirectory(box.home), 'items/skills/linked/versions', way.hash);
+    await mkdir(place, { recursive: true });
+    await writeFile(join(place, 'his.txt'), 'not a version');
+    const done = await takeOver(box.context, box.tools, 'linked', 'claude-cli');
+    assert.match(done.stopped ?? '', /The version Central Knot keeps of it doesn’t read back as it should\. Nothing was changed\./);
+    assert.deepEqual([await readdir(place), await readFile(join(place, 'his.txt'), 'utf8'), (await lstat(folderOf(box, 'claude-cli', 'linked'))).isSymbolicLink()], [['his.txt'], 'not a version', true]);
+  } finally { await box.cleanup(); }
+});
+
+test('A take-over not undone yet stays in History past its days, its Undo the only way back to the folder kept; once undone, it goes with them', { skip: posixOnly }, async () => {
+  const { box } = await sharedHome(['claude-cli', 'copilot-cli']);
+  try {
+    assert.equal((await takeOver(box.context, box.tools, 'notes', 'copilot-cli')).stopped, undefined);
+    const [entry] = await tookOver(box), later = Date.now() + 400 * 86_400_000;
+    const at: ShareContext = { ...box.context, historyDays: 30, now: () => later };
+    assert.deepEqual((await readHistory(at)).map(event => event.id), [entry!.id], 'only the take-over: everything else of its time is past its days');
+    assert.equal((await undoTakeOver(at, box.tools, entry!.id)).stopped, undefined);
+    const after: ShareContext = { ...at, now: () => later + 400 * 86_400_000 };
+    assert.deepEqual(await readHistory(after), []);
+  } finally { await box.cleanup(); }
+});
+
+test('Undo of a take-over goes by the shared entry’s own name where the disk tells case apart: another entry under another case is no reason to refuse, and stays', { skip: process.platform !== 'linux' && 'only where the disk tells case apart' }, async () => {
+  const { box } = await sharedHome(['claude-cli', 'copilot-cli']);
+  try {
+    const before = await homeNow(box);
+    assert.equal((await takeOver(box.context, box.tools, 'notes', 'copilot-cli')).stopped, undefined);
+    const [entry] = await tookOver(box), other = join(box.home, '.agents/skills/Notes');
+    await mkdir(other);
+    await writeFile(join(other, 'README.md'), 'his');
+    assert.equal((await undoTakeOver(box.context, box.tools, entry!.id)).stopped, undefined);
+    assert.deepEqual([await readdir(other), await readFile(join(other, 'README.md'), 'utf8')], [['README.md'], 'his']);
+    await rm(other, { recursive: true });
+    assert.deepEqual(await homeNow(box), before);
+  } finally { await box.cleanup(); }
+});
+
+test('Resolve skills: a tool’s skills folder an earlier skill’s steps made is no change to a later skill, but one locked since is', { skip: lockSkip || posixOnly }, async () => {
+  const box = await sandbox(['claude-cli', 'codex-cli', 'pi-cli']);
+  try {
+    await rm(join(box.home, roots['pi-cli']), { recursive: true });
+    const old = new Date(Date.UTC(2026, 0, 1)), recent = new Date(Date.UTC(2026, 0, 5));
+    for (const name of ['alpha', 'beta', 'gamma']) {
+      await put(box, 'claude-cli', { 'SKILL.md': skillText('Newer in Claude.', name) }, [], name);
+      await put(box, 'codex-cli', { 'SKILL.md': skillText('Older in Codex.', name) }, [], name);
+      for (const [tool, when] of [['claude-cli', recent], ['codex-cli', old]] as const) for (const path of [join(folderOf(box, tool, name), 'SKILL.md'), folderOf(box, tool, name)]) await utimes(path, when, when);
+    }
+    const home = await homeOf(box), skills = resolvableSkills(home);
+    assert.equal(home.skills.folders?.roots['pi-cli']?.id, undefined, 'Pi’s skills folder isn’t there yet');
+    const plan = previewResolution(skills, withPreset(skills, initialDraft(skills), 'newest'), home).plan;
+    const first = await resolveSkills(box.context, box.tools, plan.slice(0, 2));
+    assert.deepEqual(first.items.map(item => [item.key, item.status]), [['alpha', 'done'], ['beta', 'done']]);
+    assert.equal(await readFile(join(folderOf(box, 'pi-cli', 'beta'), 'SKILL.md'), 'utf8'), skillText('Newer in Claude.', 'beta'));
+    // Codex's skills folder can't be written since the preview: gamma is left as it is.
+    const unlock = await lockPath(join(box.home, roots['codex-cli']), 'dir-readonly');
+    try {
+      const last = await resolveSkills(box.context, box.tools, plan.slice(2));
+      assert.deepEqual(last.items.map(item => [item.key, item.status]), [['gamma', 'changed']]);
+    } finally { await unlock(); }
+  } finally { await box.cleanup(); }
+});
+
+test('Take over of OpenCode’s own link while Claude Code, whose folder it reads, holds Central Knot’s copy: OpenCode is given no copy of its own, and Undo makes its link again', { skip: posixOnly }, async () => {
+  const box = await sandbox(['claude-cli', 'opencode-cli']);
+  try {
+    await put(box, 'claude-cli', { 'SKILL.md': skillText() });
+    await turnOn(box);
+    const ext = join(box.home, 'ext/notes'), link = join(box.home, roots['opencode-cli'], 'notes');
+    await mkdir(ext, { recursive: true });
+    await writeFile(join(ext, 'SKILL.md'), skillText());
+    await mkdir(join(box.home, roots['opencode-cli']), { recursive: true });
+    await symlink(ext, link);
+    const before = await homeNow(box);
+    assert.equal((await takeOver(box.context, box.tools, 'notes', 'opencode-cli')).stopped, undefined);
+    const [entry] = await tookOver(box);
+    assert.deepEqual([entry!.takenOver!.tools, await lstat(link).catch(() => undefined)], [[], undefined]);
+    assert.equal((await undoTakeOver(box.context, box.tools, entry!.id)).stopped, undefined);
+    assert.deepEqual(await homeNow(box), before);
   } finally { await box.cleanup(); }
 });

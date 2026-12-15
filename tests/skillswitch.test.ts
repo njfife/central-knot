@@ -9,7 +9,7 @@ import { readHistory } from '../src/history.ts';
 import { agentsView, applyAgents } from '../src/agents.ts';
 import { applySkills, clearSwitch, restoreSkill, skillsView } from '../src/skills.ts';
 import { takeOver } from '../src/skilltakeover.ts';
-import { isDisabled, readSwitchFile, setDisabled, switchPath } from '../src/skillswitch.ts';
+import { isDisabled, readSwitchFile, revertTakeOverSwitch, setDisabled, switchPath } from '../src/skillswitch.ts';
 import { setSyncEverything } from '../src/everything.ts';
 import { NO_PLUGINS, saveProfile, switchProfile } from '../src/profiles.ts';
 import { libraryWords, sentences } from '../src/libraryrow.ts';
@@ -341,6 +341,30 @@ test('Codex: a name rule is overruled by a path rule, the person’s own rule ke
     assert.match((await readSwitchFile(box.context, 'codex-cli')).problem?.reason ?? '', /form Central Knot doesn’t edit\.$/);
     await assert.rejects(setDisabled(box.context, 'codex-cli', target, true));
     assert.equal(await readFile(file, 'utf8'), 'skills = { config = [] }\n');
+  } finally { await box.cleanup(); }
+});
+
+test('Take over’s Undo of a switch it carried takes out only what it added: Codex’s exact rule (his comments, his rules and his own edit of it stay, nothing is added), Pi’s added entries (his own stay)', async () => {
+  const box = await sandbox(['codex-cli', 'pi-cli']);
+  try {
+    const file = switchPath(box.context, 'codex-cli'), target = { folder: 'alpha', name: 'alpha', skillFile: join(box.home, '.codex/skills/alpha/SKILL.md') };
+    const his = `# his notes\n[[skills.config]]\nname = "beta" # his\nenabled = false\n\n[mcp_servers.docs]\ncommand = "docs"\n`;
+    await writeFile(file, his);
+    await setDisabled(box.context, 'codex-cli', target, true);
+    assert.notEqual(await readFile(file, 'utf8'), his);
+    assert.equal(await revertTakeOverSwitch(box.context, 'codex-cli', target), undefined);
+    assert.equal(await readFile(file, 'utf8'), his, 'every byte of his as it was');
+    // His own edit of that rule since makes it his: it stays, and no rule turning it on is written in its place.
+    await setDisabled(box.context, 'codex-cli', target, true);
+    const edited = (await readFile(file, 'utf8')).replace(/enabled = false\n$/, 'enabled = true\n');
+    await writeFile(file, edited);
+    assert.equal(await revertTakeOverSwitch(box.context, 'codex-cli', target), undefined);
+    assert.equal(await readFile(file, 'utf8'), edited);
+    // Pi: only the entries the take-over added go (its last of each), his own where he put them.
+    const pi = switchPath(box.context, 'pi-cli');
+    await writeFile(pi, JSON.stringify({ theme: 'dark', skills: ['!*', '+skills/alpha/SKILL.md', 'mine', '+skills/alpha/SKILL.md'] }, null, 2));
+    assert.equal(await revertTakeOverSwitch(box.context, 'pi-cli', target, { added: ['+skills/alpha/SKILL.md'], removed: [] }), undefined);
+    assert.deepEqual(JSON.parse(await readFile(pi, 'utf8')), { theme: 'dark', skills: ['!*', '+skills/alpha/SKILL.md', 'mine'] });
   } finally { await box.cleanup(); }
 });
 

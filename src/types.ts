@@ -453,6 +453,8 @@ export interface PluginSkillRef { marketName: string; plugin: string; part: stri
 export interface ToolCopy {
   hash: string;
   directory: string;
+  /** Skills: the first entry in the folder no version keeps (share.ts Tree leftOut: a .git, an editor's leftover): Resolve skills writes over no such copy. */
+  leftOut?: string;
   rootLabel: string;
   lines: number;
   modified: string;
@@ -670,12 +672,12 @@ export interface TakenInNotice {
  * there), a link in the tool's own skills folder, another tool's skills folder it reads (managed here or not), a plugin, its own
  * skills folder being a link or another's (`pinned-root`), or another folder. The two Take over can make Central Knot's,
  * `shared` and `link`, say what they hold now (`hash`, and `at`, ms) and why Central Knot won't take them over, if it won't
- * (`refused`, skills.ts takeRefusal); `shared` also names the links in managed tools' folders that lead to it, which go
- * with it.
+ * (`refused`, skills.ts takeRefusal), and the managed tools that couldn't load what it holds (`cannot`); `shared` also names
+ * the links in managed tools' folders that lead to it, which go with it.
  */
 export type SkillWay =
-  | { kind: 'shared'; path: string; hash: string; at: number; linkTo?: string; links: SkillWayLink[]; refused?: string }
-  | { kind: 'link'; path: string; linkTo: string; target: string; hash: string; at: number; refused?: string }
+  | { kind: 'shared'; path: string; hash: string; at: number; linkTo?: string; links: SkillWayLink[]; refused?: string; cannot?: HarnessId[] }
+  | { kind: 'link'; path: string; linkTo: string; target: string; hash: string; at: number; refused?: string; cannot?: HarnessId[] }
   | { kind: 'tool-folder'; from: HarnessId; managed: boolean }
   | { kind: 'plugin'; plugin?: string }
   | { kind: 'pinned-root'; path: string }
@@ -723,14 +725,17 @@ export interface TakeOverSwitch { tool: HarnessId; target: SwitchTarget; listEdi
 export interface SkillSnapshot {
   managed: HarnessId[];
   item?: { on: boolean; hash: string; except: HarnessId[] };
-  /** Each tool's copy, its own or a link's: what it holds, where, and when it changed. */
-  copies: Partial<Record<HarnessId, { hash: string; directory?: string; modified: string }>>;
+  /** Each tool's copy, its own or a link's: what it holds, where, when it changed, and anything in it no version keeps. */
+  copies: Partial<Record<HarnessId, { hash: string; directory?: string; modified: string; leftOut?: string }>>;
   /** How each tool has it another way, whole (types.ts SkillWay: what a copy outside holds, its links, why it won't be taken over). */
   way: Partial<Record<HarnessId, SkillWay>>;
   /** Why a tool's copy can't be read for sure. */
   unseen: Partial<Record<HarnessId, string>>;
-  /** The skills folders this skill is in or reached through: each such tool's (`dev:ino`, can't be written) and the shared one's. */
+  /** Every managed tool's skills folder (`dev:ino` where it is there, can't be written) and, where a tool reads the shared copy, the shared one's. */
   folders: { roots: Partial<Record<HarnessId, { id?: string; locked?: true }>>; shared?: string };
+  /** Why a tool can't be given it, and, found with copies differing, the tools each copy chosen writes to (LibraryFacts cannot, choiceWrites). */
+  cannot: Partial<Record<HarnessId, string>>;
+  choiceWrites?: Record<string, HarnessId[]>;
   latest?: string;
   pending: HarnessId[];
 }
@@ -922,7 +927,7 @@ export interface HistoryEvent {
   version?: string;
   /** 'took-over' from before the library: what was replaced, removed and placed (read only to tell such an entry apart). */
   tookOver?: TookOver;
-  /** 'took-over': what its Undo puts back (skilltakeover.ts). */
+  /** 'took-over': what its Undo puts back (skilltakeover.ts); on that Undo's own entry (`take-over-undo`), what it put back. */
   takenOver?: TakenOver;
   /**
    * 'profile': a profile switch (`toName`: the profile, by its name then; `toId`, by its id), or the profiles migration's one entry (`migrated`,

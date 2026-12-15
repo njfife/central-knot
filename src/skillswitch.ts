@@ -148,6 +148,15 @@ export function netEdit(before: readonly string[], after: readonly string[]): Li
   const added = less(after, before), removed = less(before, after);
   return added.length || removed.length ? { added, removed } : undefined;
 }
+/**
+ * Whether a tool's switch file, as read, names this copy already: in Pi, an exact `+` or `-` entry for it; in Codex, a rule for its
+ * path. Take over leaves a copy where it is when the one it would put in is named so (skills.ts takeRefusal).
+ */
+export function namesCopy(context: ShareContext, file: SwitchFile, target: SwitchTarget): boolean {
+  if (!file.parsed || file.problem) return false;
+  if (file.tool === 'pi-cli') { const exact = piCopy(context, target).exact; return piList(file).some(entry => (entry[0] === '+' || entry[0] === '-') && exact.has(piPath(entry, context.home))); }
+  return file.tool === 'codex-cli' && codexRules(file.text).some(rule => isPathOf(rule, target.skillFile));
+}
 /** Whether Codex's rules name this copy's path already (a rule of his: Take over then leaves the copy where it is). */
 export async function codexNamesPath(context: ShareContext, target: SwitchTarget): Promise<boolean> {
   const file = await readSwitchFile(context, 'codex-cli');
@@ -157,8 +166,8 @@ export async function codexNamesPath(context: ShareContext, target: SwitchTarget
 /**
  * Takes back what a take-over did to one tool's own switch for the copy it put in, when its Undo takes that copy out: Pi's list
  * loses the entries it added, each once, in place (his other entries, edited since or not, stay where they are); Codex's rule for
- * the path, Central Knot's own, goes; any other tool's switch is let on again (setDisabled, which puts back a Claude Code override
- * it kept). A failure is answered in words, never thrown.
+ * the path, exactly as Take over wrote it, goes and nothing else; any other tool's switch is let on again (setDisabled, which puts
+ * back a Claude Code override it kept). A failure is answered in words, never thrown.
  */
 export async function revertTakeOverSwitch(context: ShareContext, tool: HarnessId, target: SwitchTarget, listEdit?: ListEdit): Promise<string | undefined> {
   try {
@@ -171,10 +180,13 @@ export async function revertTakeOverSwitch(context: ShareContext, tool: HarnessI
       return undefined;
     }
     if (tool === 'codex-cli') {
+      // Only the very rule Take over added (as editTomlArray writes it) goes: no other rule is touched, and none is added.
       const file = await readSwitchFile(context, tool);
       if (!file.parsed || file.problem) return `${toolName(tool)}’s settings ${file.problem?.reason ?? 'can’t be read.'}`;
-      const next = codexWithSwitch(context, file.text, target, false);
-      if (next !== file.text) await writeFileChecked(file.path, next, file.exists ? file.text : undefined);
+      const eol = file.text.includes('\r\n') ? '\r\n' : '\n', own = ['[[skills.config]]', `path = ${tomlValue(target.skillFile)}`, 'enabled = false'].join(eol);
+      const ownText = (table: TomlTable) => file.text.slice(table.start, table.end).replace(/(?:\r?\n[ \t]*(?:#[^\n]*)?)+$/, '').trimEnd();
+      const ours = new Set(codexRules(file.text).filter(rule => isPathOf(rule, target.skillFile) && ownText(rule.table) === own).map(rule => rule.table.start));
+      if (ours.size) await writeFileChecked(file.path, editTomlArray(file.text, ['skills', 'config'], table => ours.has(table.start)), file.text);
       return undefined;
     }
     await setDisabled(context, tool, target, false);
