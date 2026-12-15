@@ -459,6 +459,12 @@ test('Coverage model and UI: Only in, Sync to all, plugin page batch bar, and pr
     assert.equal(probText.split('Only Codex reads this marketplace').length - 1, 1, 'problemBand groups shared held reason once');
     assert.match(probText, /Claude Code and Copilot CLI/);
     assert.ok(findById(probBand!, 'plugins-compat-place-result'), 'problemBand offers inline Put compatible items action');
+    // Verify problemLines receives [strong.item-name, rest] parts so .problem-text keeps .item-name followed directly by .problem-rest!
+    const problemTextNode = findNode(probBand!, el => el.className.includes('problem-text'))!;
+    const isFakeNode = (node: unknown): node is FakeNode => !!node && typeof node === 'object' && 'className' in node;
+    const itemNameIdx = problemTextNode.children.findIndex(c => isFakeNode(c) && c.className.includes('item-name'));
+    const restNode = itemNameIdx >= 0 ? problemTextNode.children[itemNameIdx + 1] : undefined;
+    assert.ok(isFakeNode(restNode) && restNode.className.includes('problem-rest'), 'grouped failure line preserves .item-name + .problem-rest sibling structure');
   } finally {
     resetMarket();
   }

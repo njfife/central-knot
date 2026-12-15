@@ -10,7 +10,7 @@
 import { absentKinds, acting, harnessManaged, homeTools, noteMove, noToolManaged, rerender, showPage, state as app } from './app.ts';
 import { goHarness } from './harnesspage.ts';
 import { noToolsState } from './pages.ts';
-import { afterLayout, button, closeButton, emptyState, h, icon, infoCardId, infoMark, rereadBand, scrollIntoBox, withToolCount } from './dom.ts';
+import { afterLayout, button, closeButton, emptyState, h, icon, infoCardId, infoMark, rereadBand, scrollIntoBox, withToolCount, type Child } from './dom.ts';
 import { brandMark } from './brand.ts';
 import { plural, timeOrDay } from './model.ts';
 import { fileGroup, filePartsOf, mcpPartsOf, NAMED_FILE_KINDS, partIds, type FileGroupState, type FilePart, type NamedFileKind } from './pluginfiles.ts';
@@ -841,14 +841,14 @@ function runLine(last: LastRun | undefined, place: RunPlace, lines: ResultLine[]
 }
 
 /** Groups identical marketplace-held compatibility blocks across tools of the same plugin so shared blocks read once while preserving distinct runtime failures per tool. */
-function groupedFailureLines(failures: ResultLine[], last: LastRun | undefined, label: (item: { source: string; plugin: string }) => string): (string | HTMLElement)[] {
+function groupedFailureLines(failures: ResultLine[], last: LastRun | undefined, label: (item: { source: string; plugin: string }) => string): Child[][] {
   const isHeldLine = (line: ResultLine) => !!line.tool && !line.skill && !line.part && !line.only
     && !!last?.done.some(step => step.source === line.source && step.plugin === line.plugin && step.tool === line.tool && step.report.outcome === 'held');
   const bareOf = (each: ResultLine) => {
     const prefix = each.tool ? `${names[each.tool]}: ` : '';
     return prefix && each.text.startsWith(prefix) ? each.text.slice(prefix.length) : each.text;
   };
-  const out: (string | HTMLElement)[] = [];
+  const out: Child[][] = [];
   const consumed = new Set<ResultLine>();
   for (const line of failures) {
     if (consumed.has(line)) continue;
@@ -858,12 +858,12 @@ function groupedFailureLines(failures: ResultLine[], last: LastRun | undefined, 
       if (peers.length > 1) {
         for (const peer of peers) consumed.add(peer);
         const toolNamesList = [...new Set(peers.map(peer => peer.tool!))].sort(byToolOrder).map(tool => names[tool]);
-        out.push(h('span', {}, h('strong.item-name', {}, label(line)), `: ${andList(toolNamesList)}: ${bare}`));
+        out.push([h('strong.item-name', {}, label(line)), `: ${andList(toolNamesList)}: ${bare}`]);
         continue;
       }
     }
     consumed.add(line);
-    out.push(h('span', {}, h('strong.item-name', {}, label(line)), `: ${line.text}`));
+    out.push([h('strong.item-name', {}, label(line)), `: ${line.text}`]);
   }
   return out;
 }
