@@ -202,7 +202,8 @@ function summary(skills: readonly ResolvableSkill[]): string {
 
 /**
  * Resolve skills above the Skills list: its band, or its panel once opened. None on a tool's tab, where Skills isn't listed,
- * where this home can't be written, or with nothing to offer; on All, none where every skill offered already matches.
+ * where this home can't be written, or with nothing to offer; on All, none where every skill offered already matches, nor for
+ * one skill whose only question is which copy to take (its own row asks it), until the panel is open.
  */
 export function skillsResolveBand(t: { tool?: string; kinds: readonly string[] }, home: HomeView | undefined = state.home): HTMLElement | null {
   if (!home || t.tool || !t.kinds.includes('skills') || !home.sync.access.allowed || home.sync.gate.state === 'stopped' || home.skills.gate.state === 'stopped') return null;
@@ -215,6 +216,8 @@ export function skillsResolveBand(t: { tool?: string; kinds: readonly string[] }
     // Nothing that differs or waits for a choice (only found skills each tool has the same, or copies matching Central Knot's): the band may be dismissed.
     const quiet = align.every(skill => !skill.inLibrary && !skill.needsChoice);
     if (quiet && (ui.dismissed === key || (!align.length && t.kinds.length > 1))) return null;
+    const rowAsks = skills.length === 1 && !skills[0]!.shared && !skills[0]!.links.length;
+    if (rowAsks && t.kinds.length > 1) return null;
     const text = align.length ? summary(align) : `${count(skills.length, 'skill has', 'skills have')} a shared copy or a link that matches Central Knot: taking ${skills.length === 1 ? 'it' : 'them'} over is up to you.`;
     return h('div.band.resolve-band', { id: 'skills-resolve-band', role: 'region', 'aria-label': 'Resolve skills' }, icon('layers', 14), h('span.band-text', {}, text),
       button({ variant: 'outline', size: 'small', label: align.length ? 'Resolve skills' : 'Look…', id: 'skills-resolve-open', disabled, onclick: open }),

@@ -126,3 +126,29 @@ test('Each row’s checkboxes are named for their skill too, so a screen reader 
   assert.equal(findById(root!, 'resolve-shared-alpha')!.attrs['aria-label'], 'Take over shared copy: alpha');
   assert.match(findById(root!, 'resolve-link-alpha-claude-cli')!.attrs['aria-label'] as string, /link.*: alpha$/);
 });
+
+test('On All, one skill whose only question is which copy to take shows no band (its row asks it); two, or one with a link to take over, do, and the Skills tab always does; a panel open stays open', () => {
+  forgetResolveUi();
+  const differ = () => ({ click: { wait: 'choice' }, rule: { wait: 'choice' } }) as unknown as LibraryFacts['takeInAnswers'];
+  const one = fact('one', { on: false, copies: { 'claude-cli': copy('a'), 'copilot-cli': copy('b') }, takeInAnswers: differ() });
+  const two = fact('two', { on: false, copies: { 'claude-cli': copy('c'), 'copilot-cli': copy('d') }, takeInAnswers: differ() });
+  const all = ['skills', 'mcp', 'agents'];
+  setRenderer(() => draw(all));
+  state.home = homeOf([one], {});
+  draw(all);
+  assert.equal(root, null, 'no band on All for one copy question');
+  draw(['skills']);
+  assert.ok(findById(root!, 'skills-resolve-band'), 'the Skills tab offers it');
+  state.home = homeOf([one, two], {});
+  draw(all);
+  assert.ok(findById(root!, 'skills-resolve-band'), 'two skills on All: the band');
+  state.home = homeOf([{ ...one, way: { 'codex-cli': link('l') } }], {});
+  draw(all);
+  assert.ok(findById(root!, 'skills-resolve-band'), 'a link to take over on All: the band');
+  // Opened, the panel stays as it is on All while one copy question is left.
+  findById(root!, 'skills-resolve-open')!.click();
+  state.home = homeOf([one], {});
+  draw(all);
+  assert.ok(findById(root!, 'skills-resolve-panel'), 'the panel open stays open');
+  forgetResolveUi();
+});
