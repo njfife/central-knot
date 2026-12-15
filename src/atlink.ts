@@ -21,8 +21,7 @@
 // Known misses, as the README says: a plugin whose own repository another marketplace on the Plugins page lists is read here as
 // items, and so is a link to another folder inside a marketplace's repository (its skills/, say); with both on, a skill is placed
 // once while its SKILL.md is the same (skills.ts pluginFor), and so are an agent and a server while their shared part is (plugins.ts
-// partsHolding), but one that differs comes twice. A plugin with only .codex-plugin/plugin.json is read at the default places, not at
-// paths that manifest names. Of a name the link's readers and the plugin's files both find in different folders, the link's is read.
+// partsHolding), but one that differs comes twice. Of a name the link's readers and the plugin's files both find in different folders, the link's is read (except MCP servers, where a plugin manifest's declared servers take precedence over a fallback .mcp.json).
 // Not here: fetching a link (sources.ts fetchInto), the kinds' table (sources.ts sourceKinds), and the table each read meets
 // (library.ts sourceAnswers).
 import { lstat, readFile, readdir } from 'node:fs/promises';
@@ -33,7 +32,7 @@ import { parseSkill } from './discovery.ts';
 import { itemKey, type ItemKind } from './library.ts';
 import type { SourceRead } from './librarypass.ts';
 import { displayPath } from './machine.ts';
-import { cannotHold, fromJson, ownPartOf, runsFrom, type NeutralServer } from './mcp.ts';
+import { cannotHold, fromJson, ownPartOf, runsFrom, unportableFields, type NeutralServer } from './mcp.ts';
 import type { AgentTool } from './presence.ts';
 import { overShown, readTree } from './share.ts';
 import type { SkillContent } from './skillstore.ts';
@@ -86,9 +85,16 @@ export async function holdsAt(root: string, folder: string, repository: string, 
   const read: Holds['kinds'] = [];
   for (const entry of kinds) read.push({ entry, items: await entry.at(root, folder, rootName, read.flatMap(each => each.items)) });
   if (!(await present(join(at, '.claude-plugin')) || await present(join(at, '.codex-plugin')))) return { holds: read.some(each => each.items.length) ? 'items' : 'empty', kinds: read };
-  const theirs = await pluginItems(await pluginFiles(at, {}, root), root, rootName, 'link'), contents = await pluginContents(at, {}, root);
+  const files = await pluginFiles(at, {}, root);
+  const theirs = await pluginItems(files, root, rootName, 'link'), contents = await pluginContents(at, {}, root);
+  const manifestServerKeys = new Set((files.manifestServerKeys ?? []).map(itemKey));
   const withTheirs = ({ entry, items }: Holds['kinds'][number]) => {
     const more = [...theirs[entry.kind.kind].items, ...[theirs[entry.kind.kind].unread ?? []].flat()];
+    if (entry.kind.kind === 'mcp') {
+      if (files.replacesDefaultServers) return { entry, items: more };
+      const kept = items.filter(own => !manifestServerKeys.has(own.key));
+      return { entry, items: [...kept, ...more.filter(item => !kept.some(own => own.key === item.key))] };
+    }
     return { entry, items: [...items, ...more.filter(item => !items.some(own => own.key === item.key))] };
   };
   const notComing = { commands: contents.commands.length, hooks: contents.hooks.length > 0, lspServers: contents.lspServers.length, bin: contents.bin };
@@ -276,16 +282,29 @@ export async function serverAt(where: { folder: string; folderName: string; file
   const fields = record(raw), json = fields && JSON.stringify(fields, null, 2);
   const preview = json === undefined ? undefined : overShown(Buffer.byteLength(json)) ?? { text: json };
   const unreadable = (why: string, leftOut = false): ItemThere<NeutralServer> => ({ ...where, unreadable: why, ...(leftOut ? { leftOut, ...(preview ? { shownEntry: preview } : {}) } : {}) });
-  const clause = (sentence: string) => sentence.replace(/\.$/, '').replace(/^It /, 'it ');
+  const clause = (sentence: string) => sentence.replace(/\.$/, '').replace(/^It(s?) /, 'it$1 ');
   if (!fields) return unreadable('its entry in .mcp.json is not an object');
-  const entry = fromJson(where.name, 'claude-cli', '', fields), server = entry.server, cannot = cannotHold('claude-cli', server);
-  if (cannot) return unreadable(clause(cannot));
+  const entry = fromJson(where.name, 'claude-cli', '', fields), server = entry.server;
+  if (entry.rawProblem) return unreadable(clause(entry.rawProblem));
+  if (server.transport === 'stdio' && !server.command?.trim()) return unreadable('it has no command to run');
+  if (server.transport !== 'stdio' && !server.url?.trim()) return unreadable('it has no URL');
   if (twin) return unreadable('another server in its .mcp.json has this name but for case', true);
   const runs = await runsFrom(fields, at);
-  if (runs) return unreadable(runs === 'settings' ? 'it names a plugin’s own folder or settings, which only Claude Code fills in, for a plugin' : 'it runs files from the repository, which aren’t copied', true);
+  if (runs) {
+    return unreadable(
+      runs === 'settings' ? 'it names a plugin’s own folder or settings, which only Claude Code fills in, for a plugin'
+        : runs === 'host-template' ? 'it names host-specific runtime variables that aren’t filled in outside its plugin'
+        : 'it runs files from the repository, which aren’t copied',
+      true,
+    );
+  }
   if (entry.hostBound) return unreadable(clause(entry.hostBound), true);
+  const badFields = unportableFields(fields);
+  if (badFields.length) return unreadable(`it uses host-specific launch settings (${andList(badFields)}) that aren’t portable across tools`, true);
   const mixed = server.transport === 'stdio' ? !!(server.url ?? server.headers) : !!(server.command ?? server.args ?? server.env ?? server.cwd);
   if (mixed) return unreadable('it has both a command’s fields and a URL’s, which not every tool can hold', true);
+  const cannot = cannotHold('claude-cli', server);
+  if (cannot) return unreadable(clause(cannot), true);
   return { ...where, hash: entry.hash, content: server, own: { 'claude-cli': ownPartOf(entry) }, ...(preview ? { shownEntry: preview } : {}) };
 }
 
@@ -319,8 +338,10 @@ export async function pluginItems(files: PluginFiles, root: string, rootName: st
   const where = (path: string) => { const folder = displayPath(relative(root, path)); return { folder, folderName: folder ? basename(folder) : rootName }; };
   const plugin = { ...where(files.folder), files: [] };
   const named = (names: string[]): ItemThere<unknown>[] => names.filter(name => name !== '*').map(name => ({ ...plugin, key: itemKey(name), name, unreadable: 'it can’t be read' }));
-  const whole = (unread: boolean, what: string, key: string, why: string): Pick<PluginKindRead, 'unread'> => (!unread ? {}
-    : { unread: { ...plugin, key: itemKey(files.unread.manifest ? 'plugin.json' : key), unreadable: files.unread.manifest ? `its .claude-plugin/plugin.json can’t be read, so where its ${what} are isn’t known` : why } });
+  const whole = (unread: boolean, what: string, key: string, why: string, manifestFile?: string): Pick<PluginKindRead, 'unread'> => (!unread ? {}
+    : { unread: { ...plugin, key: itemKey(manifestFile ? 'plugin.json' : key), unreadable: manifestFile ? `its ${manifestFile} can’t be read, so where its ${what} are isn’t known` : why } });
+  const manifestForAll = files.unread.manifest ? (files.unreadManifestFile ?? '.claude-plugin/plugin.json') : undefined;
+  const manifestForMcp = files.unread.manifest || files.unreadManifestFile ? (files.unreadManifestFile ?? '.claude-plugin/plugin.json') : undefined;
   const skills = await Promise.all(files.skills.map(dir => { const at = where(dir); return skillAt(root, at.folder, at.folderName, route === 'marketplace'); }));
   const agents = files.agents.flatMap(({ name, path, text, whole: all }): ItemThere<unknown>[] => {
     const file = join(files.folder, path), there = { ...where(dirname(file)), key: itemKey(name), name, files: [basename(file)] }, shown = displayPath(relative(root, file));
@@ -333,9 +354,9 @@ export async function pluginItems(files: PluginFiles, root: string, rootName: st
   const keys = Object.keys(files.servers).map(itemKey);
   const servers = await Promise.all(Object.entries(files.servers).map(([name, raw]) => serverAt({ ...plugin, key: itemKey(name), name }, raw, keys.filter(key => key === itemKey(name)).length > 1, files.folder)));
   return {
-    skill: { items: [...named(files.unread.skills), ...onceEach(skills, 'skills')], ...whole(files.unread.skills.includes('*'), 'skills', 'skills', 'a folder of its skills is there but can’t be listed') },
-    agent: { items: [...named(files.unread.agents), ...onceEach(agents, 'agents')], ...whole(files.unread.agents.includes('*'), 'agents', 'agents', 'a folder of its agents is there but can’t be listed') },
-    mcp: { items: servers, ...whole(files.unread.servers, 'MCP servers', '.mcp.json', 'a file of its MCP servers can’t be read as JSON') },
+    skill: { items: [...named(files.unread.skills), ...onceEach(skills, 'skills')], ...whole(files.unread.skills.includes('*'), 'skills', 'skills', 'a folder of its skills is there but can’t be listed', manifestForAll) },
+    agent: { items: [...named(files.unread.agents), ...onceEach(agents, 'agents')], ...whole(files.unread.agents.includes('*'), 'agents', 'agents', 'a folder of its agents is there but can’t be listed', manifestForAll) },
+    mcp: { items: servers, ...whole(files.unread.servers, 'MCP servers', '.mcp.json', 'a file of its MCP servers is missing or can’t be read as JSON', manifestForMcp) },
   };
 }
 

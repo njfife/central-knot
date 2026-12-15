@@ -407,7 +407,7 @@ async function catalogEntry(item: Record<string, unknown>, root: string, pluginR
       plugin.folder = folder;
       plugin.isMarketplaceRoot = resolve(folder) === resolve(root) || undefined;
       // A Codex marketplace's plugin is read as Codex reads it, by its .codex-plugin manifest.
-      const codexOwn = codex ? await codexManifest(folder) : undefined;
+      const codexOwn = codex ? await codexManifest(folder, undefined, root) : undefined;
       const contents = counts ? await pluginContents(folder, item, root, { atMarketplaceRoot: !!plugin.isMarketplaceRoot, codex: codexOwn }) : undefined;
       if (contents) {
         plugin.components = componentsFrom(contents);

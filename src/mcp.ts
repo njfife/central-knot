@@ -17,7 +17,7 @@
 import { record, withoutBom } from './values.ts';
 import { lstat, mkdir, readFile, readlink, realpath, rmdir, stat } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join } from 'node:path';
-import { entryTransport, inside, PLUGIN_ONLY } from './catalogdetail.ts';
+import { entryTransport, HOST_TEMPLATE, inside, PLUGIN_ONLY } from './catalogdetail.ts';
 import { configRoot, harnesses, openCodeSettings } from './harnesses.ts';
 import { errorCode, exists, itemKey, plainError, recoverParked, sha256, shownText, writeFileChecked, type ShareContext } from './share.ts';
 import { inlineMembers, memberAt, ownEnd, readJsonc, readTomlTables, setJsonMember, setTomlTable, tomlHeader, tomlValue, type TomlValue } from './textedit.ts';
@@ -45,6 +45,8 @@ export interface McpEntry {
   hash: string;
   /** Why this entry is never shared: it belongs to the app that wrote it, such as ChatGPT desktop. */
   hostBound?: string;
+  /** Why this raw entry cannot be parsed cleanly without losing launch fields (malformed args, env, headers, command, cwd, url, or type). */
+  rawProblem?: string;
 }
 
 /**
@@ -86,29 +88,157 @@ export function mcpFile(context: Pick<ShareContext, 'home' | 'overrides'>, tool:
 export const canonical = (value: unknown): unknown => (Array.isArray(value) ? value.map(canonical) : value && typeof value === 'object' ? Object.fromEntries(Object.entries(value as Record<string, unknown>).filter(([, item]) => item !== undefined).sort(([first], [second]) => first.localeCompare(second)).map(([key, item]) => [key, canonical(item)])) : value);
 export const serverHash = (server: NeutralServer) => sha256(JSON.stringify(canonical(server)));
 
-const strings = (value: unknown): Record<string, string> | undefined => (value && typeof value === 'object' && !Array.isArray(value) ? Object.fromEntries(Object.entries(value as Record<string, unknown>).map(([key, item]) => [key, String(item)])) : undefined);
-const list = (value: unknown): string[] | undefined => (Array.isArray(value) ? value.map(String) : undefined);
-// An empty map or list is read as none: OpenCode can't hold an empty argument list (its command is one list), so `"args": []`
-// read back as none there, and the server read as edited in OpenCode.
+const isScalar = (value: unknown) => typeof value === 'string' || (typeof value === 'number' && Number.isFinite(value)) || typeof value === 'boolean';
 const nonEmpty = <T extends object>(value: T | undefined) => (value && Object.keys(value).length ? value : undefined);
+const strictString = (value: unknown, field: string): { value?: string; problem?: string } =>
+  (value === undefined || value === null ? {} : typeof value === 'string' ? { value } : { problem: `Its ${field} must be text.` });
+const strictList = (value: unknown, field: string): { value?: string[]; problem?: string } => {
+  if (value === undefined || value === null) return {};
+  if (!Array.isArray(value)) return { problem: `Its ${field} must be a list of arguments.` };
+  if (value.some(item => !isScalar(item))) return { problem: `Its ${field} ${field.endsWith('s') ? 'contain' : 'contains'} an unsupported non-text value.` };
+  return { value: nonEmpty(value.map(String)) };
+};
+const strictMap = (value: unknown, field: string): { value?: Record<string, string>; problem?: string } => {
+  if (value === undefined || value === null) return {};
+  const obj = record(value);
+  if (!obj) return { problem: `Its ${field} must be a map of text values.` };
+  if (Object.values(obj).some(item => !isScalar(item))) return { problem: `Its ${field} ${field.endsWith('s') ? 'contain' : 'contains'} an unsupported non-text value.` };
+  return { value: nonEmpty(Object.fromEntries(Object.entries(obj).map(([key, item]) => [key, String(item)]))) };
+};
+const JSON_TRANSPORTS = new Set(['stdio', 'local', 'http', 'streamable-http', 'sse']);
 /** A server kept in the neutral shape as the readers above read an entry: an empty list or map is none (partsmigrate.ts reads the servers alpha 1 kept so). */
 export const asRead = (server: NeutralServer): NeutralServer => ({ ...server, args: nonEmpty(server.args), env: nonEmpty(server.env), headers: nonEmpty(server.headers) });
 
-/** Belongs to the app that wrote it: ChatGPT desktop's own servers, or a command inside an app bundle (said as a sentence). */
-function hostBound(name: string, server: NeutralServer): string | undefined {
+const APP_BUNDLE = /[\\/][^\\/]+\.app[\\/]/;
+const NODE_REPL_PATH = /(?:^|[\\/])node_repl(?:\.(?:[cm]?js|[cm]?ts|exe|bin))?$/i;
+const NODE_INTERPRETERS = new Set(['node', 'nodejs']);
+const NODE_VALUE_FLAGS = new Set([
+  '-r', '--require', '--import', '--loader', '--experimental-loader', '--env-file', '--env-file-if-exists',
+  '--title', '-C', '--conditions', '--input-type', '--redirect-warnings', '--diagnostic-dir',
+  '--heapsnapshot-signal', '--report-dir', '--report-directory', '--report-filename', '--report-signal',
+  '--max-http-header-size', '--openssl-config', '--icu-data-dir',
+  '--cpu-prof-dir', '--cpu-prof-name', '--heap-prof-dir', '--heap-prof-name',
+]);
+const NODE_INLINE_FLAGS = new Set(['-e', '--eval', '-p', '--print']);
+const HOST_VAR_NAMES = /(?<!\$)\$\{(PLUGIN_ROOT|PLUGIN_DATA|CODEX_PLUGIN_ROOT|CODEX_PLUGIN_DATA|COPILOT_PLUGIN_ROOT|COPILOT_PLUGIN_DATA|CLAUDE_PLUGIN_OPTION_[A-Za-z0-9_]*)(?:\}|:[-=?+])|(?<!\$)\$(CLAUDE_PLUGIN_ROOT|CLAUDE_PLUGIN_DATA|CLAUDE_PLUGIN_OPTION_[A-Za-z0-9_]*|PLUGIN_ROOT|PLUGIN_DATA|CODEX_PLUGIN_ROOT|CODEX_PLUGIN_DATA|COPILOT_PLUGIN_ROOT|COPILOT_PLUGIN_DATA)(?![A-Za-z0-9_])/g;
+/** Tool-specific launch/environment keys in a `.mcp.json` / plugin server definition that Central Knot's shared MCP format does not carry. */
+const UNPORTABLE_LAUNCH_KEYS = ['env_vars', 'env_http_headers', 'http_headers', 'bearer_token_env_var', 'environment'] as const;
+
+const hasFieldValue = (value: unknown): boolean => {
+  if (value === undefined || value === null) return false;
+  if (typeof value === 'string') return value.trim().length > 0;
+  if (Array.isArray(value)) return value.length > 0;
+  if (typeof value === 'object') return Object.keys(value as Record<string, unknown>).length > 0;
+  return true;
+};
+
+/** Non-empty host-specific launch fields present on a `.mcp.json` entry that would be lost if copied to other tools. */
+export const unportableFields = (raw: Record<string, unknown>): string[] =>
+  UNPORTABLE_LAUNCH_KEYS.filter(key => key in raw && hasFieldValue(raw[key]));
+
+const commandBase = (command: string) => command.trim().split(/[\\/]/).at(-1)!.replace(/\.(?:exe|cmd|bat)$/i, '').toLowerCase();
+
+/** Unwraps a leading `/usr/bin/env` launcher into the effective executable and its remaining arguments. */
+function unwrapCommand(server: NeutralServer): { exe: string; rest: string[] } {
+  const rawExe = server.command?.trim() ?? '';
+  const rawArgs = (server.args ?? []).map(arg => arg.trim());
+  if (!rawExe || commandBase(rawExe) !== 'env') return { exe: rawExe, rest: rawArgs };
+  let pastOptions = false;
+  for (let i = 0; i < rawArgs.length; i++) {
+    const arg = rawArgs[i]!;
+    if (!arg) continue;
+    if (!pastOptions) {
+      if (arg === '--') { pastOptions = true; continue; }
+      if (arg === '-S' || arg === '--split-string' || arg.startsWith('--split-string=')) return { exe: '', rest: [] };
+      if (arg === '-u' || arg === '--unset' || arg === '-C' || arg === '--chdir') { i++; continue; }
+      if (arg.startsWith('-')) continue;
+    }
+    if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(arg)) continue;
+    return { exe: arg, rest: rawArgs.slice(i + 1) };
+  }
+  return { exe: '', rest: [] };
+}
+
+/** Target script path when launched via `node`/`nodejs` (including through `/usr/bin/env`), skipping value-taking Node flags and inline `-e`/`-p` code. */
+function nodeScriptTarget(exe: string, rest: string[]): string | undefined {
+  if (!exe || !NODE_INTERPRETERS.has(commandBase(exe))) return undefined;
+  for (let i = 0; i < rest.length; i++) {
+    const arg = rest[i]!;
+    if (!arg) continue;
+    if (arg === '--') return rest[i + 1] || undefined;
+    if (NODE_INLINE_FLAGS.has(arg) || arg.startsWith('--eval=') || arg.startsWith('--print=')) return undefined;
+    if (NODE_VALUE_FLAGS.has(arg)) { i++; continue; }
+    if (arg.startsWith('-')) continue;
+    return arg;
+  }
+  return undefined;
+}
+
+/** True when `serialized` references a host/plugin runtime placeholder that is not explicitly supplied in `env`. */
+function hasUnresolvedHostTemplate(serialized: string, env: Record<string, unknown> | undefined): boolean {
+  HOST_VAR_NAMES.lastIndex = 0;
+  for (let match = HOST_VAR_NAMES.exec(serialized); match; match = HOST_VAR_NAMES.exec(serialized)) {
+    const varName = match[1] ?? match[2]!;
+    const own = env && typeof env[varName] === 'string' ? env[varName] as string : undefined;
+    if (!own || PLUGIN_ONLY.test(own) || HOST_TEMPLATE.test(own)) return true;
+  }
+  return false;
+}
+
+/** Belongs to the app that wrote it (non-portable across tools): ChatGPT desktop's own servers, an internal node_repl executable/script, or a command/cwd/target inside an app bundle. */
+export function hostBound(name: string, server: NeutralServer): string | undefined {
   if (name === 'node_repl') return 'ChatGPT desktop keeps this server for itself.';
-  if ([server.command, server.cwd].some(path => path && /\/[^/]+\.app\//.test(path))) return 'It runs from inside an app, so it belongs to that app.';
+  const { exe, rest } = unwrapCommand(server);
+  const target = nodeScriptTarget(exe, rest);
+  if ([server.command, exe, server.cwd, target].some(path => path && APP_BUNDLE.test(path))) return 'It runs from inside an app, so it belongs to that app.';
+  if ([server.command, exe, target].some(path => path && NODE_REPL_PATH.test(path.trim()))) return 'It relies on an internal node_repl runtime that only its host app provides.';
+  return undefined;
+}
+
+/**
+ * Why a normalized MCP server is genuinely incomplete / unlaunchable on its own: missing command/URL, unresolved
+ * host/plugin runtime placeholders, or definite bare `node`/`nodejs` (including via `env node`) with no script,
+ * arguments, or preload. Host-owned `.app` servers that work on this computer stay in `hostBound`, not here.
+ */
+export function launchProblem(server: NeutralServer): string | undefined {
+  if (server.transport === 'stdio') {
+    if (!server.command?.trim()) return 'It has no command to run.';
+  } else if (!server.url?.trim()) {
+    return 'It has no URL.';
+  }
+  const serialized = JSON.stringify(server);
+  if (PLUGIN_ONLY.test(serialized) || hasUnresolvedHostTemplate(serialized, server.env)) {
+    return 'It uses host-specific template variables that only its host tool fills in.';
+  }
+  if (server.transport === 'stdio') {
+    const { exe, rest } = unwrapCommand(server);
+    if (exe && NODE_INTERPRETERS.has(commandBase(exe)) && !rest.some(arg => arg.length > 0)) {
+      const nodeOpts = server.env?.NODE_OPTIONS ?? '';
+      if (!/(?:^|\s)(?:-r|--require|--import|--loader|--experimental-loader)(?:=|\s|$)/.test(nodeOpts)) {
+        return `It starts bare ${commandBase(exe)} with no script or arguments.`;
+      }
+    }
+  }
   return undefined;
 }
 
 export function fromJson(name: string, tool: HarnessId, file: string, raw: Record<string, unknown>): McpEntry {
+  const type = strictString(raw.type, 'type');
+  const badType = type.value && !JSON_TRANSPORTS.has(type.value) ? `Its transport type “${type.value}” isn’t supported.` : undefined;
+  const command = strictString(raw.command, 'command');
+  const args = strictList(raw.args, 'args');
+  const env = strictMap(raw.env, 'env');
+  const cwd = strictString(raw.cwd, 'cwd');
+  const url = strictString(raw.url, 'url');
+  const headers = strictMap(raw.headers, 'headers');
+  const rawProblem = type.problem ?? badType ?? command.problem ?? args.problem ?? env.problem ?? cwd.problem ?? url.problem ?? headers.problem;
   const server: NeutralServer = {
     transport: entryTransport(raw),
-    command: typeof raw.command === 'string' ? raw.command : undefined, args: nonEmpty(list(raw.args)), env: nonEmpty(strings(raw.env)),
-    cwd: typeof raw.cwd === 'string' ? raw.cwd : undefined, url: typeof raw.url === 'string' ? raw.url : undefined, headers: nonEmpty(strings(raw.headers)),
+    command: command.value, args: args.value, env: env.value,
+    cwd: cwd.value, url: url.value, headers: headers.value,
   };
   const extras = Object.fromEntries(Object.entries(raw).filter(([key]) => !['type', 'command', 'args', 'env', 'cwd', 'url', 'headers'].includes(key)));
-  return { name, tool, file, server, extras, hash: serverHash(server), hostBound: hostBound(name, server) };
+  return { name, tool, file, server, extras, hash: serverHash(server), hostBound: hostBound(name, server), ...(rawProblem ? { rawProblem } : {}) };
 }
 
 // OpenCode keeps its servers under `mcp` in its settings file, in two places both of its lines read (measured on 1.19.5 and
@@ -135,13 +265,23 @@ function openCodeServers(text: string): { name: string; place: string[]; raw: un
 export const openCodeServer = (text: string, name: string) => openCodeServers(text).findLast(server => server.name === name);
 
 function fromOpenCode(name: string, file: string, raw: Record<string, unknown>, place: string[]): McpEntry {
+  const type = strictString(raw.type, 'type');
   const remote = raw.type === 'remote' || (raw.type === undefined && typeof raw.url === 'string');
-  const command = Array.isArray(raw.command) ? raw.command.map(String) : typeof raw.command === 'string' ? [raw.command] : [];
+  const commandParts = raw.command === undefined ? { value: [] as string[] }
+    : typeof raw.command === 'string' ? { value: [raw.command] }
+    : Array.isArray(raw.command) ? (raw.command.some(item => !isScalar(item)) ? { value: [] as string[], problem: 'Its command contains an unsupported non-text value.' } : { value: raw.command.map(String) })
+    : { value: [] as string[], problem: 'Its command must be text or a list of arguments.' };
+  const url = strictString(raw.url, 'url');
+  const headers = strictMap(raw.headers, 'headers');
+  const env = strictMap(raw.environment, 'environment');
+  const cwd = strictString(raw.cwd, 'cwd');
+  const rawProblem = type.problem ?? (remote ? (url.problem ?? headers.problem) : (commandParts.problem ?? env.problem ?? cwd.problem));
+  const command = commandParts.value;
   const server: NeutralServer = remote
-    ? { transport: 'http', url: typeof raw.url === 'string' ? raw.url : undefined, headers: nonEmpty(strings(raw.headers)) }
-    : { transport: 'stdio', command: command[0], args: command.length > 1 ? command.slice(1) : undefined, env: nonEmpty(strings(raw.environment)), cwd: typeof raw.cwd === 'string' ? raw.cwd : undefined };
+    ? { transport: 'http', url: url.value, headers: headers.value }
+    : { transport: 'stdio', command: command[0], args: command.length > 1 ? command.slice(1) : undefined, env: env.value, cwd: cwd.value };
   const extras = Object.fromEntries(Object.entries(raw).filter(([key]) => !['type', 'command', 'environment', 'cwd', 'url', 'headers'].includes(key)));
-  return { name, tool: 'opencode-cli', file, server, extras, place, hash: serverHash(server), hostBound: hostBound(name, server) };
+  return { name, tool: 'opencode-cli', file, server, extras, place, hash: serverHash(server), hostBound: hostBound(name, server), ...(rawProblem ? { rawProblem } : {}) };
 }
 
 /** A server as OpenCode's settings hold it, with its own fields there kept. */
@@ -157,13 +297,20 @@ function openCodeEntry(server: NeutralServer, extras: Record<string, unknown>): 
 // says (it has no SSE). Every other field, its switch `disabled` too, is its own.
 
 function fromAntigravity(name: string, file: string, raw: Record<string, unknown>): McpEntry {
-  const url = [raw.serverUrl, raw.url].find(value => typeof value === 'string') as string | undefined;
-  const server: NeutralServer = url !== undefined ? { transport: 'http', url, headers: nonEmpty(strings(raw.headers)) }
-    : { transport: 'stdio', command: typeof raw.command === 'string' ? raw.command : undefined, args: nonEmpty(list(raw.args)),
-      env: nonEmpty(strings(raw.env)), cwd: typeof raw.cwd === 'string' ? raw.cwd : undefined };
+  const serverUrl = strictString(raw.serverUrl, 'serverUrl');
+  const rawUrl = strictString(raw.url, 'url');
+  const url = serverUrl.value ?? rawUrl.value;
+  const headers = strictMap(raw.headers, 'headers');
+  const command = strictString(raw.command, 'command');
+  const args = strictList(raw.args, 'args');
+  const env = strictMap(raw.env, 'env');
+  const cwd = strictString(raw.cwd, 'cwd');
+  const rawProblem = serverUrl.problem ?? rawUrl.problem ?? (url !== undefined ? headers.problem : (command.problem ?? args.problem ?? env.problem ?? cwd.problem));
+  const server: NeutralServer = url !== undefined ? { transport: 'http', url, headers: headers.value }
+    : { transport: 'stdio', command: command.value, args: args.value, env: env.value, cwd: cwd.value };
   const extras = Object.fromEntries(Object.entries(raw).filter(([key]) => !['command', 'args', 'env', 'cwd', 'serverUrl', 'url', 'headers'].includes(key)));
   const urlKey = typeof raw.serverUrl !== 'string' && typeof raw.url === 'string' ? { urlKey: 'url' as const } : {};
-  return { name, tool: 'antigravity-cli', file, server, extras, ...urlKey, hash: serverHash(server), hostBound: hostBound(name, server) };
+  return { name, tool: 'antigravity-cli', file, server, extras, ...urlKey, hash: serverHash(server), hostBound: hostBound(name, server), ...(rawProblem ? { rawProblem } : {}) };
 }
 
 /** A server as Antigravity's file holds it, with its own fields there kept. */
@@ -218,13 +365,27 @@ function parseToolEntries(text: string, tool: HarnessId, file: string): { entrie
       const envTable = subtables.find(candidate => candidate.path.length === 3 && candidate.path[2] === 'env');
       const headersTable = subtables.find(candidate => candidate.path.length === 3 && candidate.path[2] === 'http_headers');
       // A map written as a table, inline, or as dotted keys in the server's own table (`env.REGION = "west"`) reads the same.
-      const dotted = (key: string) => { const pairs = table.entries.filter(entry => entry.keys.length === 2 && entry.keys[0] === key).map(entry => [entry.keys[1], String(entry.value)]); return pairs.length ? Object.fromEntries(pairs) : undefined; };
-      const env = envTable ? Object.fromEntries(envTable.entries.map(entry => [entry.key, String(entry.value)])) : strings(value('env')) ?? dotted('env');
-      const headers = headersTable ? Object.fromEntries(headersTable.entries.map(entry => [entry.key, String(entry.value)])) : strings(value('http_headers')) ?? dotted('http_headers');
-      const url = typeof value('url') === 'string' ? value('url') as string : undefined;
+      const dotted = (key: string): { value?: Record<string, string>; problem?: string } => {
+        const entries = table.entries.filter(entry => entry.keys.length === 2 && entry.keys[0] === key);
+        if (!entries.length) return {};
+        if (entries.some(entry => !isScalar(entry.value))) return { problem: `Its ${key} ${key.endsWith('s') ? 'contain' : 'contains'} an unsupported non-text value.` };
+        return { value: Object.fromEntries(entries.map(entry => [entry.keys[1], String(entry.value)])) };
+      };
+      const tableMap = (sub: typeof envTable, field: string): { value?: Record<string, string>; problem?: string } => {
+        if (!sub) return {};
+        if (sub.entries.some(entry => !isScalar(entry.value))) return { problem: `Its ${field} ${field.endsWith('s') ? 'contain' : 'contains'} an unsupported non-text value.` };
+        return { value: nonEmpty(Object.fromEntries(sub.entries.map(entry => [entry.key, String(entry.value)]))) };
+      };
+      const envRes = envTable ? tableMap(envTable, 'env') : value('env') !== undefined ? strictMap(value('env'), 'env') : dotted('env');
+      const headersRes = headersTable ? tableMap(headersTable, 'http_headers') : value('http_headers') !== undefined ? strictMap(value('http_headers'), 'http_headers') : dotted('http_headers');
+      const urlRes = strictString(value('url'), 'url');
+      const cmdRes = strictString(value('command'), 'command');
+      const argsRes = strictList(value('args'), 'args');
+      const cwdRes = strictString(value('cwd'), 'cwd');
+      const rawProblem = urlRes.problem ?? cmdRes.problem ?? argsRes.problem ?? envRes.problem ?? cwdRes.problem ?? headersRes.problem;
       const server: NeutralServer = {
-        transport: url ? 'http' : 'stdio', command: typeof value('command') === 'string' ? value('command') as string : undefined, args: nonEmpty(list(value('args'))),
-        env: nonEmpty(env), cwd: typeof value('cwd') === 'string' ? value('cwd') as string : undefined, url, headers: nonEmpty(headers),
+        transport: urlRes.value ? 'http' : 'stdio', command: cmdRes.value, args: argsRes.value,
+        env: nonEmpty(envRes.value), cwd: cwdRes.value, url: urlRes.value, headers: nonEmpty(headersRes.value),
       };
       const extras: Record<string, unknown> = {};
       // Its own lines in their order: each entry beyond the shared part, and each comment line among them (one after its last
@@ -239,7 +400,7 @@ function parseToolEntries(text: string, tool: HarnessId, file: string): { entrie
       }
       // Codex's own subtables (env_http_headers, tool settings…) are this tool's: kept whole, as written, under their header.
       for (const sub of subtables.filter(candidate => candidate !== envTable && candidate !== headersTable)) extras[`[${sub.path.slice(2).join('.')}]`] = text.slice(sub.start, sub.end);
-      if (!inline.has(name)) entries.push({ name, tool, file, server, extras, hash: serverHash(server), hostBound: hostBound(name, server) });
+      if (!inline.has(name)) entries.push({ name, tool, file, server, extras, hash: serverHash(server), hostBound: hostBound(name, server), ...(rawProblem ? { rawProblem } : {}) });
     }
     return { entries, invalid: [...inline] };
   }
@@ -346,12 +507,17 @@ function codexEntry(text: string, key: string): { blocks: string[]; holder: stri
 /**
  * Whether an entry can run only from the folder it sits in (`folder`: a source's, at its link), which isn't copied: it names a
  * plugin's own settings, which only Claude Code fills in for a plugin (`settings`: ${CLAUDE_PLUGIN_ROOT}, ${CLAUDE_PLUGIN_DATA},
- * ${user_config.…}), or runs files from it (`files`: a path starting ./ or ../, a relative `cwd`, or a relative name that is
- * there; a program on PATH, a package name or a URL is not). Its caller words it (atlink.ts serversAt).
+ * ${user_config.…}), names another host/plugin runtime placeholder (`host-template`: ${PLUGIN_ROOT}, ${PLUGIN_DATA},
+ * ${CODEX_PLUGIN_ROOT}, ${CODEX_PLUGIN_DATA}, ${COPILOT_PLUGIN_ROOT}, ${COPILOT_PLUGIN_DATA}, ${CLAUDE_PLUGIN_OPTION_*},
+ * and unbraced forms not supplied in its own env), or runs files from it (`files`: a path starting ./ or ../ in command/args,
+ * a relative `cwd`, or a relative name that is there; a program on PATH, a package name or a URL is not). Its caller words it
+ * (atlink.ts serversAt).
  * Known miss: a `cwd` of `~/…` counts as relative.
  */
-export async function runsFrom(raw: Record<string, unknown>, folder: string): Promise<'settings' | 'files' | undefined> {
-  if (PLUGIN_ONLY.test(JSON.stringify(raw))) return 'settings';
+export async function runsFrom(raw: Record<string, unknown>, folder: string): Promise<'settings' | 'host-template' | 'files' | undefined> {
+  const serialized = JSON.stringify(raw);
+  if (PLUGIN_ONLY.test(serialized)) return 'settings';
+  if (hasUnresolvedHostTemplate(serialized, record(raw.env))) return 'host-template';
   const text = (value: unknown) => (typeof value === 'string' ? value : undefined);
   const inFolder = async (value: string) => !isAbsolute(value) && (/^\.\.?([\\/]|$)/.test(value) || await exists(join(folder, value)));
   const command = text(raw.command), cwd = text(raw.cwd);
@@ -363,12 +529,10 @@ export async function runsFrom(raw: Record<string, unknown>, folder: string): Pr
   return (cwd !== undefined && !isAbsolute(cwd)) || relativeCommand || fileArg ? 'files' : undefined;
 }
 
-/** Why a tool cannot hold this server, if it cannot (CD §5, Unsupported). */
+/** Why a tool cannot hold this server, if it cannot (CD §5, Unsupported, plus host-bound and incomplete launch guards). */
 export function cannotHold(tool: HarnessId, server: NeutralServer): string | undefined {
   if ((tool === 'codex-cli' || tool === 'pi-cli' || tool === 'opencode-cli' || tool === 'antigravity-cli') && server.transport === 'sse') return `${harnesses[tool].name} has no SSE transport.`;
-  if (server.transport === 'stdio' && !server.command) return 'It has no command to run.';
-  if (server.transport !== 'stdio' && !server.url) return 'It has no URL.';
-  return undefined;
+  return hostBound('', server) ?? launchProblem(server);
 }
 
 /**

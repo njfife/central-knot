@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { access, readFile, rm } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { inside, installedContents, marketplacePage, pluginDetail, pluginFiles, projectOfferedItems, readmeIn, sourceLabel, type PluginFiles } from './catalogdetail.ts';
+import { inside, installedContents, marketplacePage, pluginDetail, pluginFiles, projectOfferedItems, readmeIn, sourceLabel, type PluginFiles, type ReadAs } from './catalogdetail.ts';
 import { cannotHold } from './mcp.ts';
 import { readShape } from './skillfiles.ts';
 import { skillCannotLoad } from './skills.ts';
@@ -259,7 +259,9 @@ export function createMarketplaces(host: MarketplaceHost, use: MarketplaceEngine
     const item = catalog.plugins.find(entry => entry.name === plugin);
     if (!item || !catalog.root) return { problem: 'It is no longer in the marketplace as last read. Refresh the marketplace.' };
     const where = await locate(ctx, catalog.root, item, local);
-    return 'problem' in where ? where : { files: await pluginFiles(where.folder, where.entry, where.root) };
+    if ('problem' in where) return where;
+    const readAs: ReadAs = catalog.codexOnly ? { mcpCodexOnly: true } : {};
+    return { files: await pluginFiles(where.folder, where.entry, where.root, readAs) };
   }
 
   /** A plugin's files from its marketplace's copy as last read, for its items (pluginlibrary.ts), with when that copy was read. */
@@ -560,7 +562,7 @@ export function createMarketplaces(host: MarketplaceHost, use: MarketplaceEngine
     }
     if (!catalog?.root || !item) return null;
     if (local && item.remote && !(await access(engine.remoteCopyFolder(ctx, item.remote)).then(() => true, () => false))) return null;
-    const [offered, installed] = await Promise.all([offeredDetail(ctx, catalog.root, item, includeOffered, local), installedCopies(ctx, catalog, source, item)]);
+    const [offered, installed] = await Promise.all([offeredDetail(ctx, catalog.root, item, includeOffered, local, !!catalog.codexOnly), installedCopies(ctx, catalog, source, item)]);
     if (offered) {
       // The optional Library projection is not the native payload. Compare the same parts on
       // the review read and on the fresh, local read immediately before running an installer.
@@ -586,22 +588,23 @@ export function createMarketplaces(host: MarketplaceHost, use: MarketplaceEngine
   });
 
   /** Isolates offeredItems projection (pluginFiles -> pluginItems -> projectOfferedItems) so a deep read failure never discards preview/README/installed copies. */
-  async function readOfferedItems(folder: string, entry: Record<string, unknown>, root: string, name: string) {
+  async function readOfferedItems(folder: string, entry: Record<string, unknown>, root: string, name: string, readAs: ReadAs = {}) {
     try {
-      const files = await pluginFiles(folder, entry, root);
+      const files = await pluginFiles(folder, entry, root, readAs);
       const parsed = await parseItems({ files, commitAt: '' }, name);
       return parsed.parsed ? await offeredFrom(files, parsed.parsed) : undefined;
     } catch { return undefined; }
   }
 
   /** What the marketplace offers of one plugin: from its own folder, or read from the repository it is kept in. */
-  async function offeredDetail(ctx: engine.PluginContext, root: string, item: CatalogPlugin, includeOffered = false, local = false): Promise<PluginDetail | null> {
+  async function offeredDetail(ctx: engine.PluginContext, root: string, item: CatalogPlugin, includeOffered = false, local = false, codexOnly = false): Promise<PluginDetail | null> {
     const where = await locate(ctx, root, item, local);
     // Nowhere to read it from: no detail at all. A repository that couldn't be read: an empty detail saying why.
     if ('problem' in where) return where.nowhere ? null : { ...empty, problem: where.problem };
+    const readAs: ReadAs = codexOnly ? { mcpCodexOnly: true } : {};
     const [shown, offeredItems] = await Promise.all([
-      pluginDetail(where.folder, where.entry, where.root, !!item.folder && !!item.isMarketplaceRoot),
-      includeOffered ? readOfferedItems(where.folder, where.entry, where.root, item.name) : undefined,
+      pluginDetail(where.folder, where.entry, where.root, !!item.folder && !!item.isMarketplaceRoot, readAs),
+      includeOffered ? readOfferedItems(where.folder, where.entry, where.root, item.name, readAs) : undefined,
     ]);
     return offeredItems ? { ...shown, offeredItems } : shown;
   }
@@ -766,7 +769,7 @@ export function createMarketplaces(host: MarketplaceHost, use: MarketplaceEngine
       const item = catalog.plugins.find(entry => entry.name === name);
       const differs = async () => {
         if (!catalog.root || !item) return false;
-        const [offered, copies] = await Promise.all([offeredDetail(ctx, catalog.root, item), installedCopies(ctx, catalog, source, item, tool)]);
+        const [offered, copies] = await Promise.all([offeredDetail(ctx, catalog.root, item, false, false, !!catalog.codexOnly), installedCopies(ctx, catalog, source, item, tool)]);
         return !!offered && !offered.problem && copyDiffers(offered, copies[tool]);
       };
       return use.update(ctx, catalog, name, tool, differs, options);
@@ -1222,7 +1225,8 @@ export function createMarketplaces(host: MarketplaceHost, use: MarketplaceEngine
     }
     const where = await locate(ctx, catalog.root, catItem, true);
     if ('problem' in where) return { stopped: where.problem ? `${where.problem} Nothing was changed.` : CANNOT, done: [] };
-    const pluginFileSet = await pluginFiles(where.folder, where.entry, where.root).catch(() => undefined);
+    const readAs: ReadAs = catalog.codexOnly ? { mcpCodexOnly: true } : {};
+    const pluginFileSet = await pluginFiles(where.folder, where.entry, where.root, readAs).catch(() => undefined);
     const files = pluginFileSet ? await parseItems({ files: pluginFileSet, commitAt: catalog.fetchedAt ?? '' }, plugin) : { commitAt: '', problem: 'Its files can’t be read.' };
     if (!files.files || !files.parsed || !holdsItem(files, keep)) return { stopped: files.problem ? `${files.problem} Nothing was changed.` : CANNOT, done: [] };
     const offered = await offeredFrom(files.files, files.parsed);
@@ -1256,7 +1260,7 @@ export function createMarketplaces(host: MarketplaceHost, use: MarketplaceEngine
     });
     if (!siblings.placed.length) return { stopped: `${plugin} has no other parts that can be put back alone in Claude Code, so nothing was changed.`, done: [] };
     if (confirm) {
-      const offeredShown = await pluginDetail(where.folder, where.entry, where.root, !!catItem.folder && !!catItem.isMarketplaceRoot);
+      const offeredShown = await pluginDetail(where.folder, where.entry, where.root, !!catItem.folder && !!catItem.isMarketplaceRoot, readAs);
       const installedCopy: InstalledCopy = {
         skills: installed.skills, commands: installed.commands, agents: installed.agents, instructions: installed.instructions,
         hooks: installed.hooks, ...(installed.hooksUnread?.length ? { hooksUnread: installed.hooksUnread } : {}),

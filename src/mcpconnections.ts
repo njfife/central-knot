@@ -7,7 +7,7 @@ import { button, h, infoMark } from './dom.ts';
 import { harnessIs, hashesOf } from './libraryrow.ts';
 import { pagePlatform } from './machine.ts';
 import { applyCopilotFallback, askedNow, canCheckSignin, cellCheckable, cellNow, cellTools, checkedNames, checkLine,
-  columnUnconfirmed, IN_SESSION, inSessionWhy, LOCAL_CARD, offersSignin, reportedAt, SAID, signinColumns, signinKey, signinRows, signinsNeeded,
+  columnUnconfirmed, IN_SESSION, inSessionWhy, launchBlockedTools, LOCAL_CARD, offersSignin, reportedAt, SAID, savedCellKey, signinColumns, signinKey, signinRows, signinsNeeded,
   signinStarted, snapshotVersion, syncSaved, UNCONFIRMED, type CellSays, type SigninChecks, type SigninRow } from './mcpsignin.ts';
 import { dayAndTime, timeOrDay } from './model.ts';
 import { copyButton } from './pages.ts';
@@ -41,6 +41,8 @@ export async function checkColumns(tools: HarnessId[], whole = false) {
   for (const tool of tools) {
     if (state.mcpSignin !== checks || !state.home) return;
     if (!canCheck(tool, state.home, platform)) continue;
+    const blocked = launchBlockedTools(state.home, signinRows(state.home));
+    if (blocked[tool]) { allComplete = false; continue; }
     if (tool === 'copilot-cli' && signingIn()) { allComplete = false; continue; }
     ran = true;
     const names = checkedNames(state.home, tool);
@@ -60,8 +62,18 @@ export async function checkColumns(tools: HarnessId[], whole = false) {
     if (state.mcpSignin !== checks) return;
     if (checking.stale) allComplete = false;
     else if (caught !== undefined) {
+      allComplete = false;
+      delete checks.all;
+      delete checks.columns[tool];
       (checks.failed ??= {})[tool] = caught;
       if (tool === 'copilot-cli') checks.copilotVersion = checking.version;
+      if (checks.saved?.length && checking.asked.length) {
+        const before = checks.saved.length;
+        const copilotVer = checks.copilotVersion ?? checking.version;
+        const dropped = new Set(checking.asked.flatMap(copy => { const k = savedCellKey(tool, copy, copilotVer); return k ? [k] : []; }));
+        checks.saved = checks.saved.filter(rec => rec.tool !== tool || !dropped.has(rec.serverKey));
+        if (checks.saved.length !== before) persistSignin(checks);
+      }
     } else if (answer) {
       const at = new Date().toISOString();
       if (tool === 'copilot-cli' && 'fallback' in answer) {
@@ -70,7 +82,8 @@ export async function checkColumns(tools: HarnessId[], whole = false) {
       } else {
         checks.columns[tool] = { at, began, answer, asked: checking.asked, ...(checking.version ? { version: checking.version } : {}) };
         delete checks.failed?.[tool];
-        if (state.home && 'servers' in answer && syncSaved(checks, state.home, tool)) persistSignin(checks);
+        if ('failed' in answer || 'unreadable' in answer) delete checks.all;
+        if (state.home && syncSaved(checks, state.home, tool)) persistSignin(checks);
       }
     } else allComplete = false;
     if (checks.checking === checking) checks.checking = undefined;
@@ -166,7 +179,7 @@ export function pendingServer(home: HomeView, open: () => void) {
 /** One set of tool-wide commands per render, even when the visible list is filtered down to one server. */
 export function connectionLines(home: HomeView, rows: SigninRow[]) {
   const checks = state.mcpSignin, platform = pagePlatform(navigator.userAgent);
-  const { checked, runs } = signinColumns(home, rows, checks, platform);
+  const { checked, runs, launchBlocked } = signinColumns(home, rows, checks, platform);
   const tools = new Map(home.mcp.tools.map(tool => {
     const checkable = checked.includes(tool);
     const offer = offersSignin(tool, home.mode === 'actual' && home.sync.access.allowed, platform, { version: snapshotVersion(home, tool), checks });
@@ -174,15 +187,15 @@ export function connectionLines(home: HomeView, rows: SigninRow[]) {
       : tool === 'copilot-cli' ? 'Check all eligible remote servers in Copilot CLI.' : `Check all enabled MCP servers in ${toolNames[tool]}.`;
     const effect = runs.includes(tool) && checkLine(rows, [tool], snapshotVersion(home, 'opencode-cli'));
     const why = inSessionWhy(tool, { home, platform, checks });
-    return [tool, { checkable, offer, title: effect ? `${scope} ${effect}` : scope, why }];
+    return [tool, { checkable, offer, title: launchBlocked[tool] ?? (effect ? `${scope} ${effect}` : scope), why, launchBlocked: launchBlocked[tool] }];
   }));
 
   function result(row: SigninRow, tool: HarnessId) {
-    const { checkable, offer, title, why } = tools.get(tool)!;
+    const { checkable, offer, title, why, launchBlocked: blockedTool } = tools.get(tool)!;
     const cell = row.cells[tool], id = `${tool}-${row.id}`;
     const says = cellNow(checks, tool, row, offer, checkable, undefined, platform);
     const stopping = says.act?.label === 'Stop';
-    const eligible = !!cell && !cell.off && !cell.ambiguous && !stopping;
+    const eligible = !!cell && !cell.off && !cell.ambiguous && !cell.launchProblem && !stopping;
     const session = eligible && (!checkable || !cellCheckable(tool, row));
     const local = session && (cell.transport ?? row.transport) === 'stdio';
     const canAsk = eligible && !session && cell.name !== undefined;
@@ -220,7 +233,7 @@ export function connectionLines(home: HomeView, rows: SigninRow[]) {
         command ? copyButton(command, command, `connection-copy-${id}`, says.act ? 'Copy command' : 'Copy', 'Copied: run it in a terminal') : null,
         says.act ? actButton(tool, row, says.act, `connection-act-${id}`, true) : null,
         canAsk ? button({ label: waiting ? 'Checking…' : label, size: 'small', name: `${label} for ${row.name}. ${title}`,
-          id: `connection-check-${id}`, attrs: { title }, disabled: waitsFor() || (tool === 'copilot-cli' && signingIn()),
+          id: `connection-check-${id}`, attrs: { title }, disabled: waitsFor() || (tool === 'copilot-cli' && signingIn()) || blockedTool || false,
           onclick: () => void checkColumns([tool]) }) : null),
     ];
   }
@@ -232,8 +245,11 @@ export function connectionLines(home: HomeView, rows: SigninRow[]) {
     const fact = !row.plugin && home.mcp.items.find(item => item.key === row.id);
     return h('div.connection-list', {}, order.map(tool => {
       const controls = placement?.(tool);
-      if (!present.includes(tool) && !controls) return null;
-      const absent = fact && fact.unseen?.[tool] ? 'Unreadable' : fact && fact.except.includes(tool) ? 'Excluded' : 'No entry';
+      const fileUnread = !!home.mcp.unread?.includes(tool);
+      const entryUnseen = !fileUnread && fact && fact.namedIn?.includes(tool) ? fact.unseen?.[tool] : undefined;
+      const otherUnseen = !entryUnseen && fact ? fact.unseen?.[tool] : undefined;
+      if (!present.includes(tool) && !entryUnseen && !controls) return null;
+      const absent = fileUnread || otherUnseen ? 'Unreadable' : fact && fact.except.includes(tool) ? 'Excluded' : 'No entry';
       const cell = row.cells[tool];
       const through = fact && !fact.copies[tool] && fact.plugin?.[tool];
       const stored = home.mcp.library[row.id], excluded = stored?.except.includes(tool);
@@ -242,10 +258,13 @@ export function connectionLines(home: HomeView, rows: SigninRow[]) {
       const configured = !cell ? undefined : through ? `Via ${through.plugin} · ${through.marketplace}`
         : row.plugin ? 'Via plugin' : copy === 'leaving' ? 'Removal pending' : copy === 'own-copy' ? (excluded ? 'Excluded · Own copy' : 'Own copy')
         : excluded ? 'Excluded · Entry present' : cell.off ? 'Configured' : undefined;
+      const hint = entryUnseen && fact && fact.incomplete?.includes(tool) ? ` Fix or remove it in ${toolNames[tool]}’s settings file.` : '';
       return h('div.connection-line', { 'data-tool': tool },
         h('div.connection-tool', {}, brandMark(tool, 15), toolNames[tool],
           configured ? h('span.connection-note', {}, configured) : null),
-        ...(present.includes(tool) ? result(row, tool) : [h('span.connection-absent', {}, absent)]),
+        ...(present.includes(tool) ? result(row, tool)
+          : entryUnseen ? [h('div.connection-result', { id: `connection-result-${tool}-${row.id}` }, h('strong.tone-warning', {}, 'Not taken in'), h('span.connection-note', {}, `${entryUnseen}${hint}`)), h('div.connection-actions', {})]
+          : [h('span.connection-absent', {}, absent)]),
         controls);
     }));
   };
@@ -260,7 +279,7 @@ export function inlineConnections(key: string) {
   const checks = state.mcpSignin, visit = state.visit;
   if (!row || !cellTools(checks, row).length) return hiddenSignin(home, rows, []);
   const open = expanded?.checks === checks && expanded.visit === visit && expanded.key === key;
-  const { runs, checked } = signinColumns(home, [row], checks, pagePlatform(navigator.userAgent));
+  const { runs, checked } = signinColumns(home, rows, checks, pagePlatform(navigator.userAgent));
   const pending = signinsNeeded([row], checks, runs, checked);
   const label = pending ? `Connections · ${pending.words}` : 'Connections';
   return h('div.connection-inline', {},

@@ -1217,7 +1217,7 @@ function contentsBlock(ctx: PageCtx, reading: boolean, files: { kind: typeof NAM
   const sessionHooks = sessionHookStrip(view, entry, plugin, detail, owner, compareTo);
   const otherHooks = detail.hooks.filter(hook => !addsTextSomewhere(hook));
   const otherEl = hookGroup(`${owner}\u0000hooks`, 'hook-source-other', entry.name, plugin.name, 'Other hooks', otherHooks, undefined, false, 'plugin-sec-other-hooks');
-  const empty = files.every(({ parts }) => !parts.length) && !sessionHooks && !detail.hooks.length && !detail.mcpServers.length && !detail.lspServers.length && !detail.bin;
+  const empty = files.every(({ parts }) => !parts.length) && !sessionHooks && !detail.hooks.length && !mcpParts.length && !detail.lspServers.length && !detail.bin;
   const idFor = partIds(`pfile-${marketIndex}`);
   const fileState: FileGroupState = {
     detail: true,
@@ -1246,8 +1246,8 @@ function contentsBlock(ctx: PageCtx, reading: boolean, files: { kind: typeof NAM
     fileGroup(idFor, 'mcp', mcpParts, detail.offered, fileState, groupColumns(ctx, 'mcp', matched.mcp, openFile, seen)),
   ].filter((el): el is HTMLElement => !!el);
   const statusNote = detail.problem ? h('p.plugin-muted', {}, detail.problem)
-    : !detail.offered ? h('p.plugin-muted', {}, plugin.gone ? 'The marketplace no longer has its files, so its skills, commands, agents and instruction files are read from the tools that still have it.'
-      : 'Its files live outside this marketplace, so its skills, commands, agents and instruction files are read from the tools that installed it.') : null;
+    : !detail.offered ? h('p.plugin-muted', {}, plugin.gone ? 'The marketplace no longer has its files, so its skills, commands, agents, instruction files and MCP servers are read from the tools that still have it.'
+      : 'Its files live outside this marketplace, so its skills, commands, agents, instruction files and MCP servers are read from the tools that installed it.') : null;
   const untested = [...seen.skillTools].flatMap(tool => untestedBuild(tool, view.versions?.[tool]) ?? []).map(note => h('p.plugin-group-note', {}, ...inlineMarkdown(note, openLink)));
   const grid = gridGroups.length ? watchGridFocus(h('section.plugin-grid', {
     'aria-label': 'Items',

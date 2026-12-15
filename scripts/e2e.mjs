@@ -24,6 +24,7 @@ import { writesRealHome } from '../src/machine.ts';
 import { executableCandidates } from '../src/platform.ts';
 import { DEBOUNCE_MS, STANDARD_BUILD } from '../src/values.ts';
 import { applySkills } from '../src/skills.ts';
+import { serverHash } from '../src/mcp.ts';
 import { canonicalHome } from '../src/sessionkeep.ts';
 
 const args = process.argv.slice(2);
@@ -20393,6 +20394,165 @@ echo '${reply}'
     await a.click('.connection-server:has(.row-part) .connection-name .row-file-btn');
     await see('#file-panel-mcpsignin pre.content', 'https://plugin.example.test/mcp');
     same('No page errors in Connections', a.pageErrors, []);
+  } finally { await a.quit(); }
+}
+
+/**
+ * Codex manifest mcpServers alignment with Pi install, blocked host-bound entries vs portable/explicit-Node siblings,
+ * pre-existing bare Node shown as Incomplete entry (and cleanly removable), and saved Pi status clearing on failure.
+ */
+async function mcpLaunchGuardsFlow() {
+  const home = join(scratch, 'launch-guards-home'), data = join(scratch, 'launch-guards-data'), market = join(scratch, 'launch-guards-market');
+  const piMode = join(scratch, 'launch-guards-pi-mode');
+  const put = (path, content) => { mkdirSync(dirname(path), { recursive: true }); writeFileSync(path, content); };
+  put(join(market, '.agents/plugins/marketplace.json'), JSON.stringify({
+    name: 'sample-codex-market',
+    plugins: [{
+      name: 'runtime-example',
+      description: 'Synthetic Codex plugin with host-bound runtime and portable siblings.',
+      version: '1.0.0',
+      source: { source: 'local', path: './plugins/runtime-example' },
+    }],
+  }, null, 2));
+  put(join(market, 'plugins/runtime-example/.codex-plugin/plugin.json'), JSON.stringify({
+    name: 'runtime-example', version: '1.0.0', mcpServers: './runtime.json',
+  }, null, 2));
+  put(join(market, 'plugins/runtime-example/runtime.json'), JSON.stringify({
+    mcpServers: {
+      cua_repl: { command: '/Applications/Example Host.app/Contents/Resources/node_repl', args: ['--stdio'], env: { RUNTIME_DIR: '${PLUGIN_ROOT}/runtime' } },
+      portable: { command: 'sample-stdio', args: ['--format', 'json'], env: { MODE: 'sample' } },
+      'explicit-node': { command: 'node', args: ['/opt/synthetic/mcp-server.mjs', '--stdio'], env: { NODE_ENV: 'production' } },
+    },
+  }, null, 2));
+  put(join(market, 'plugins/runtime-example/.mcp.json'), JSON.stringify({
+    mcpServers: {
+      cua_repl: { command: 'node', args: [] },
+      stale_fallback: { command: 'stale-fallback-mcp' },
+    },
+  }, null, 2));
+
+  // Pre-existing bare Node entries in Pi (one recorded in Library from an earlier run, one unmanaged) plus one healthy HTTP server.
+  const bare = { transport: 'stdio', command: 'node' }, bareHash = serverHash(bare);
+  const endpoint = 'https://health.example.test/mcp';
+  put(join(home, '.pi/agent/mcp.json'), JSON.stringify({
+    mcpServers: {
+      legacy_bare: { type: 'stdio', command: 'node' },
+      stray_bare: { type: 'stdio', command: 'node' },
+      health_http: { type: 'http', url: endpoint },
+    },
+  }, null, 2));
+  put(join(home, '.central-knot/items/mcp/legacy_bare/versions', `${bareHash}.json`), `${JSON.stringify(bare, null, 2)}\n`);
+  put(join(home, '.central-knot/mcp.json'), JSON.stringify({
+    formatVersion: 2,
+    items: {
+      legacy_bare: {
+        key: 'legacy_bare', name: 'legacy_bare', hash: bareHash, on: true, except: [],
+        applied: { 'pi-cli': bareHash }, own: {},
+        versions: [{ hash: bareHash, at: '2026-12-01T10:00:00Z', from: { how: 'found' } }],
+      },
+    },
+    folders: {},
+  }, null, 2));
+  for (const dir of ['.claude', '.codex', '.pi/agent/skills']) mkdirSync(join(home, dir), { recursive: true });
+  writeFileSync(piMode, 'ok');
+  for (const [bin, ver] of [['claude', '2.1.330 (Claude Code)'], ['codex', 'codex-cli 0.171.0']]) {
+    put(join(home, '.local/bin', bin), `#!/bin/sh\n[ "$1" = "--version" ] && echo "${ver}" && exit 0\nexit 0\n`);
+    chmodSync(join(home, '.local/bin', bin), 0o755);
+  }
+  put(join(home, '.local/bin/pi'), `#!/bin/sh
+[ "$1" = "--version" ] && echo "1.7.0" && exit 0
+mode=$(cat "${piMode}" 2>/dev/null)
+if [ "$mode" = "ok" ]; then
+  echo '{"servers":[{"name":"health_http","enabled":true,"state":"connected"}]}'
+  exit 0
+fi
+echo "SyntaxError: Unexpected identifier" >&2
+exit 1
+`);
+  chmodSync(join(home, '.local/bin/pi'), 0o755);
+  put(join(data, 'marketplaces.json'), JSON.stringify([market]));
+  put(join(data, 'app-settings.json'), JSON.stringify({ home: canWriteRealHome ? { mode: 'actual' } : { mode: 'custom', path: home }, closeExplained: true }));
+  const a = await launch(data, [], home, { CK_TEST_HOME_ONLY: 'claude,codex,pi' });
+  const done = async () => { for (let tries = 0; tries < 100 && await a.run('document.body.dataset.busy') === 'true'; tries++) await wait(100); await a.settle(); };
+  const until = async (fn, label) => { for (let tries = 0; tries < 100; tries++) { if (await fn()) return; await wait(100); } check(`in time: ${label}`, false); };
+  const snap = async name => {
+    for (const [w, h] of [[860, 560], [1316, 819]]) {
+      await sizeTo(a, w, h);
+      same(`${name} fits at ${w}`, await a.run(CUT_OFF), []);
+      if (shots) await a.shot(`mcp-launch-${name}-${w}`);
+    }
+    await fullSize(a);
+  };
+  try {
+    // 1. Plugins page: Codex-only marketplace preview aligns with runtime.json, blocks cua_repl, installs portable + explicit-node cleanly into Pi.
+    await a.click('#nav-plugins');
+    await until(() => a.exists('#popen-0-runtime-example'), 'runtime-example plugin visible');
+    await a.click('#popen-0-runtime-example');
+    await until(() => a.exists('#pitem-0-runtime-example-pi-cli-mcp-portable'), 'portable Pi switch visible');
+    const partKeys = await a.run('[...document.querySelectorAll(".plugin-page [data-key^=\\"mcp:\\"]")].map(e => e.getAttribute("data-key")).sort()');
+    same('plugin detail lists runtime.json MCP servers and omits fallback stale_fallback', partKeys, ['mcp:cua_repl', 'mcp:explicit-node', 'mcp:portable']);
+    same('cua_repl has no Pi placement switch while portable and explicit-node do',
+      [await a.exists('#pitem-0-runtime-example-pi-cli-mcp-cua_repl'), await a.exists('#pitem-0-runtime-example-pi-cli-mcp-portable'), await a.exists('#pitem-0-runtime-example-pi-cli-mcp-explicit-node')],
+      [false, true, true]);
+    const cuaCellText = await a.run('document.querySelector("[data-key=\\"mcp:cua_repl\\"] .skill-switch[data-tool-label=\\"Pi\\"] .info-mark")?.textContent ?? ""');
+    same('cua_repl Pi cell draws a blocked dash', cuaCellText, '–');
+    await snap('plugin-detail');
+    await a.click('#pitem-0-runtime-example-pi-cli-mcp-portable');
+    await done();
+    await a.click('#pitem-0-runtime-example-pi-cli-mcp-explicit-node');
+    await done();
+    const piAfterInstall = JSON.parse(readFileSync(join(home, '.pi/agent/mcp.json'), 'utf8')).mcpServers;
+    same('Pi on-disk config preserves exact portable and explicit-node args/env without cua_repl or stale_fallback',
+      [piAfterInstall.portable, piAfterInstall['explicit-node'], 'cua_repl' in piAfterInstall, 'stale_fallback' in piAfterInstall],
+      [
+        { type: 'stdio', command: 'sample-stdio', args: ['--format', 'json'], env: { MODE: 'sample' } },
+        { type: 'stdio', command: 'node', args: ['/opt/synthetic/mcp-server.mjs', '--stdio'], env: { NODE_ENV: 'production' } },
+        false, false,
+      ]);
+
+    // 2. Connections page: pre-existing bare Node is visible outside Local fold as Incomplete entry, stray bare Node as Not taken in.
+    await a.click('#nav-mcpsignin');
+    await until(() => a.exists('#server-legacy_bare'), 'legacy_bare visible directly on Connections');
+    const legacyText = await a.text('#server-legacy_bare');
+    const strayText = await a.text('#server-stray_bare');
+    check('recorded bare Node shows Incomplete entry with reason and no Check button',
+      legacyText.includes('Incomplete entry') && legacyText.includes('bare node') && !(await a.exists('#connection-check-pi-cli-legacy_bare')));
+    check('unmanaged bare Node shows Not taken in with next-step hint and does not say Can’t read Pi',
+      strayText.includes('Not taken in') && strayText.includes('bare node') && strayText.includes('Fix or remove it in Pi') && !strayText.includes('Can’t read Pi'));
+    check('Check Pi on healthy sibling is disabled while incomplete bare Node entries are active in Pi',
+      await a.run('!!document.querySelector("#connection-check-pi-cli-health_http")?.disabled'));
+    check('Visible paused-checks band explains why Pi check is held back',
+      (await a.text('#signin-launch-blocked'))?.includes('Pi'));
+    await snap('connections-broken');
+
+    // Turning legacy_bare Off via the real switch id removes bare Node from Pi cleanly while keeping portable & explicit-node intact.
+    await a.click(`#${rowPart('switch', 'mcp', 'legacy_bare')}`);
+    await done();
+    const piAfterOff = JSON.parse(readFileSync(join(home, '.pi/agent/mcp.json'), 'utf8')).mcpServers;
+    same('turning legacy_bare Off removes it from Pi without touching healthy siblings',
+      ['legacy_bare' in piAfterOff, 'portable' in piAfterOff, 'explicit-node' in piAfterOff],
+      [false, true, true]);
+
+    // Remove the unmanaged stray_bare entry from Pi's settings file (following the UI hint) and Refresh -> Check Pi unlocks.
+    delete piAfterOff.stray_bare;
+    writeFileSync(join(home, '.pi/agent/mcp.json'), JSON.stringify({ mcpServers: piAfterOff }, null, 2));
+    await a.click('#header-refresh');
+    await done();
+    await until(() => a.run('!document.querySelector("#connection-check-pi-cli-health_http")?.disabled'), 'Check Pi unlocked once broken entries removed');
+
+    // 3. Saved status persists on Connected, then clears when Pi subsequently returns a Node SyntaxError.
+    const piKept = () => {
+      const kept = JSON.parse(readFileSync(join(data, 'app-settings.json'), 'utf8')).signinKept ?? {};
+      return Object.values(kept).flat().filter(rec => rec.tool === 'pi-cli');
+    };
+    await a.click('#connection-check-pi-cli-health_http');
+    await until(async () => (await a.text('#connection-result-pi-cli-health_http'))?.includes('Connected'), 'health_http Connected');
+    await until(() => piKept().some(rec => rec.outcome === 'connected'), 'Connected status persisted to app-settings.json');
+    writeFileSync(piMode, 'syntax-error');
+    await a.click('#connection-check-pi-cli-health_http');
+    await until(async () => (await a.text('#connection-result-pi-cli-health_http'))?.includes('SyntaxError'), 'Pi SyntaxError shown');
+    await until(() => piKept().length === 0, 'failed unreadable Pi check clears persisted Connected record from app-settings.json');
+    same('No page errors in MCP launch guards flow', a.pageErrors, []);
   } finally { await a.quit(); }
 }
 
@@ -44341,7 +44501,7 @@ const groups = [
     sessionStripFlow, hookRunFlow, toolPageOffFlow, fromFlow, claudeWholeFlow],
   [releasedStartupFlow, updateFlow, otherAppsFlow, rowsKeepTheirPlacesFlow, headerResultFlow, pluginUpdatesFlow, pluginTextFlow, ownPartsFlow, overviewFlow, searchFlow, sessionsFlow, keepSessionCostsFlow, sessionsWeekFlow],
   [fewToolsFlow, openCodeFlow, antigravityFlow, freedOtherWaysFlow, thisMacTakeOverFlow, pluginJourneyFlow, pluginSwitchFlow, pluginBulkResultFlow, pluginPageSaysLessFlow, pluginItemSwitchesFlow, pluginRecordHoldsFlow, renamedSkillFlow, profilePluginsFlow, stillLoadsFlow, sameNamePluginFlow, sourcesFlow, draftFlow, sharedInstructionsFlow, sharedCopiesFlow, syncEverythingFlow, staleFlow, clickReadsFlow],
-  [shellFlow, backFlow, backPlaceFlow, libraryLinesFlow, pluginAloneFlow, tabWholeTurnFlow, takeApartFlow, harnessFlow, manageFlow, arrivalFlow, otherBuildFlow, listDiffersFlow, repoBaseFlow, usageFlow, mcpConnectionsFlow, mcpSigninFlow, mcpSigninPiOpenCodeFlow, firstSetupFlow, skillFileFlow, crashFlow],
+  [shellFlow, backFlow, backPlaceFlow, libraryLinesFlow, pluginAloneFlow, tabWholeTurnFlow, takeApartFlow, harnessFlow, manageFlow, arrivalFlow, otherBuildFlow, listDiffersFlow, repoBaseFlow, usageFlow, mcpConnectionsFlow, mcpLaunchGuardsFlow, mcpSigninFlow, mcpSigninPiOpenCodeFlow, firstSetupFlow, skillFileFlow, crashFlow],
 ];
 // crashFlow needs a home the app writes, and a round to kill in.
 const runs = flow => flow !== crashFlow || (canWriteRealHome && crashRounds > 0);

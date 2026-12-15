@@ -3882,6 +3882,8 @@ export function serverPlacement(row: ItemRow | PluginRow, choosing: boolean, cho
       wholeTurn(through) || tool === 'copilot-cli' ? h('span', {}, clickWords(through)) : null, pluginItemSwitch(through, row));
     if (isPluginRow(row)) return null;
     if (row.getsWithPlugin?.includes(tool) || throughPluginHere(row, tool)) return h('span.connection-placement', {}, 'Managed by plugin');
+    // Connections already draws the per-entry "Not taken in" status and reason on this tool's line; don't duplicate it as "Can’t read".
+    if (row.unseen?.[tool] && row.namedIn?.includes(tool) && !state.home?.mcp.unread?.includes(tool)) return null;
     const canClear = tool === 'copilot-cli' && !!copilotClearName(row);
     const quiet = lib.say.quietState(row, item, tool, names[tool], row.ownPart?.[tool], canClear);
     const action = libraryHarnessSwitch(t, lib, row, tool, quiet);

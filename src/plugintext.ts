@@ -64,15 +64,15 @@ const MOST_ENTRIES = 20_000, MOST_FILES = 2_000, MOST_READ = 32 * 1024 * 1024, G
 /** What a server says it can do, in a packet Git received (its trace names the program that received it): v2's `fetch=` values, or v0's list after the first ref's NUL. */
 const CAPABILITIES = /^.*packet:\s+\S+< (?:fetch=(.*)|[0-9a-f]{40,64} \S+\\0(.*))$/m;
 /** The files a plugin's own lists are in: fetched first, with the links, since they name the rest. */
-const MANIFESTS = ['.claude-plugin/plugin.json', '.mcp.json'];
+const MANIFESTS = ['.claude-plugin/plugin.json', '.codex-plugin/plugin.json', '.mcp.json'];
 
 const textKey = (source: string, plugin: string) => `${sourceKey(source)}\u0000${plugin}`;
 type Remote = NonNullable<CatalogPlugin['remote']>;
 /** One fetch per repository and pin (unpinned: per ref), shared by the plugins in it. */
 const fetchKey = ({ url, sha, ref }: Remote) => `${url}\u0000${sha ?? `@${ref ?? ''}`}`;
 /** What chooses a plugin's files in its repository: the repository, folder, ref and pin, and the lists its marketplace entry gives. */
-const fromOf = (remote: Remote, entry: Record<string, unknown>) =>
-  JSON.stringify([remote.url, remote.path, remote.ref ?? '', remote.sha ?? '', entry.skills ?? null, entry.agents ?? null, entry.mcpServers ?? null]);
+const fromOf = (remote: Remote, entry: Record<string, unknown>, codexOnly = false) =>
+  JSON.stringify([remote.url, remote.path, remote.ref ?? '', remote.sha ?? '', entry.skills ?? null, entry.agents ?? null, entry.mcpServers ?? null, codexOnly]);
 
 /** A plugin's items as kept, from what the reader found. */
 const itemsOf = (parts: Pick<PluginContents, 'skills' | 'agents' | 'mcpServers'>): PluginTextItem[] => [
@@ -84,7 +84,7 @@ const itemsOf = (parts: Pick<PluginContents, 'skills' | 'agents' | 'mcpServers'>
 // ---------- What the listed marketplaces hold ----------
 
 /** A plugin of a listed marketplace that can be read: kept in its marketplace (`items`, read with its catalog) or in another repository (`remote`). */
-interface Wanted { key: string; source: string; marketName: string; plugin: string; items?: PluginTextItem[]; remote?: Remote; entry?: Record<string, unknown>; from?: string }
+interface Wanted { key: string; source: string; marketName: string; plugin: string; items?: PluginTextItem[]; remote?: Remote; entry?: Record<string, unknown>; from?: string; codexOnly?: boolean }
 /** The marketplaces listed in the open home (marketplaces.ts listings), and whether every list they come from could be read. */
 export interface Listed { sources: string[]; complete: boolean }
 /**
@@ -107,7 +107,7 @@ async function readListing(dataDir: string, { sources, complete }: Listed): Prom
       // Its `source` names the repository, not a path in it (as marketplaces.ts locate reads it).
       const { source: _where, ...entry } = plugin.entry ?? {};
       if (plugin.folder && plugin.contents) listing.wanted.set(key, { ...named, items: itemsOf(plugin.contents) });
-      else if (!plugin.folder && plugin.remote) listing.wanted.set(key, { ...named, remote: plugin.remote, entry, from: fromOf(plugin.remote, entry) });
+      else if (!plugin.folder && plugin.remote) listing.wanted.set(key, { ...named, remote: plugin.remote, entry, from: fromOf(plugin.remote, entry, !!catalog.codexOnly), ...(catalog.codexOnly ? { codexOnly: true } : {}) });
     }
   }
   return listing;
@@ -192,7 +192,8 @@ function inTree(laid: Laid, first: Map<string, Buffer>, path: string, hops = 0):
 
 /** The files the reader names in the laid-out folder (skills', agents', and each server file its manifest names, whatever the suffix), by tree path and blob (inTree). */
 async function chooseFiles(laid: Laid, first: Map<string, Buffer>): Promise<Map<string, string> | string> {
-  const named = await searchedParts(laid.folder, laid.want.entry ?? {}, laid.folder);
+  const readAs = laid.want.codexOnly ? { mcpCodexOnly: true } : {};
+  const named = await searchedParts(laid.folder, laid.want.entry ?? {}, laid.folder, readAs);
   const files = [...named.skills.map(part => join(part.path, 'SKILL.md')), ...named.agents.map(part => part.path), ...named.serverFiles.map(file => relative(laid.folder, file))];
   if (files.length > MOST_FILES) return `${laid.want.plugin}: more than ${MOST_FILES} files to read.`;
   const chosen = new Map<string, string>();
@@ -267,7 +268,8 @@ async function fetchRepository(fetch: Fetch, stage: string, signal: AbortSignal)
     const items = new Map<string, PluginTextItem[]>();
     for (const [one, files] of chosen) {
       for (const [name, id] of files) await putInside(one.folder, name, second.get(id) ?? Buffer.alloc(0));
-      items.set(one.want.key, itemsOf(await searchedParts(one.folder, one.want.entry ?? {}, one.folder)));
+      const readAs = one.want.codexOnly ? { mcpCodexOnly: true } : {};
+      items.set(one.want.key, itemsOf(await searchedParts(one.folder, one.want.entry ?? {}, one.folder, readAs)));
     }
     return { commit, items, problems };
   } catch (error) {

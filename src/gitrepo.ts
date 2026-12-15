@@ -192,7 +192,9 @@ type Side = Map<string, SideItem>;
 function parseServer(name: string, text: string): NeutralServer | undefined {
   try {
     const raw = JSON.parse(text.replace(/^﻿/, ''));
-    return raw && typeof raw === 'object' && !Array.isArray(raw) ? fromJson(name, 'claude-cli', '', raw).server : undefined;
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+    const entry = fromJson(name, 'claude-cli', '', raw);
+    return entry.rawProblem ? undefined : entry.server;
   } catch { return undefined; }
 }
 

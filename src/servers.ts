@@ -37,7 +37,7 @@ import { agreedFoundHash, copiesOf, foundFacts, lookFor, problemPathsOf, restore
 import type { Disk, Kind, KindLibrary, Look, PassOptions, Wanted } from './librarypass.ts';
 import { libraryWords } from './libraryrow.ts';
 import { mergeServer } from './merge.ts';
-import { cannotHold, editEntry, entryText, fromJson, mcpFile, ownPartOf, readTool, recoverSettings, SERVER_PARTS, serverHash, type McpEntry, type NeutralServer } from './mcp.ts';
+import { cannotHold, editEntry, entryText, fromJson, launchProblem, mcpFile, ownPartOf, readTool, recoverSettings, SERVER_PARTS, serverHash, type McpEntry, type NeutralServer } from './mcp.ts';
 import { copilotDisabledServers, mcpDisabled, mcpSwitchPath, readMcpSwitches, withMcpSwitch } from './mcpswitch.ts';
 import { readPluginItems } from './pluginitems.ts';
 import { partsHolding, pluginHolds, type ThroughWhichPlugin } from './plugins.ts';
@@ -66,6 +66,8 @@ interface ServerDisk extends Disk<McpEntry> {
   unseenNames: Map<string, string>;
   /** By key, each tool whose settings hold such a name: the file panel reads the entry there (LibraryFacts namedIn). */
   namedIn: Map<string, Set<HarnessId>>;
+  /** By key, each tool whose settings hold an enabled incomplete entry not taken in (LibraryFacts incomplete). */
+  incomplete: Map<string, Set<HarnessId>>;
   /** The plugin a tool has a server through, if it has one (librarypass.ts Disk.viaPlugin; only the same server: serversThroughPlugins). */
   viaPlugin: ThroughWhichPlugin;
   /** Each tool's own switch file for servers, read once (mcpswitch.ts). */
@@ -79,7 +81,7 @@ type ServerLook = Look<NeutralServer, McpEntry, ServerDisk>;
 /** Reads each managed tool's settings file; `library`: the pass's record, which says what a plugin's server is linked to. */
 async function readDisk(context: ShareContext, managed: HarnessId[], library: KindLibrary): Promise<ServerDisk> {
   const disk: ServerDisk = {
-    byKey: new Map(), unseen: new Map(), locked: new Map(), problems: [], problemPaths: new Map(), unreadPaths: new Map(), shapes: new Map(), unseenNames: new Map(), namedIn: new Map(), switchedOff: new Map(),
+    byKey: new Map(), unseen: new Map(), locked: new Map(), problems: [], problemPaths: new Map(), unreadPaths: new Map(), shapes: new Map(), unseenNames: new Map(), namedIn: new Map(), incomplete: new Map(), switchedOff: new Map(),
     viaPlugin: await serversThroughPlugins(context, managed, library.items), switches: await readMcpSwitches(context, managed), linked: await pluginHolds(context, managed, 'mcp'),
     held: (item, tool) => {
       const linked = disk.linked(item, tool);
@@ -88,10 +90,22 @@ async function readDisk(context: ShareContext, managed: HarnessId[], library: Ki
       const given = disk.viaPlugin(item, tool);
       if (given) return { why: throughPlugin(tool, given, 'MCP server'), anotherWay: true };
       const why = cannotTake(disk, item, tool);
+      // If a pre-existing broken entry was already applied in this tool and removed from disk by hand, let copyRead see its absence instead of wedging it as held.
+      if (why && item.applied?.[tool] !== undefined && !disk.byKey.get(item.key)?.[tool]) {
+        const shape = item.hash ? disk.shapes.get(item.hash) : undefined;
+        if (shape && launchProblem(shape)) return undefined;
+      }
       return why ? { why } : undefined;
     },
     // A tool that can't hold the current version (an SSE server, in Codex), or gets a plugin's server only with the plugin, keeps the entry it has.
-    refuses: (item, tool) => { const linked = disk.linked(item, tool); return linked && !linked.anotherWay ? linked.why : cannotTake(disk, item, tool); },
+    // Exception: if the recorded current version itself has a launchProblem and the user manually repaired the copy on disk into a valid entry, let copyRead take the repair in.
+    refuses: (item, tool) => {
+      const linked = disk.linked(item, tool);
+      if (linked && !linked.anotherWay) return linked.why;
+      const here = disk.byKey.get(item.key)?.[tool], current = item.hash ? disk.shapes.get(item.hash) : undefined;
+      if (here && current && launchProblem(current) && here.hash !== item.hash && !cannotHold(tool, here.server)) return undefined;
+      return cannotTake(disk, item, tool);
+    },
   };
   for (const tool of managed) {
     const read = await readTool(context, tool), file = mcpFile(context, tool);
@@ -109,8 +123,22 @@ async function readDisk(context: ShareContext, managed: HarnessId[], library: Ki
     const seen = new Map<string, McpEntry>();
     for (const entry of read.entries) {
       const key = itemKey(entry.name);
-      const why = entry.hostBound ?? (seen.has(key) || disk.unseen.has(`${tool}:${key}`) ? twice : undefined);
-      if (why) notTaken(entry.name, why); else seen.set(key, entry);
+      const item = library.items[key];
+      const recordedSame = !!item && !item.deleted && (item.hash === entry.hash || item.applied[tool] === entry.hash);
+      const problem = launchProblem(entry.server);
+      const why = entry.rawProblem
+        ?? (!recordedSame ? (entry.hostBound ?? problem) : undefined)
+        ?? (seen.has(key) || disk.unseen.has(`${tool}:${key}`) ? twice : undefined);
+      if (why) {
+        notTaken(entry.name, why);
+        // Only genuinely malformed or unlaunchable entries block local-spawning checks and advise editing settings;
+        // valid host-owned .app servers (e.g., Xcode mcpbridge, ChatGPT node_repl) stay untouched without blocking Check.
+        if (entry.rawProblem || (!entry.hostBound && problem)) {
+          const swFile = disk.switches.get(tool);
+          const offHere = !!swFile && !swFile.problem && mcpDisabled(tool, swFile.text, entry.name);
+          if (!offHere) disk.incomplete.set(key, (disk.incomplete.get(key) ?? new Set<HarnessId>()).add(tool));
+        }
+      } else seen.set(key, entry);
     }
     // A name seen twice is unseen for both entries.
     for (const [key, entry] of seen) if (!disk.unseen.has(`${tool}:${key}`)) disk.byKey.set(key, { ...disk.byKey.get(key), [tool]: entry });
@@ -144,7 +172,8 @@ const cannotTake = (disk: ServerDisk, item: Wanted, tool: HarnessId) => {
 const serversThroughPlugins = (context: ShareContext, tools: HarnessId[], items: Record<string, LibraryItem>): Promise<ThroughWhichPlugin> =>
   partsHolding(context, tools, 'mcp', items, (key, part) => {
     const fields = part.text === undefined ? undefined : record(JSON.parse(part.text));
-    return fields && fromJson(part.name ?? key, 'claude-cli', '', fields).hash;
+    const parsed = fields && fromJson(part.name ?? key, 'claude-cli', '', fields);
+    return parsed && !parsed.rawProblem ? parsed.hash : undefined;
   });
 
 // ---------- The servers' Kind ----------
@@ -276,8 +305,8 @@ async function copilotStandaloneEntry(context: ShareContext, norm: string, label
   if (read.problem) return { stopped: read.problem };
   const matches = read.entries.filter(entry => itemKey(entry.name) === norm);
   const entry = matches.length === 1 && !(read.invalid ?? []).some(name => itemKey(name) === norm) ? matches[0] : undefined;
-  if (!entry || entry.hostBound || (expectedName !== undefined && entry.name !== expectedName)) {
-    return { stopped: entry?.hostBound ?? `Copilot CLI has no matching standalone entry for ${label} now. Nothing was changed.` };
+  if (!entry || entry.rawProblem || entry.hostBound || (expectedName !== undefined && entry.name !== expectedName)) {
+    return { stopped: entry?.rawProblem ?? entry?.hostBound ?? `Copilot CLI has no matching standalone entry for ${label} now. Nothing was changed.` };
   }
   return { entry };
 }
@@ -425,12 +454,16 @@ export async function serversView(context: ShareContext, tools: HarnessId[], not
 }
 
 /** One entry as the page shows it (types.ts ToolCopy): the copy question quotes its summary; `ownPart` names its own fields. */
-const toolCopy = (entry: McpEntry): ToolCopy => ({
-  hash: entry.hash, directory: entry.file, rootLabel: toolName(entry.tool), lines: 0, modified: '', summary: summary(entry.server), writable: true,
-  folder: entry.name, ownPart: Object.keys(entry.extras).filter(key => !key.startsWith('#')).map(key => key.replace(/^\[(.*)\]$/, '$1')), ownHash: sha256(ownPartOf(entry)),
-  transport: entry.server.transport,
-  ...(entry.server.transport !== 'stdio' ? { remoteUrl: !!entry.server.url?.trim() && !entry.server.command } : {}),
-});
+const toolCopy = (entry: McpEntry): ToolCopy => {
+  const problem = launchProblem(entry.server);
+  return {
+    hash: entry.hash, directory: entry.file, rootLabel: toolName(entry.tool), lines: 0, modified: '', summary: summary(entry.server), writable: true,
+    folder: entry.name, ownPart: Object.keys(entry.extras).filter(key => !key.startsWith('#')).map(key => key.replace(/^\[(.*)\]$/, '$1')), ownHash: sha256(ownPartOf(entry)),
+    transport: entry.server.transport,
+    ...(entry.server.transport !== 'stdio' ? { remoteUrl: !!entry.server.url?.trim() && !entry.server.command } : {}),
+    ...(problem ? { launchProblem: problem } : {}),
+  };
+};
 
 /**
  * One server's row: what each managed tool holds and, for a server in the library, what the next pass does in each (`plan`,
@@ -475,5 +508,6 @@ async function rowFacts(look: ServerLook, key: string, item: LibraryItem | undef
     ...some('plugin', plugin), ...some('unseen', unseen), ...some('switchedOff', switchedOff), ...some('switchProblem', switchProblem),
     ...(copilotName ? { copilotName } : {}), ...(copilotOff ? { copilotOff } : {}), ...(copilotCleared ? { copilotCleared } : {}), ...(shape ? { transport: shape.transport } : {}),
     ...(fromSource ? { fromSource } : {}), ...(disk.namedIn.has(key) ? { namedIn: [...disk.namedIn.get(key)!] } : {}),
+    ...(disk.incomplete.has(key) ? { incomplete: [...disk.incomplete.get(key)!] } : {}),
   };
 }

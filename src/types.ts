@@ -473,6 +473,8 @@ export interface ToolCopy {
   transport?: NeutralServer['transport'];
   /** MCP servers: for a remote copy, whether it has a non-empty URL and no local command (copilotmcp.ts copilotScope). */
   remoteUrl?: boolean;
+  /** MCP servers: why this tool's copy cannot launch as configured (mcp.ts launchProblem: bare interpreter, host-bound runtime, unresolved host template). */
+  launchProblem?: string;
 }
 
 /** The plugin a tool has an item through: its name, the marketplace as that tool added it, and the installed copy's version. `off`: turned off there. */
@@ -1432,6 +1434,8 @@ export interface LibraryFacts {
   copilotCleared?: string;
   /** MCP servers: the tools whose settings name it in an entry never taken in, so no copy (servers.ts readDisk notTaken): the file panel reads it. */
   namedIn?: HarnessId[];
+  /** MCP servers: the tools where this server has an enabled incomplete/bare-Node entry not taken in (servers.ts readDisk). */
+  incomplete?: HarnessId[];
   /** Skills, found: each read copy's folder content hash by its real directory (own and outside copies), for deduplication and reload detection. */
   folderHashes?: Record<string, string>;
   /**
