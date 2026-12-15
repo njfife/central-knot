@@ -11,7 +11,8 @@ import { dayAndTime } from '../src/model.ts';
 import { resetPageData } from '../src/pagedata.ts';
 import type { ShareContext } from '../src/share.ts';
 import { applySkills, skillsView } from '../src/skills.ts';
-import type { AppPreferences, HarnessId, HistoryDays, HistoryEvent, HistoryWindowSaved, HomeView, PluginTextView, PluginUpdatesView } from '../src/types.ts';
+import type { AppPreferences, HarnessId, HistoryDays, HistoryEvent, HistoryWindowSaved, HomeView, LogTail, PluginTextView, PluginUpdatesView } from '../src/types.ts';
+import { analyzeLog } from '../src/logview.ts';
 import { findById, findNode, installDom, textOf, type FakeNode } from './domstub.ts';
 
 // preload.ts registers both the Library and Settings subscribers, in either module initialization order.
@@ -32,6 +33,7 @@ let historyFails = false;
 let nextHome: HomeView | undefined;
 let undoAddedImpl: ((...call: unknown[]) => Promise<unknown>) | undefined;
 let refreshHome: HomeView | undefined;
+let readLogImpl: (count: number) => Promise<LogTail> = async () => ({ lines: [], earlier: 0, analysis: analyzeLog([]) });
 const undoCalls: unknown[][] = [];
 const applySkillCalls: unknown[][] = [];
 const fileReads: unknown[][] = [];
@@ -47,6 +49,7 @@ let settings: AppPreferences = {
 
 const api = {
   getSettings: async () => ({ ...settings }),
+  readLog: (count: number) => readLogImpl(count),
   setHistoryDays: (days: HistoryDays) => saveHistoryImpl(days),
   setPluginText: (on: boolean) => setPluginTextImpl(on),
   history: async () => { historyReads++; return historyFails ? null : { events: historyEvents, days: settings.historyDays }; },
@@ -1430,4 +1433,159 @@ test('Combined same-home look without a pass keeps the last instruction facts, a
     setHome(makeHome({ home: '/tmp/other-fixture' }), { reload: false });
     assert.equal(state.home?.instructionScope, undefined);
   } finally { state.home = prior; }
+});
+
+test('Settings Log groups repeated failures, separates search-match pagination from Show all, uses status count, omits misleading cause pill, and resets cleanly', async () => {
+  const savedRead = readLogImpl;
+  try {
+    // 30 repos in Xcode group: 26 match "match-" and 4 are "other-"; plus ambiguous no-access, stack-trace error, and warning.
+    const xcodeLines = [
+      ...Array.from({ length: 26 }, (_, i) => `2026-12-15T10:00:${String(i).padStart(2, '0')}.000Z plugin text: https://github.com/acme/match-${i}.git at main: Git is blocked until you accept the Xcode license agreement. [Checking server capabilities] Tried again in 10 minutes. [ck op=plugin-text status=failed severity=error cause=xcode-license repo=https://github.com/acme/match-${i}.git ref=main step=probe retry_min=10]`),
+      ...Array.from({ length: 4 }, (_, i) => `2026-12-15T10:01:${String(i).padStart(2, '0')}.000Z plugin text: https://github.com/acme/other-${i}.git at main: Git is blocked until you accept the Xcode license agreement. [Checking server capabilities] Tried again in 10 minutes. [ck op=plugin-text status=failed severity=error cause=xcode-license repo=https://github.com/acme/other-${i}.git ref=main step=probe retry_min=10]`),
+    ];
+    const allLines = [
+      ...xcodeLines,
+      '2026-12-15T10:01:10.000Z plugin text: https://github.com/sumup/sumup-skills.git at main: No access, or no repository there: the server doesn’t say which. [ck op=plugin-text status=failed severity=error cause=no-access repo=https://github.com/sumup/sumup-skills.git ref=main step=probe]',
+      '2026-12-15T10:01:30.000Z request sync:apply failed: Error: ENOENT',
+      '    at applySkills (/app/dist/main.cjs:12:3)',
+      '2026-12-15T10:02:00.000Z plugin updates: stopped: Automatic sync is off.',
+      '2026-12-15T10:12:00.000Z plugin text: recovered https://github.com/acme/match-0.git at main: read 1 of 1 plugin. [ck op=plugin-text status=recovered repo=https://github.com/acme/match-0.git ref=main read=1 of=1 plugins=a]',
+      ...Array.from({ length: 220 }, (_, i) => `2026-12-15T10:13:${String(i % 60).padStart(2, '0')}.000Z plugin text: https://github.com/ok/repo-${i}.git at main: read 1 of 1 plugin. [ck op=plugin-text status=ok repo=https://github.com/ok/repo-${i}.git ref=main read=1 of=1 plugins=p]`),
+    ];
+    readLogImpl = async count => ({
+      lines: allLines.slice(-count),
+      earlier: Math.max(0, allLines.length - count),
+      analysis: analyzeLog(allLines),
+    });
+
+    draw();
+    findById(rendered, 'show-log')!.click();
+    for (let round = 0; round < 5; round++) await new Promise(resolve => setImmediate(resolve));
+
+    // Opens in Summary mode with all 4 groups discoverable despite 220 trailing success lines.
+    assert.equal(findById(rendered, 'log-view-summary')?.attrs['aria-pressed'], 'true');
+    assert.equal(findById(rendered, 'log-text'), undefined);
+    const groupsEl = findById(rendered, 'log-groups');
+    assert.ok(groupsEl);
+    assert.equal(groupsEl.children.length, 4);
+    assert.match(textOf(findById(rendered, 'log-window-note')), /Analyzed all 255 lines/);
+    // Card .log-op pill stays neutral ("plugin text") and never prints misleading "no access" code slug.
+    const noAccessCard = groupsEl.children.find(c => textOf(c).includes('No access, or no repository there'))!;
+    assert.equal(textOf(findNode(noAccessCard, el => el.classList.contains('log-op'))), 'plugin text');
+    // Closed toggle omits dangling aria-controls.
+    const firstToggle = findNode(groupsEl, el => el.id.startsWith('log-group-toggle-'))!;
+    assert.equal(firstToggle.attrs['aria-controls'], undefined);
+
+    // Searching "match-" matches 26 of 30 repos, updates role="status" #log-find-count, and paginates at 25.
+    const findEl = findById(rendered, 'log-find') as FakeNode & { oninput?: (event: unknown) => void };
+    findEl.oninput?.({ target: { value: 'match-' } });
+    assert.equal(findById(rendered, 'log-groups')?.children.length, 1);
+    assert.equal(textOf(findById(rendered, 'log-find-count')), '1 of 4');
+    assert.equal(findById(rendered, 'log-find-count')?.attrs.role, 'status');
+    const moreBtn = findNode(findById(rendered, 'log-groups'), el => el.id.startsWith('log-group-more-'))!;
+    const groupId = moreBtn.id.slice('log-group-more-'.length);
+    assert.equal(textOf(moreBtn), 'Show all 26 matches');
+    assert.equal(textOf(findById(rendered, `log-group-all-${groupId}`)), 'Show all 30 repositories');
+
+    // Clicking "Show all 26" reveals ALL 26 matching repos (NOT the 4 unmatched "other-" repos!) and focuses row 26.
+    moreBtn.click();
+    const after26 = textOf(findById(rendered, 'log-groups'));
+    assert.match(after26, /acme\/match-0/);
+    assert.doesNotMatch(after26, /acme\/other-0/);
+    assert.equal(findById(rendered, `log-repo-${groupId}-25`)?.focused, 1);
+
+    // Clicking "Show all 30" then reveals all 30 repos (including other-0) and moves focus to #log-group-toggle-<id>.
+    findById(rendered, `log-group-all-${groupId}`)!.click();
+    assert.match(textOf(findById(rendered, 'log-groups')), /acme\/other-0/);
+    assert.equal(findById(rendered, `log-group-toggle-${groupId}`)?.focused, 1);
+
+    // Collapse while still searching, then clear search -> group stays collapsed (no pop-open quirk).
+    findById(rendered, `log-group-toggle-${groupId}`)!.click();
+    findById(rendered, 'log-find-clear')!.click();
+    assert.equal(findById(rendered, `log-group-body-${groupId}`), undefined);
+    assert.equal(findById(rendered, 'log-groups')?.children.length, 4);
+
+    // Refresh keeps active filters and mode.
+    const st = findById(rendered, 'log-filter-status') as FakeNode & { onchange?: (event: unknown) => void };
+    st.onchange?.({ target: { value: 'logged' } });
+    assert.equal(findById(rendered, 'log-groups')?.children.length, 2);
+    assert.equal(textOf(findById(rendered, 'log-find-count')), '2 of 4');
+    findById(rendered, 'log-refresh')!.click();
+    for (let round = 0; round < 5; round++) await new Promise(resolve => setImmediate(resolve));
+    assert.equal(findById(rendered, 'log-groups')?.children.length, 2);
+
+    // Warning severity + Resolved status triggers empty filter state with Clear filters.
+    const sev = findById(rendered, 'log-filter-severity') as FakeNode & { onchange?: (event: unknown) => void };
+    sev.onchange?.({ target: { value: 'warning' } });
+    assert.equal(findById(rendered, 'log-groups')?.children.length, 1);
+    (findById(rendered, 'log-filter-status') as FakeNode & { onchange?: (event: unknown) => void }).onchange?.({ target: { value: 'resolved' } });
+    assert.ok(findById(rendered, 'log-clear-filters'));
+    findById(rendered, 'log-clear-filters')!.click();
+    assert.equal(findById(rendered, 'log-groups')?.children.length, 4);
+
+    // Non-repo stack-trace group expands with selectable detail <pre id="log-group-detail-...">.
+    const detailToggle = findNode(findById(rendered, 'log-groups'), el => el.id.startsWith('log-group-toggle-') && textOf(el).includes('details'))!;
+    detailToggle.click();
+    const detailPre = findNode(findById(rendered, 'log-groups'), el => el.id.startsWith('log-group-detail-'));
+    assert.ok(detailPre && textOf(detailPre).includes('applySkills'));
+
+    // Switch to Raw log shows last 200 lines and Show 55 earlier lines.
+    findById(rendered, 'log-view-raw')!.click();
+    assert.equal(findById(rendered, 'log-view-raw')?.attrs['aria-pressed'], 'true');
+    assert.ok(findById(rendered, 'log-text'));
+    assert.equal(textOf(findById(rendered, 'log-earlier')), 'Show 55 earlier lines');
+
+    // Hide log resets mode, filters and expand state on re-open.
+    findById(rendered, 'log-foot-show-log')!.click();
+    assert.equal(findById(rendered, 'setting-log-lines'), undefined);
+    findById(rendered, 'show-log')!.click();
+    for (let round = 0; round < 5; round++) await new Promise(resolve => setImmediate(resolve));
+    assert.equal(findById(rendered, 'log-view-summary')?.attrs['aria-pressed'], 'true');
+    assert.equal(textOf(findById(rendered, 'log-find-count')), '');
+    assert.equal(findById(rendered, `log-group-body-${groupId}`), undefined);
+
+    // Failed async Refresh does NOT steal focus if focus moved outside the log while readLog was pending!
+    let rejectSlow!: (err: Error) => void;
+    readLogImpl = () => new Promise<LogTail>((_, reject) => { rejectSlow = reject; });
+    findById(rendered, 'log-refresh')!.focus();
+    findById(rendered, 'log-refresh')!.click();
+    findById(rendered, 'history-days')!.focus();
+    rejectSlow(new Error('EACCES'));
+    for (let round = 0; round < 5; round++) await new Promise(resolve => setImmediate(resolve));
+    assert.equal(findById(rendered, 'setting-log-lines'), undefined);
+    assert.equal(findById(rendered, 'show-log')?.focused, 0);
+
+    // Re-open, then failed Refresh while focus stays inside the log returns focus to #show-log.
+    readLogImpl = async count => ({ lines: allLines.slice(-count), earlier: Math.max(0, allLines.length - count), analysis: analyzeLog(allLines) });
+    findById(rendered, 'show-log')!.click();
+    for (let round = 0; round < 5; round++) await new Promise(resolve => setImmediate(resolve));
+    findById(rendered, 'log-refresh')!.focus();
+    readLogImpl = async () => { throw new Error('EACCES'); };
+    findById(rendered, 'log-refresh')!.click();
+    for (let round = 0; round < 5; round++) await new Promise(resolve => setImmediate(resolve));
+    assert.equal(findById(rendered, 'setting-log-lines'), undefined);
+    assert.equal(findById(rendered, 'show-log')?.focused, 1);
+
+    // Late readLog resolution after Hide log is ignored.
+    let resolveLate!: (tail: LogTail) => void;
+    readLogImpl = () => new Promise<LogTail>(resolve => { resolveLate = resolve; });
+    findById(rendered, 'show-log')!.click();
+    openSettings();
+    resolveLate({ lines: allLines.slice(-200), earlier: 55, analysis: analyzeLog(allLines) });
+    for (let round = 0; round < 5; round++) await new Promise(resolve => setImmediate(resolve));
+    assert.equal(findById(rendered, 'setting-log-lines'), undefined);
+
+    // Info-only log omits filter toolbar and offers #log-empty-raw.
+    const infoOnly = ['2026-12-15T10:00:00.000Z window created', '2026-12-15T10:00:01.000Z page loaded'];
+    readLogImpl = async () => ({ lines: infoOnly, earlier: 0, analysis: analyzeLog(infoOnly) });
+    findById(rendered, 'show-log')!.click();
+    for (let round = 0; round < 5; round++) await new Promise(resolve => setImmediate(resolve));
+    assert.equal(findById(rendered, 'log-find'), undefined);
+    assert.ok(findById(rendered, 'log-empty-raw'));
+    findById(rendered, 'log-empty-raw')!.click();
+    assert.ok(findById(rendered, 'log-text'));
+    findById(rendered, 'log-foot-show-log')!.click();
+  } finally {
+    readLogImpl = savedRead;
+  }
 });

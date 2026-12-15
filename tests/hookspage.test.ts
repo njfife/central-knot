@@ -737,6 +737,71 @@ test('Items 4, 5, 6, 7, 8, 9: Pi/OpenCode/unread View source, Codex hooks-off ga
       assert.equal(foldGroups[0]!.svgHtml.includes(icons.settings), true);
       assert.equal(foldGroups[1]!.svgHtml.includes(icons.puzzle), true);
     });
+
+    await t.test('Instruction hooks shows visible on-page scope with no hover needed across runnable, custom-folder, empty, limited-tool and loading states while keeping secondary help and run warning', async () => {
+      const { HOOKS_PAGE_SCOPE } = await import('../src/sessionhooks.ts');
+      const assertVisibleScope = (page: FakeNode, label: string) => {
+        const head = findById(page, 'hooks-head');
+        const scope = findById(page, 'hooks-scope');
+        assert.ok(head && scope, `${label}: renders visible #hooks-scope inside #hooks-head`);
+        assert.equal(head.children[0], scope, `${label}: #hooks-scope comes first inside #hooks-head`);
+        assert.equal(textOf(scope), HOOKS_PAGE_SCOPE, `${label}: shows exact scope wording`);
+        assert.equal(findAll(scope, n => n.attrs.role === 'tooltip' || n.classList.contains('info-card')).length, 0, `${label}: #hooks-scope is plain visible text, not a tooltip`);
+        assert.equal(findAll(page, n => n.attrs.role === 'tooltip' && !!findById(n, 'hooks-scope')).length, 0, `${label}: #hooks-scope is not nested inside any tooltip`);
+      };
+
+      // Runnable non-empty home: visible #hooks-scope + original #hooks-run-warn + secondary #hooks-info.
+      resetHome();
+      const copPrompt = { tool: 'copilot-cli', path: '/h/.copilot/copilot-instructions.md', exists: true, text: '', hash: 'c', readers: 'Copilot CLI', notes: [], versions: [],
+        ownHooks: [{ declaredIn: '/h/.copilot/hooks/p.json', event: 'userPromptSubmitted', at: 0, launch: { shell: './p.sh' } }] } as unknown as InstructionFile;
+      const agyFile = { tool: 'antigravity-cli', path: '/h/.gemini/antigravity/AGENTS.md', exists: true, text: '', hash: 'a', readers: 'Antigravity', notes: [], versions: [] } as unknown as InstructionFile;
+      state.home!.snapshots = [snap('claude-cli'), snap('copilot-cli'), snap('antigravity-cli')];
+      state.home!.sync.managed = ['claude-cli', 'copilot-cli', 'antigravity-cli'];
+      state.page = 'hooks' as any;
+      state.instructions.state = 'ready';
+      state.instructions.data = [claudeFile, copPrompt, agyFile];
+      rendered = hooksMod.hooksPage() as FakeNode;
+      assertVisibleScope(rendered, 'runnable home');
+      assert.ok(findById(rendered, 'hooks-run-warn'), 'runnable home keeps original #hooks-run-warn');
+      assert.ok(findById(rendered, 'hooks-info'), 'runnable home keeps secondary #hooks-info (?)');
+      assert.match(textOf(findById(rendered, 'hooks-info-card')), /Copilot CLI ignores what prompt hooks print\.$/);
+
+      // Non-actual custom folder: visible #hooks-scope + Can't be run here (?).
+      state.home!.mode = 'custom';
+      rendered = hooksMod.hooksPage() as FakeNode;
+      assertVisibleScope(rendered, 'custom folder');
+      assert.equal(textOf(findById(rendered, 'hooks-info')), 'Can’t be run here');
+
+      // Empty (no-hooks) state: visible #hooks-scope + empty line + secondary (?).
+      state.home!.mode = 'actual';
+      state.instructions.data = [{ ...claudeFile, ownHooks: [] }];
+      rendered = hooksMod.hooksPage() as FakeNode;
+      assertVisibleScope(rendered, 'empty state');
+      assert.match(textOf(rendered), /No hooks that can add text were found in this home\./);
+      assert.ok(findById(rendered, 'hooks-info'), 'empty state keeps secondary #hooks-info (?)');
+
+      // Limited tools (Pi-only & disabled Codex): visible #hooks-scope + What is listed here (?).
+      state.instructions.data = [piFile];
+      rendered = hooksMod.hooksPage() as FakeNode;
+      assertVisibleScope(rendered, 'Pi-only');
+      assert.equal(textOf(findById(rendered, 'hooks-info')), 'What is listed here');
+
+      state.home!.hooksDisabled = ['codex-cli'];
+      state.instructions.data = [codexOff];
+      rendered = hooksMod.hooksPage() as FakeNode;
+      assertVisibleScope(rendered, 'disabled Codex');
+
+      // Loading and failed states: visible #hooks-scope stays visible above Reading… / Hooks couldn’t be read.
+      state.instructions.data = undefined;
+      state.instructions.state = 'reading';
+      rendered = hooksMod.hooksPage() as FakeNode;
+      assertVisibleScope(rendered, 'reading state');
+      assert.match(textOf(rendered), /Reading…/);
+      state.instructions.state = 'failed';
+      rendered = hooksMod.hooksPage() as FakeNode;
+      assertVisibleScope(rendered, 'failed state');
+      assert.match(textOf(rendered), /Hooks couldn’t be read\./);
+    });
   } finally {
     delete apiHandlers.hookSource;
     setRenderer(() => {});

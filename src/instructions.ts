@@ -363,6 +363,10 @@ export async function applyBase(context: ShareContext, snapshots: Snapshot[], re
   const follows = request.all ?? (defaultAll && !!bound.length && bound.every(entry => request.tools.includes(entry.snapshot.harness)));
   const chosen = new Set(request.text.trim() ? bound.filter(entry => follows || request.tools.includes(entry.snapshot.harness)).flatMap(entry => readersOfFile(entry.snapshot.harness, entry.sameFile)) : []);
   if (Object.keys(request.seen).some(tool => !all.some(entry => entry.snapshot.harness === tool))) return baseChanged;
+  if (request.adopt && !chosen.has(request.adopt) && request.seen[request.adopt] && !bound.some(entry => entry.snapshot.harness === request.adopt)) {
+    const src = all.find(entry => entry.snapshot.harness === request.adopt);
+    return { stopped: `${src ? basename(src.path) : 'The source file'} could not be read, so nothing was saved.`, changed: true, written: [], left: [] };
+  }
   const files = await reviewedFiles(bound, request.seen);
   if ('changed' in files) return { stopped: `${basename(files.changed)} changed since the review, so nothing was saved.`, changed: true, written: [], left: [] };
   if (pass && (pass.draft() || all.some(({ snapshot, blocked }) => (follows || request.tools.includes(snapshot.harness))
@@ -395,7 +399,8 @@ export async function applyBase(context: ShareContext, snapshots: Snapshot[], re
       if (isChosen) result.left.push({ tool, why: 'edited' });
       continue;
     }
-    const planned = fileWithBase(text, request.text, { chosen: isChosen, held, action: baseAction(readers, request), own: draftedOwn(readers, request.own) });
+    const action = baseAction(readers, request);
+    const planned = fileWithBase(text, request.text, { chosen: isChosen, held, action, own: draftedOwn(readers, request.own) });
     if ('left' in planned) { result.left.push({ tool, why: 'edited' }); continue; }
     const { next } = planned;
     // Nothing to change, and a missing file is never created empty.
@@ -404,9 +409,10 @@ export async function applyBase(context: ShareContext, snapshots: Snapshot[], re
       // A failed write keeps the tool's records, so a retry still knows what Central Knot wrote and left there.
       try { await keepAndWrite(context.home, tool, path, next, current, pass?.outcome.trigger === 'catch-up'); }
       catch (error) {
-        // A failed keep-local must never be retried as an ordinary block replacement, erasing the added line.
-        if (pass?.outcome.trigger === 'keep' && pass.outcome.origins.includes(tool) && held.copy !== undefined)
-          list.restored![tool] = copyHash(held.copy);
+        // A failed keep-local or adoption write must never be retried as an ordinary block replacement, losing or duplicating lines.
+        if ((pass?.outcome.trigger === 'keep' && pass.outcome.origins.includes(tool) && held.copy !== undefined)
+          || (action === 'adopt' && isChosen))
+          for (const id of readers) list.restored![id] = held.copy === undefined ? '' : copyHash(held.copy);
         result.left.push({ tool, why: changedMeanwhile(error) ? 'edited' : 'failed' });
         continue;
       }

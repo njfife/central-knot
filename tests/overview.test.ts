@@ -112,13 +112,16 @@ test('one found skill, its tools’ history read with nothing to tell: the (?) s
     draw();
     assert.equal(textOf(findById(rendered, 'setup-question-title')), 'Sync skills, MCP servers and agents');
     assert.equal(textOf(findById(rendered, 'setup-yes')), 'Add found items automatically', 'the sync switch stays off');
+    assert.equal(findById(rendered, 'setup-yes')!.classList.contains('primary'), false, 'sync-off setup action is not primary');
     assert.equal(textOf(findById(rendered, 'setup-destinations')), 'All compatible tools · Claude Code and Codex Manage tools');
+    assert.equal(textOf(findById(rendered, 'setup-shared')), 'Shared instructions and plugins you turn on also default to all compatible managed tools, keeping existing exceptions. Tools you add later join automatically unless left out.');
     assert.equal(findById(rendered, 'setup-question-info')?.attrs['aria-label'], 'About Add found items automatically');
-    assert.equal(findById(rendered, 'setup-explanation'), undefined);
-    assert.equal(textOf(findById(rendered, 'setup-breakdown')), '1 of 1 ready to add');
+    assert.equal(textOf(findById(rendered, 'setup-now')), '1 of 1 ready to add (waits until sync runs).');
+    assert.equal(findById(rendered, 'setup-breakdown'), undefined);
+    assert.equal(textOf(findById(rendered, 'setup-future')), 'Turns on ‘Add found items automatically’: each Sync once adds any ready items then, and turning on Automatic sync adds items as they become ready, including in tools you add later (differing copies wait for your choice).');
     assert.equal(textOf(findById(rendered, 'overview-sync-off')), 'Automatic sync is off. If you choose ‘Add found items automatically’, nothing is added until you turn on Automatic sync or press Sync once.');
-    assert.equal(textOf(findById(rendered, 'setup-undo-note')), 'Includes new items and tools. You can undo this.');
-    assert.equal(textOf(findById(rendered, 'setup-question-info-card')), 'It goes to the tools that lack it and can take it. Items found later are added too; copies that differ wait for your choice. Undo takes back the items it added, but for any changed since.');
+    assert.equal(textOf(findById(rendered, 'setup-undo-note')), 'You can undo this.');
+    assert.equal(textOf(findById(rendered, 'setup-question-info-card')), 'The ready item goes to compatible managed tools that lack it. Undo takes back the items it added, but for any changed since.');
     assert.equal(textOf(findById(rendered, 'overview-skills-usage')), '');
     assert.equal(findById(rendered, 'overview-kept'), undefined);
     // Needs-resume line names the renamed setting in lowercase.
@@ -203,12 +206,12 @@ async function onCopies(run: (base: string) => Promise<void>, more?: (base: stri
 }
 
 test('Choose copies on the Overview: the walkthrough takes the line’s place, a copy’s file opens inside its question, a choice goes on to the next item’s latest copy, and the last chosen ends it, nothing waiting, the focus on the Overview’s button', () => onCopies(async () => {
-  assert.deepEqual([textOf(findById(rendered, 'setup-question-title')), textOf(findById(rendered, 'setup-explanation')), findById(rendered, 'setup-choosing'), textOf(findById(rendered, 'setup-breakdown')), !!findById(findById(rendered, 'setup-breakdown'), 'setup-choose'), textOf(findById(rendered, 'setup-question-info-card'))],
-    ['Sync skills, MCP servers and agents', 'None of the items found is ready to add now. You can add items yourself.', undefined, '2 items found · 2 need a copy choice Choose copies', true,
-      'Each item goes to the tools that lack it and can take it. Copies that differ wait for your choice. Undo takes back the items it added, but for any changed since; a copy you choose has its own Undo.']);
+  assert.deepEqual([textOf(findById(rendered, 'setup-question-title')), textOf(findById(rendered, 'setup-now')), findById(rendered, 'setup-choosing'), textOf(findById(rendered, 'setup-breakdown')), !!findById(findById(rendered, 'setup-breakdown'), 'setup-choose'), textOf(findById(rendered, 'setup-question-info-card'))],
+    ['Sync skills, MCP servers and agents', '0 of 2 ready to add; nothing is added now.', undefined, '2 need a copy choice Choose copies', true,
+      'Each item that becomes ready later goes to compatible managed tools that lack it. Undo takes back the items it added, but for any changed since; a copy you choose has its own Undo.']);
   press('setup-choose');
   assert.deepEqual([state.page, walkAt(), !!findById(band(), 'walk-use-skills-review-claude-cli'), findById(rendered, 'setup-choosing'), findById(rendered, 'setup-choose'), textOf(findById(rendered, 'setup-breakdown')), focused()],
-    ['overview', ' · 1 of 2', true, undefined, undefined, '2 items found · 2 need a copy choice', 'walk-use-skills-review-codex-cli']);
+    ['overview', ' · 1 of 2', true, undefined, undefined, '2 need a copy choice', 'walk-use-skills-review-codex-cli']);
   // Codex's card mark opens its copy inside the question, in the page's one file place; Escape closes it back to the mark.
   findById(band(), 'file-skills-review-walk-codex-cli')!.click();
   await settle();
@@ -242,8 +245,8 @@ test('Choose copies, Skip, then the last chosen: the walk ends, the breakdown co
   press('walk-skip');
   assert.deepEqual([walkAt(), focused()], [' · 2 of 2', 'walk-use-skills-tidy-codex-cli']);
   await choose('walk-use-skills-tidy-codex-cli');
-  assert.deepEqual([band(), findById(rendered, 'setup-choosing'), textOf(findById(rendered, 'setup-breakdown')), focused()],
-    [undefined, undefined, '1 of 2 ready to add · 1 needs a copy choice Choose copy', 'setup-choose']);
+  assert.deepEqual([band(), findById(rendered, 'setup-choosing'), textOf(findById(rendered, 'setup-now')), textOf(findById(rendered, 'setup-breakdown')), focused()],
+    [undefined, undefined, '1 of 2 ready to add (waits until sync runs); 1 stays untouched.', '1 needs a copy choice Choose copy', 'setup-choose']);
 }));
 
 test('Use the latest for the rest moves only the walk it was pressed in: left and opened again while it runs, the new walk stays at what still waits, and the press keeps its result and Undo', () => onCopies(async () => {
@@ -274,8 +277,8 @@ test('An open walk ends when a read leaves no tool managed: with the tools back,
   assert.equal(band(), undefined);
   state.home = await homeView(base);
   draw();
-  assert.deepEqual([band(), findById(rendered, 'setup-choosing'), textOf(findById(rendered, 'setup-breakdown'))],
-    [undefined, undefined, '2 items found · 2 need a copy choice Choose copies']);
+  assert.deepEqual([band(), findById(rendered, 'setup-choosing'), textOf(findById(rendered, 'setup-now')), textOf(findById(rendered, 'setup-breakdown'))],
+    [undefined, undefined, '0 of 2 ready to add; nothing is added now.', '2 need a copy choice Choose copies']);
 }));
 
 /** The view main reads once Yes is stored: the same files, Synchronize everything on, Automatic sync as `syncOn` says. */
@@ -1864,6 +1867,149 @@ test('Overview shortens recorded paths with full-path hover and Show in folder o
     assert.match(css, /\.overview-line:has\(>\s*\.details-path-show\)\s*\{\s*max-width:\s*none;\s*\}/, 'Overview unread banner drops narrow --measure cap at desktop widths');
     assert.match(css, /@media \(prefers-color-scheme: dark\)\s*\{\s*\.info-card > \.inline-link\s*\{\s*color:/, 'dark ? popover Show in folder link uses higher-contrast color');
     assert.match(css, /\[role="rowgroup"\]:has\(>\s*\[data-section="unread"\]\)\s+\.tab-state\s*\{/, 'Couldn’t read tab-state lifts dark/light contrast');
+  } finally {
+    await rm(base, { recursive: true, force: true });
+  }
+});
+
+test('First setup distinguishes current effects from future automation across 0 of 38, mixed counts, first use, source Off items and future tools', async () => {
+  const base = await mkdtemp('/tmp/ck-overview-setup-clarity-');
+  try {
+    state.page = 'overview';
+    for (const key of ['check-notes', 'draft-summary', 'sort-inbox']) {
+      await putSkill(base, '.claude/skills', key, `Claude ${key}.`, 1_000_000);
+      await putSkill(base, '.codex/skills', key, `Codex ${key}.`, 5_000_000);
+    }
+    let codexToml = '[plugins."writing-kit@sample-codex"]\nenabled = true\n';
+    for (const key of ['paused-1', 'paused-2', 'paused-3']) {
+      await putSkill(base, '.codex/skills', key, `Paused ${key}.`, 2_000_000);
+      codexToml += `\n[[skills.config]]\nname = "${key}"\nenabled = false\n`;
+    }
+    await writeFile(join(base, 'home/.codex/config.toml'), codexToml);
+    const home = await homeView(base);
+    const makeFact = (key: string, overrides: Record<string, unknown> = {}) => ({
+      key, name: key, description: '', on: false, copies: { 'claude-cli': { hash: `h-${key}`, directory: join(base, 'home/.claude/skills', key) } },
+      except: [], cannot: {}, edited: [], ...overrides,
+    });
+    const pluginSkills = Array.from({ length: 32 }, (_, i) => ({ kind: 'skill' as const, name: `kit-${i + 1}`, path: `/cache/writing-kit/skills/kit-${i + 1}` }));
+    // A Git source's Off library item must never be counted as found, even if a view carried stray takeInAnswers.
+    const sourceOffFact = makeFact('from-source', {
+      on: false, copies: {}, fromSource: { link: 'https://example.test/team-skills' },
+      takeInAnswers: { click: { leave: 'no-copy' }, rule: { leave: 'no-copy' } },
+    });
+    const sourceOffLib = { key: 'from-source', name: 'from-source', on: false, except: [], applied: {}, own: {}, hash: 'h-src', versions: [], source: 'src-1', seen: 'h-src' };
+
+    // 1) 0 of 38 (32 plugin-only + 3 copy conflicts + 3 switched off, beside an Off source library item).
+    state.home = {
+      ...home,
+      syncOn: true,
+      skills: { ...home.skills, items: [...home.skills.items, sourceOffFact], library: { 'from-source': sourceOffLib } },
+      pluginItems: [{ tool: 'codex-cli', plugin: 'writing-kit', marketName: 'sample-codex', items: pluginSkills }],
+    } as unknown as HomeView;
+    draw();
+    const yes0 = findById(rendered, 'setup-yes')!;
+    assert.equal(textOf(findById(rendered, 'setup-shared')), 'Shared instructions and plugins you turn on also default to all compatible managed tools, keeping existing exceptions. Tools you add later join automatically unless left out.');
+    assert.equal(textOf(findById(rendered, 'setup-now')), '0 of 38 ready to add; nothing is added now (copy choices open after).');
+    assert.equal(textOf(findById(rendered, 'setup-breakdown')), '3 need a copy choice Choose copies · 3 left as is (switched off) · 32 only from plugins');
+    assert.equal(textOf(findById(rendered, 'setup-future')), 'Turns on ‘Add found items automatically’: items are added as they become ready, including in tools you add later (differing copies wait for your choice).');
+    assert.equal(textOf(yes0), 'Automatically add items later');
+    assert.equal(yes0.classList.contains('primary'), false, '0-ready setup action must not be a prominent primary button');
+    assert.equal(textOf(findById(rendered, 'setup-undo-note')), 'You can undo this.');
+    assert.equal(findById(rendered, 'setup-question')!.attrs['data-info-block'], undefined, 'info block anchors to heading, not the whole expandable section');
+    assert.equal(findNode(findById(rendered, 'setup-question'), el => el.classList.contains('setup-title'))?.attrs['data-info-block'], '');
+    const questionChildren = (findById(rendered, 'setup-question')!.children as FakeNode[]);
+    const actionsIndex = questionChildren.findIndex(c => c.classList?.contains('setup-actions'));
+    const foldIndex = questionChildren.findIndex(c => c.attrs?.id === 'setup-items-fold');
+    assert.ok(actionsIndex >= 0 && foldIndex > actionsIndex, 'Review fold sits below the action buttons so expanding it keeps actions and Now/Later in view');
+    const foldEl = findById(rendered, 'setup-items-fold')!;
+    assert.equal(Boolean(foldEl.attrs.open), false, 'item review fold starts closed');
+    assert.equal(textOf(findById(rendered, 'setup-items-toggle')), 'Review 38 items');
+    assert.equal(findNode(foldEl, el => el.classList.contains('setup-items-group')), undefined, 'closed fold renders zero item rows');
+
+    // Expanding the fold lists all 38 items grouped cleanly (conflicts, left as is, plugins), never the Off source item, with live file marks.
+    (foldEl as unknown as { open: boolean; ontoggle: (e: { currentTarget: { open: boolean } }) => void }).open = true;
+    (foldEl as unknown as { ontoggle: (e: { currentTarget: { open: boolean } }) => void }).ontoggle({ currentTarget: { open: true } });
+    const openFold = findById(rendered, 'setup-items-fold')!;
+    assert.equal(textOf(openFold).includes('from-source'), false, 'source Off library item is excluded from setup review');
+    const groups = (openFold.children as FakeNode[]).flatMap(c => (c.classList?.contains('fold-body') ? c.children as FakeNode[] : [])).filter(c => c.classList?.contains('setup-items-group'));
+    assert.deepEqual(groups.map(g => textOf(g.children[0]!)), ['Need a copy choice (3)', 'Left as is (3)', 'Only from plugins (32)']);
+    const pausedMark = findNode(groups[1]!, el => el.classList.contains('row-file-btn'));
+    assert.ok(pausedMark, 'left-as-is item carries a one-click file mark');
+    pausedMark!.click();
+    await settle();
+    assert.ok(findById(findById(rendered, 'setup-items-fold'), 'file-panel-overview'), 'clicking a setup review mark opens Overview’s file panel inside the fold');
+    // Collapsing the fold closes the open setup file panel.
+    (findById(rendered, 'setup-items-fold') as unknown as { ontoggle: (e: { currentTarget: { open: boolean } }) => void }).ontoggle({ currentTarget: { open: false } });
+    assert.equal(findById(rendered, 'file-panel-overview'), undefined, 'collapsing setup fold closes its open file panel');
+
+    // 2) Mixed counts: 2 ready + 2 plugin-only + 1 copy choice + 1 removed earlier (+ Off source item excluded).
+    const readyA = makeFact('ready-a', { takeInAnswers: { click: { take: { harness: 'claude-cli', hash: 'h-ready-a' }, chosen: false }, rule: { take: { harness: 'claude-cli', hash: 'h-ready-a' }, chosen: false } } });
+    const readyB = makeFact('ready-b', { takeInAnswers: { click: { take: { harness: 'claude-cli', hash: 'h-ready-b' }, chosen: false }, rule: { take: { harness: 'claude-cli', hash: 'h-ready-b' }, chosen: false } } });
+    const deletedOne = makeFact('removed-one', { takeInAnswers: { click: { take: { harness: 'claude-cli', hash: 'h-removed-one' }, chosen: false }, rule: { leave: 'deleted' } } });
+    const oneConflict = home.skills.items.find(item => item.key === 'check-notes')!;
+    state.home = {
+      ...home,
+      syncOn: true,
+      skills: {
+        ...home.skills,
+        items: [readyA, readyB, oneConflict, deletedOne, sourceOffFact],
+        library: { 'from-source': sourceOffLib, 'removed-one': { key: 'removed-one', name: 'removed-one', on: false, deleted: { at: '2026-12-01T00:00:00Z' }, except: [], applied: {}, own: {}, hash: 'h-removed-one', versions: [] } },
+      },
+      pluginItems: [{ tool: 'codex-cli', plugin: 'writing-kit', marketName: 'sample-codex', items: pluginSkills.slice(0, 2) }],
+    } as unknown as HomeView;
+    draw();
+    const yesMixed = findById(rendered, 'setup-yes')!;
+    assert.equal(textOf(findById(rendered, 'setup-now')), '2 of 6 ready to add now (adds missing copies to Codex); 4 stay as is (copy choice opens after).');
+    assert.equal(textOf(findById(rendered, 'setup-breakdown')), '1 needs a copy choice Choose copy · 1 left as is (removed earlier) · 2 only from plugins');
+    assert.equal(textOf(yesMixed), 'Add 2 now and items later');
+    assert.equal(yesMixed.classList.contains('primary'), true, 'mixed-count setup with ready items keeps primary emphasis');
+
+    // 3) First use (0 items found, beside Off source item) with sync on and sync off.
+    state.home = {
+      ...home,
+      syncOn: true,
+      skills: { ...home.skills, items: [sourceOffFact], library: { 'from-source': sourceOffLib } },
+      pluginItems: [],
+    } as unknown as HomeView;
+    draw();
+    assert.equal(textOf(findById(rendered, 'setup-now')), 'Nothing new in your tools; turning auto-add on changes nothing now.');
+    assert.equal(findById(rendered, 'setup-breakdown'), undefined);
+    assert.equal(findById(rendered, 'setup-items-fold'), undefined);
+    assert.equal(textOf(findById(rendered, 'setup-yes')), 'Automatically add items later');
+    assert.equal(findById(rendered, 'setup-yes')!.classList.contains('primary'), false);
+    state.home = { ...state.home, syncOn: false } as unknown as HomeView;
+    draw();
+    assert.equal(textOf(findById(rendered, 'overview-sync-off')), 'Automatic sync is off: syncing items and edits waits until you turn it on or Sync once.');
+    assert.equal(textOf(findById(rendered, 'setup-future')), 'Turns on ‘Add found items automatically’: each Sync once adds any ready items then, and turning on Automatic sync adds items as they become ready, including in tools you add later (differing copies wait for your choice).');
+
+    // 4) Single managed tool with 1 ready item and 1 left-out tool, plus 2 tools where the other is unseen/unreadable.
+    state.home = {
+      ...home,
+      syncOn: true,
+      sync: { ...home.sync, managed: ['claude-cli'], present: ['claude-cli', 'codex-cli'] },
+      skills: { ...home.skills, tools: ['claude-cli'], items: [readyA], library: {} },
+      mcp: { ...home.mcp, tools: ['claude-cli'] },
+      agents: { ...home.agents, tools: ['claude-cli'] },
+      pluginItems: [],
+    } as unknown as HomeView;
+    draw();
+    assert.equal(textOf(findById(rendered, 'setup-destinations')), 'Managed tools · Claude Code (1 left out) Manage tools');
+    assert.equal(textOf(findById(rendered, 'setup-now')), '1 of 1 ready to add now (no other tools to copy to yet).');
+    assert.equal(textOf(findById(rendered, 'setup-yes')), 'Add 1 now and items later');
+    assert.equal(findById(rendered, 'setup-yes')!.classList.contains('primary'), true);
+
+    const unseenReady = makeFact('ready-unseen', {
+      unseen: { 'codex-cli': 'Codex config could not be read.' },
+      takeInAnswers: { click: { take: { harness: 'claude-cli', hash: 'h-ready-unseen' }, chosen: false }, rule: { take: { harness: 'claude-cli', hash: 'h-ready-unseen' }, chosen: false } },
+    });
+    state.home = {
+      ...home,
+      syncOn: true,
+      skills: { ...home.skills, items: [unseenReady], library: {} },
+      pluginItems: [],
+    } as unknown as HomeView;
+    draw();
+    assert.equal(textOf(findById(rendered, 'setup-now')), '1 of 1 ready to add now (no tool copies will be written now).');
   } finally {
     await rm(base, { recursive: true, force: true });
   }
