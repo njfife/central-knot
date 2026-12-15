@@ -35,7 +35,7 @@ import { clickResults, heldWhole, keptBack } from './clickplan.ts';
 import { canUndoBatch, choiceUndoWords, entriesNow, everythingAction, everythingDone, everythingPlan, foundIn, libraryAction, libraryEntry, librarySentence, restorePlan, undoneAddedWords, whoseVersion, type BatchUndo } from './historyactions.ts';
 import { asksWhichCopy, copiesDiffer, libraryWords, placeOf, stillReadWords } from './libraryrow.ts';
 import { andList, autoAddName, changedName, countedAs, fewNames, fileName, kindNames, kindNouns, noToolsSentence, notAllThrough, orList, profileCameIntoUse, profileLeftUse, rowNames, rowNouns, saidByKind, toolList, toolName, toolNames as namedTools, toolsPhrase } from './words.ts';
-import { instructionScope, withOwn, withoutBase } from './basetext.ts';
+import { adoptSourceProblem, instructionScope, readersOfFile, withOwn, withoutBase } from './basetext.ts';
 import { machineNames, pagePlatform, shownFromHome } from './machine.ts';
 import { closeRun, endListNews, forgetResults, leaveRun, loadPlugins, market, markReread, overRun, pluginTargetKey, resetMarket, retire, stillOnFromProfiles } from './pluginstate.ts';
 import { loadHookResults, pruneHookSources, resetHookSources } from './hooksourceview.ts';
@@ -147,6 +147,8 @@ export interface BaseEdit {
    *  the base going back into one tool whose copy was edited, the base written again where it is missing or older, an earlier
    *  version, or a draft one of the person's tools wrote from every tool's instructions. */
   source?: { kind: 'own' | 'copy' | 'putBack' | 'update' | 'version' | 'draft'; tool?: HarnessId };
+  /** Exact local text loaded when a file-adoption draft opened; editedness is derived from `text !== loadedText`. */
+  loadedText?: string;
   /** A draft a tool wrote (`source.kind` 'draft', `source.tool` wrote it): each sorted tool's own text as the draft left it, which
    *  replaces that tool's own text on saving, and the hash of each file the draft was written from. */
   own?: Partial<Record<HarnessId, string>>;
@@ -1912,7 +1914,7 @@ const settleDraft = () => {
 const additionKey = (home: string, tool: HarnessId) => home + '/' + tool;
 export const parkedAdditions = () => [...state.additions.values()].filter(draft => draft.from.home === state.home?.home);
 
-const parkedFor = (file: InstructionFile) => parkedAdditions().find(draft => [file.tool, ...file.sameFile].includes(draft.tool));
+export const parkedFor = (file: InstructionFile) => parkedAdditions().find(draft => [file.tool, ...file.sameFile].includes(draft.tool));
 
 /** Switch the primary editor. A background read never supplies the starting hash of a parked draft. */
 export function switchAddition(file?: InstructionFile) {
@@ -2089,11 +2091,20 @@ const differsFromBase = (edit: BaseEdit) => {
   if (edit.all && state.base?.all) return edit.text !== saved;
   return (edit.all !== undefined && edit.all !== !!state.base?.all) || edit.text !== saved || edit.tools.length !== tools.size || edit.tools.some(tool => !tools.has(tool));
 };
+/** Whether a file-adoption draft's text differs from what was loaded from its source file (recipient toggles alone stay unedited). */
+export const ownEdited = (edit: BaseEdit) => edit.source?.kind === 'own' && (edit.loadedText === undefined || edit.text !== edit.loadedText);
 /** Saving this base draft does something: it differs from the base, or it starts somewhere (a tool's text, a copy, a version). */
 export const baseSaveDoesSomething = (edit: BaseEdit) => differsFromBase(edit) || !!edit.source;
 /** The open base editor holds work someone typed or chose. A review that only shows something stored (an edited copy, an
- *  earlier version, putting the base back, an update) holds none; a draft a tool wrote took minutes to get, so it always counts. */
-export const baseDraftTyped = () => { const edit = state.baseEdit; return !!edit && (edit.source?.kind === 'draft' || ((!edit.source || edit.source.kind === 'own') && differsFromBase(edit))); };
+ *  earlier version, putting the base back, an update, or an unedited file-adoption draft) holds none; a draft a tool wrote
+ *  took minutes to get, so it always counts. */
+export const baseDraftTyped = () => {
+  const edit = state.baseEdit;
+  if (!edit) return false;
+  if (edit.source?.kind === 'draft') return true;
+  if (edit.source?.kind === 'own') return ownEdited(edit);
+  return !edit.source && differsFromBase(edit);
+};
 /** The open tool editor holds typed changes to that tool's own text (a stored version under review holds none). */
 export const toolDraftTyped = () => typedDraft(state.instructionEdit);
 
@@ -2186,27 +2197,75 @@ export function startBaseEdit(draft: Omit<BaseEdit, 'hash' | 'stage'> & { stage?
   if (state.page === 'harnesses') harnessInsUi.review = 'base';
   state.baseEdit = { stage: 'edit', all: state.base?.all, revision: state.base?.revision, ...draft, hash: state.base?.hash ?? '' };
   rerender();
-  focusEditor(state.baseEdit.stage === 'edit' ? 'base-text' : ['base-save', 'base-back'], 'base-head', caret);
+  const focus = state.baseEdit.stage === 'edit' ? 'base-text'
+    : state.baseEdit.source?.kind === 'own' ? ['base-back', 'base-review-discard']
+    : ['base-save', 'base-back'];
+  focusEditor(focus, 'base-head', caret);
+}
+
+/** Plain reason why a tool's file cannot supply local text to start or replace Shared instructions (shared by refusals and stale notes). */
+export function adoptProblemReason(file: InstructionFile | undefined, tool: HarnessId | undefined, problem: NonNullable<ReturnType<typeof adoptSourceProblem>>): string {
+  if (!file && tool) return `${namedTools[tool]} is no longer in this home`;
+  const name = file ? fileName(file.path) : tool ? namedTools[tool] : 'That file';
+  if (problem === 'missing') return `${name} is missing now`;
+  if (problem === 'blocked') return `${name} could not be read now`;
+  if (problem === 'empty') return `${name} has no local instructions left`;
+  return `${name}’s shared section changed outside Central Knot`;
+}
+
+/** Starts or replaces Shared instructions from one tool's local instructions via the existing base editor/review flow.
+ *  Refuses if the file is unavailable or has a parked local draft; routes open unsaved drafts through `askAboutOpenDraft`,
+ *  and preserves restricted tool scope. */
+export function startBaseFromFile(file: InstructionFile, tools: HarnessId[]) {
+  const problem = adoptSourceProblem(file);
+  if (problem) { announce(`${adoptProblemReason(file, file.tool, problem)}. Nothing opened.`); return; }
+  if (parkedFor(file)) { announce(`Save or discard your parked ${toolList(readersOfFile(file.tool, file.sameFile))} draft first.`); return; }
+  const hasBase = !!state.base?.text.trim();
+  const loaded = ownText(file);
+  startBaseEdit({
+    text: loaded,
+    loadedText: loaded,
+    tools,
+    all: !hasBase && !state.base?.tools.length ? true : !!state.base?.all,
+    stage: hasBase ? 'review' : 'edit',
+    read: { [file.tool]: file.hash },
+    source: { kind: 'own', tool: file.tool },
+  });
 }
 
 /**
  * After a save stopped because the base or a file changed since the review: the draft is shown again as a review against things
  * as they are now. A draft that only carries something stored follows it: putting the base back or updating writes the base as it
  * is now, using an edited copy uses that copy as it is now (no longer edited there: nothing left to choose, so it closes), and a
- * draft started from a tool's text and not edited since follows that text (`ownBefore`: the text it started from).
+ * draft started from a tool's text and not edited since follows that text (or closes without blanking if the file disappeared or
+ * became unusable).
  */
-function resyncDraft(edit: BaseEdit, why: string, ownBefore: string | undefined) {
+function resyncDraft(edit: BaseEdit, why: string): string | undefined {
   Object.assign(edit, { hash: state.base?.hash ?? '', revision: state.base?.revision, stage: 'review', conflict: why });
   const { kind, tool } = edit.source ?? {};
-  // Started from a tool's own text and not changed since: it follows that text as it is now (a line added outside is kept).
   const file = tool && fileOf(tool);
-  if (kind === 'own' && file && edit.text === ownBefore) edit.text = ownText(file);
+  if (kind === 'own') {
+    const unedited = !ownEdited(edit);
+    const problem = adoptSourceProblem(file);
+    if (unedited && problem) {
+      state.baseEdit = undefined;
+      forgetHarnessInsUi();
+      return `${adoptProblemReason(file, tool, problem)}, so nothing was saved.`;
+    }
+    if (unedited && file) {
+      edit.text = edit.loadedText = ownText(file);
+      if (edit.read) edit.read = { [file.tool]: file.hash };
+    } else if (edit.read && file) {
+      edit.read = { [file.tool]: file.hash };
+    }
+  }
   if (state.base && (kind === 'putBack' || kind === 'update')) Object.assign(edit, { text: state.base.text, tools: state.base.tools, all: state.base.all });
   if (kind === 'copy') {
     const held = tool && fileOf(tool)?.base;
     if (held?.state === 'edited' && held.copy?.trim()) edit.text = held.copy;
     else { state.baseEdit = undefined; forgetHarnessInsUi(); }
   }
+  return undefined;
 }
 
 /** Resting focus fallback ids after a base act finishes without an open review or Undo band. */
@@ -2219,9 +2278,6 @@ const baseRestIds = (at: ActionPlace) => (at.page === 'harnesses' && at.tool ? [
  */
 export const applyBaseChange = (request: Omit<BaseApply, 'expected'>, done: (written: string) => string, comparison?: BaseView) => busy('Saving shared instructions…', async () => {
   const at = actionPlace();
-  const source = state.baseEdit?.source;
-  const ownFile = source?.kind === 'own' && source.tool ? fileOf(source.tool) : undefined;
-  const ownBefore = ownFile ? ownText(ownFile) : undefined;
   const all = state.baseEdit?.all ?? state.base?.all;
   // A comparison explicitly shows the new base alongside the draft. Other saves still check the opening version.
   const opened = comparison ?? state.baseEdit ?? state.base;
@@ -2233,9 +2289,9 @@ export const applyBaseChange = (request: Omit<BaseApply, 'expected'>, done: (wri
   const here = atPlace(at);
   if (result.stopped) {
     // Changed since the review: the draft stays, now against the base and files as they are, and the review is shown again.
-    if (state.baseEdit && result.changed) resyncDraft(state.baseEdit, result.stopped, ownBefore);
+    const note = state.baseEdit && result.changed ? resyncDraft(state.baseEdit, result.stopped) : undefined;
     focusEnabled(here ? (state.baseEdit ? ['base-save', 'base-back'] : baseRestIds(at)) : []);
-    tellAt(at, undefined, result.stopped);
+    tellAt(at, undefined, note ?? result.stopped);
     return;
   }
   state.baseEdit = undefined;
@@ -2303,14 +2359,22 @@ export const loadBaseVersion = (id: string) => askAboutOpenDraft() ? undefined :
  *  ones draftbase.ts gives the tool). */
 export const draftable = () => (state.instructions.data ?? []).filter(file => ownText(file).trim() && file.base?.state !== 'edited');
 
-/** What a draft was written from that holds something else now (files by tool, and the base itself): the draft knows nothing
- *  of what changed there, so saving it would lose that. */
-export const draftStale = (edit: BaseEdit) => ({
-  files: (state.instructions.data ?? []).filter(file => edit.read?.[file.tool] !== undefined && edit.read[file.tool] !== file.hash),
-  base: edit.readBase !== undefined && edit.readBase !== (state.base?.hash ?? ''),
-});
-/** Whether a tool-written base draft is stale because any file or base it read changed since. */
-export const baseDraftStale = (edit = state.baseEdit) => { if (!edit) return false; const stale = draftStale(edit); return stale.files.length > 0 || stale.base; };
+/** What a draft was written or loaded from that holds something else now (files by tool, gone file-adoption source, and the base itself). */
+export const draftStale = (edit: BaseEdit) => {
+  const files = state.instructions.data ?? [];
+  return {
+    files: files.filter(file => edit.read?.[file.tool] !== undefined && (edit.read[file.tool] !== file.hash || (edit.source?.kind === 'own' && !!adoptSourceProblem(file)))),
+    gone: edit.source?.kind === 'own' ? Object.keys(edit.read ?? {}).filter((tool): tool is HarnessId => !files.some(file => file.tool === tool)) : [],
+    base: edit.readBase !== undefined && edit.readBase !== (state.base?.hash ?? ''),
+  };
+};
+/** Whether a tool-written or unedited file-adopted base draft is stale because its source file or base changed since. */
+export const baseDraftStale = (edit = state.baseEdit) => {
+  if (!edit) return false;
+  if (ownEdited(edit)) return false;
+  const stale = draftStale(edit);
+  return stale.files.length > 0 || stale.gone.length > 0 || stale.base;
+};
 
 /** Opens the panel that sets up a draft, with the prompt main would send now; nothing runs yet. An editor holding typed work is
  *  asked about first. */

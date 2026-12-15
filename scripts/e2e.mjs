@@ -7187,8 +7187,22 @@ async function practiceFlow() {
     [await a.text('#base-info-card'), (await a.text('#instructions-scroll') ?? '').includes('Only that tool reads these.')],
     ['One marked section per file. Local text stays in place.', false]);
   await sizeTo(a, 860, 560);
-  const startTops = await a.run(`[...document.querySelectorAll('#base-card .base-starts > *')].map(el => Math.round(el.getBoundingClientRect().top))`);
-  check('at 860×560 “or start from:” and every file button sit on one line together', startTops.length >= 3 && Math.max(...startTops) - Math.min(...startTops) <= 6, startTops);
+  const startCheck = await a.run(`(() => {
+    const bar = document.querySelector('#base-card .base-starts-bar'), editor = document.querySelector('#base-card .shared-write');
+    const btns = [...document.querySelectorAll('#base-card .base-starts > button')];
+    return {
+      aboveEditor: !!bar && !!editor && !!(bar.compareDocumentPosition(editor) & Node.DOCUMENT_POSITION_FOLLOWING),
+      outsideHead: !document.querySelector('#base-head .base-from-btn'),
+      labels: btns.map(el => el.textContent.trim()),
+      tops: btns.map(el => Math.round(el.getBoundingClientRect().top)),
+      missingExcluded: !document.getElementById('base-from-copilot-cli'),
+      effect: bar?.querySelector('.base-starts-effect')?.textContent ?? '',
+    };
+  })()`);
+  check('at 860×560 Start from file buttons and effect sit prominently above the editor on one line, omitting missing files',
+    startCheck.aboveEditor && startCheck.outsideHead && startCheck.missingExcluded && startCheck.labels.includes('Start from CLAUDE.md')
+      && startCheck.labels.includes('Start from AGENTS.md') && startCheck.tops.length >= 2
+      && Math.max(...startCheck.tops) - Math.min(...startCheck.tops) <= 6 && /Review before saving\./.test(startCheck.effect), startCheck);
   await fullSize(a);
   await a.click('#base-write');
   await a.run(`(() => { const area = document.querySelector('#base-text'); area.value = '- Shared by every tool.\\n'; area.dispatchEvent(new Event('input', { bubbles: true })); })()`);
@@ -14397,14 +14411,44 @@ async function sharedInstructionsFlow() {
         same(name + ' fits at ' + size[0], await a.run(CUT_OFF), []);
       });
     }
+    if (['initial-start', 'shared', 'replace-review'].includes(name)) {
+      await a.click('#sidebar-toggle');
+      await shotAt(a, 'instructions-' + name + '-1316-rail-dark', [1316, 819], 'dark', async () => {
+        await a.run("document.querySelector('#instructions-scroll').scrollTop = 0");
+        same(name + ' fits at 1316 rail', await a.run(CUT_OFF), []);
+      });
+      await a.click('#sidebar-toggle');
+    }
   };
   try {
     await a.click('#setup-yes');
     await a.click('#nav-instructions');
     await until(() => a.exists('#shared-text'));
     same('All tools starts with a blank shared editor above local files', [await a.text('#ins-go-base'), await shown()], ['All tools', '']);
+    check('initial Shared instructions prominently offers Start from CLAUDE.md and Start from AGENTS.md with on-page effect',
+      await a.text('#base-from-claude-cli') === 'Start from CLAUDE.md'
+      && await a.text('#base-from-codex-cli') === 'Start from AGENTS.md'
+      && /Review before saving\./.test(await a.text('.base-starts-effect') ?? ''));
+    await pictures('initial-start');
+    // Untouched Start from CLAUDE.md opens prefilled editor and Cancel closes cleanly without a discard modal.
+    await a.click('#base-from-claude-cli');
+    same('Start from CLAUDE.md preloads CLAUDE.md into the base editor', await a.run("document.getElementById('base-text')?.value"), 'Claude only.\n');
+    await a.click('#base-cancel');
+    check('untouched Cancel closes back to Shared instructions without writing', !(await a.exists('#base-text')) && read(claude) === 'Claude only.\r\n');
     const shared = 'Keep changes small.\n';
     await type('shared-text', shared);
+    // Unsaved draft in #shared-text immediately disables Start from CLAUDE.md with a clear reason and preserves typed work.
+    check('unsaved shared draft immediately disables Start from CLAUDE.md with reason and preserves typed text',
+      await a.exists('#base-from-claude-cli:disabled')
+      && await a.exists('#base-starts-dirty:not([hidden])')
+      && await shown() === shared);
+    await type('shared-text', '');
+    check('backspacing the shared draft back to clean immediately re-enables Start from CLAUDE.md',
+      await a.exists('#base-from-claude-cli:enabled') && await a.exists('#base-starts-dirty[hidden]'));
+    await type('shared-text', shared);
+    await a.click('#shared-discard');
+    await a.click('#base-keep');
+    same('Keep editing retains the shared draft', await shown(), shared);
     await a.click('#shared-preview');
     await pictures('preview');
     check('Preview names both local files and writes nothing', (await a.text('.shared-preview-box')).includes('Codex only.') && read(claude) === 'Claude only.\r\n');
@@ -14421,6 +14465,29 @@ async function sharedInstructionsFlow() {
     const first = read(claude), second = read(codex);
     check('one shared save preserves preexisting notes and creates a block in both files', first.includes(shared) && second.includes(shared) && !second.includes('My local'));
     await pictures('shared');
+    // Revisit flow after a base exists: Replace with CLAUDE.md stays discoverable, opens explicit review, avoids duplicate blocks, preserves Codex local text, and Undo restores exact bytes.
+    check('revisit after saving a base keeps Replace with CLAUDE.md and Replace with AGENTS.md visible with effect',
+      await a.text('#base-from-claude-cli') === 'Replace with CLAUDE.md'
+      && await a.text('#base-from-codex-cli') === 'Replace with AGENTS.md'
+      && /Replaces Shared instructions.*Earlier versions/i.test(await a.text('.base-starts-effect') ?? ''));
+    await a.click('#base-from-claude-cli');
+    check('Replace with CLAUDE.md opens explicit review with diff and replacement button',
+      await a.exists('#base-changes') && /^Replace and update/.test(await a.text('#base-save') ?? '') && await a.text('#base-back') === 'Edit before replacing');
+    await a.click('#base-plan-claude-cli');
+    await pictures('replace-review');
+    await a.click('#base-save');
+    await until(() => (read(claude).match(/<!-- Central Knot base instructions: start/g) ?? []).length === 1 && read(codex).includes('My local draft.'));
+    const replacedClaude = read(claude), replacedCodex = read(codex);
+    same('replacing shared instructions from CLAUDE.md writes one generated block per file, moves Claude local lines, and keeps Codex local text',
+      [(replacedClaude.match(/<!-- Central Knot base instructions: start/g) ?? []).length,
+        (replacedCodex.match(/<!-- Central Knot base instructions: start/g) ?? []).length,
+        replacedClaude.startsWith('<!-- Central Knot base instructions: start'),
+        replacedCodex.startsWith('Codex only.\n'),
+        await a.run("window.centralKnot.instructionBase().then(b => b.versions.some(v => v.firstLine === 'Keep changes small.'))")],
+      [1, 1, true, true, true]);
+    await a.click('#outcome-undo-base');
+    await until(() => read(claude) === first && read(codex) === second);
+    same('Undo of Replace with CLAUDE.md… restores both files byte for byte', [read(claude), read(codex), await shown()], [first, second, shared]);
     const outside = shared + 'Run the formatter.\n';
     writeFileSync(claude, first.replace(shared, outside) + 'Tail.\r\n');
     check('ordinary disk edit arrives in Codex and open UI without Refresh', await until(async () => read(codex) === second.replace(shared, outside) && await shown() === outside));
@@ -14494,8 +14561,58 @@ async function sharedInstructionsFlow() {
     check('a damaged tool list still shows actual tool files', (await a.text('#instructions-scroll')).includes('Claude only.'));
     writeFileSync(listPath, list);
     check('the repaired record restores the pending draft', await until(() => a.exists('#shared-save:enabled')) && await shown() === 'Keep my work.');
+    // Discard the pending draft, then verify deleting CLAUDE.md mid-review warns and disables Save without blanking Shared instructions.
+    await a.click('#shared-discard');
+    await a.click('#base-discard');
+    await until(() => a.exists('#base-from-claude-cli:enabled'));
+    const claudeBeforeDelete = read(claude);
+    await a.click('#base-from-claude-cli');
+    await until(() => a.exists('#base-save:enabled'));
+    rmSync(claude);
+    await a.click('#header-refresh');
+    check('deleting CLAUDE.md mid-review warns and disables Save and Edit before replacing without blanking Shared instructions',
+      await until(async () => await a.exists('#base-draft-stale') && await a.exists('#base-save:disabled') && await a.exists('#base-back:disabled'))
+      && /CLAUDE\.md is missing now/.test(await a.text('#base-draft-stale') ?? ''));
+    await a.click('#base-review-discard');
+    check('after cancelling with CLAUDE.md missing, Replace with CLAUDE.md is absent',
+      !(await a.exists('#base-from-claude-cli')));
+    writeFileSync(claude, claudeBeforeDelete);
     same('automatic instructions raised no page errors', a.pageErrors, []);
   } finally { await a.quit(); }
+
+  // Synthetic linked-file + missing-file home: multiple tools reading one file deduplicate to one button and one generated block on revisit.
+  const linkedHome = join(scratch, 'linked-shared-home'), linkedData = join(scratch, 'linked-shared-data');
+  for (const folder of [linkedData, join(linkedHome, '.claude'), join(linkedHome, '.codex'), join(linkedHome, '.copilot')]) mkdirSync(folder, { recursive: true });
+  const linkedClaude = join(linkedHome, '.claude/CLAUDE.md'), linkedCodex = join(linkedHome, '.codex/AGENTS.md');
+  writeFileSync(linkedClaude, 'Linked local rule.\n');
+  symlinkSync(linkedClaude, linkedCodex);
+  writeFileSync(join(linkedData, 'app-settings.json'), JSON.stringify({ home: { mode: 'custom', path: linkedHome } }));
+  const b = await launch(linkedData, [], real);
+  try {
+    await b.click('#setup-yes');
+    await b.click('#nav-instructions');
+    await until(() => b.exists('#shared-text'));
+    same('linked multi-tool file offers one Start from button and omits missing copilot-instructions.md',
+      [await b.text('#base-from-claude-cli'), await b.exists('#base-from-codex-cli'), await b.exists('#base-from-copilot-cli')],
+      ['Start from CLAUDE.md', false, false]);
+    await b.run(`(() => { const area = document.getElementById('shared-text'); area.value = 'Shared first.\\n'; area.dispatchEvent(new Event('input', {bubbles:true})); })()`);
+    await b.click('#shared-save');
+    await until(() => read(linkedClaude).includes('Shared first.'));
+    const linkedBefore = read(linkedClaude);
+    same('revisit after base exists keeps one Replace button naming both readers in hover',
+      [await b.text('#base-from-claude-cli'), await b.exists('#base-from-codex-cli'),
+        /Claude Code and Codex/.test(await b.run("document.getElementById('base-from-claude-cli')?.title ?? ''"))],
+      ['Replace with CLAUDE.md', false, true]);
+    await b.click('#base-from-claude-cli');
+    await b.click('#base-save');
+    await until(() => read(linkedClaude).startsWith('<!-- Central Knot base instructions: start') && read(linkedClaude).includes('Linked local rule.'));
+    same('replacing via linked multi-tool file keeps one generated block without duplicating local lines',
+      [(read(linkedClaude).match(/<!-- Central Knot base instructions: start/g) ?? []).length, read(linkedClaude) === read(linkedCodex)], [1, true]);
+    await b.click('#outcome-undo-base');
+    await until(() => read(linkedClaude) === linkedBefore);
+    same('Undo restores the linked multi-tool file byte for byte', read(linkedClaude), linkedBefore);
+    same('linked multi-tool instructions raised no page errors', b.pageErrors, []);
+  } finally { await b.quit(); }
 }
 
 async function draftFlow() {

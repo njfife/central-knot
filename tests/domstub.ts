@@ -2,7 +2,7 @@
 export interface FakeNode {
   tag: string;
   id: string;
-  readonly disabled: boolean;
+  disabled: boolean;
   className: string;
   attrs: Record<string, string>;
   dataset: Record<string, string>;
@@ -21,6 +21,7 @@ export interface FakeNode {
   setAttribute: (key: string, value: string) => void;
   removeAttribute: (key: string) => void;
   hasAttribute: (key: string) => boolean;
+  toggleAttribute: (key: string, force?: boolean) => boolean;
   addEventListener: () => void;
   replaceChildren: (...kids: unknown[]) => void;
   append: (...kids: unknown[]) => void;
@@ -96,6 +97,10 @@ export const makeElement = (tag = 'div'): FakeNode => {
     get disabled() {
       return 'disabled' in node.attrs;
     },
+    set disabled(value: boolean) {
+      if (value) node.setAttribute('disabled', '');
+      else node.removeAttribute('disabled');
+    },
     className: '',
     attrs: {},
     dataset: {},
@@ -125,6 +130,11 @@ export const makeElement = (tag = 'div'): FakeNode => {
     },
     hasAttribute(key: string) {
       return key in this.attrs;
+    },
+    toggleAttribute(key: string, force?: boolean) {
+      const next = force !== undefined ? force : !(key in this.attrs);
+      if (next) this.setAttribute(key, ''); else this.removeAttribute(key);
+      return next;
     },
     addEventListener() {},
     replaceChildren(...kids: unknown[]) {
