@@ -2761,8 +2761,14 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .base-legend-removed { color: var(--danger, #f85149); }
 .base-legend-added { color: var(--success, #3fb950); }
 .base-explain { margin: 0; font-size: 12.5px; color: var(--ink-soft); max-width: 90ch; }
-/* "or start from:" and its file buttons wrap as one group, so a narrow card never leaves one file alone on the next line. */
-.base-starts { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; min-width: 0; }
+/* Prominent Start from / Replace with bar directly above the shared editor (both initially and after a base exists). */
+.base-starts-bar { display: flex; flex-direction: column; gap: 6px; padding: 9px 11px; border-radius: 8px; border: 1px solid var(--line); min-width: 0; }
+.base-starts-initial { border-color: color-mix(in oklab, var(--accent) 32%, var(--line)); background: color-mix(in oklab, var(--accent) 6%, var(--surface)); }
+.base-starts-replace { border-color: color-mix(in oklab, var(--line) 72%, transparent); background: color-mix(in oklab, var(--hover) 55%, transparent); }
+.base-starts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; min-width: 0; }
+.base-from-btn { gap: 6px; max-width: 100%; }
+.base-from-btn > .btn-label { min-width: 0; overflow-wrap: anywhere; }
+.base-starts-effect { max-width: none; }
 .base-pill-warn { color: var(--ink); border-color: color-mix(in oklab, var(--warning, #d29922) 60%, transparent); }
 .base-columns { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px 24px; align-items: start; }
 .base-column { display: flex; flex-direction: column; gap: 6px; min-width: 0; }

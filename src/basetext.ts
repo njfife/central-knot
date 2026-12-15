@@ -150,6 +150,25 @@ export function baseAction(readers: HarnessId[], { adopt, overwrite }: { adopt?:
 }
 
 /**
+ * Why a tool's file cannot supply local text to start or replace Shared instructions: missing, unreadable/blocked, holding an
+ * edited or uncertain/broken shared section, holding only a plain copy left behind when removed, or holding no local text
+ * outside a shared block. Undefined: eligible to adopt.
+ */
+export function adoptSourceProblem(file: Pick<InstructionFile, 'exists' | 'text' | 'blocked' | 'base'> | undefined): 'missing' | 'blocked' | 'empty' | 'edited' | undefined {
+  if (!file) return 'missing';
+  if (file.blocked) return 'blocked';
+  if (!file.exists) return 'missing';
+  if (brokenBlock(file.text)) return 'edited';
+  const held = file.base;
+  if (held && (held.state === 'edited' || held.issue === 'markers' || held.issue === 'unknown' || held.issue === 'competing')) return 'edited';
+  if (held?.leftPlain) return 'empty';
+  const own = held ? held.own : file.text;
+  if (!own.trim()) return 'empty';
+  if (brokenBlock(own) || splitBase(own).copy !== undefined) return 'edited';
+  return undefined;
+}
+
+/**
  * The lines of a file's own text that a draft carries nowhere word for word: neither in the base nor in what it kept for that
  * file. The tool that wrote the draft reworded them, merged them or left them out; a review shows them. Blank lines and
  * headings don't count: a heading says nothing by itself, and sorting moves lines under other headings.
