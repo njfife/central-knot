@@ -39,14 +39,14 @@ import type { PluginItemAt } from './pluginswitch.ts';
 import { DIRECTORY, LOADED_LIVE, MARK_WORDS, ONLY_INSTRUCTIONS, PREVIEW_ONLY, boxOf, itemsIn, itemsOnWords, noLongerOffered, copyStale, installed, limitNote, markWords, marketplaceVersionNote, notInWhy, offeredVersion, pageOfPart, partWords, recordUnread, stateOf, unavailable, untestedBuild, versionDiffers, versionToCompare, waitingWords, waitsToMove, viewStopped, whyNotCarried, toolSaid, yourSaid, type ToolMark } from './pluginstatus.ts';
 import { hasCowork, holds, pluginTools, takesPlugins } from './presence.ts';
 import { cellLook, gridHelpCard, rowReasons, type CellLook, type DrawnBox, type LinkedCellData } from './plugincell.ts';
-import { applyPluginOps, clickOn, hasCurrentDetail, lineBusy, market, onlyInstructionsNow, openLink, pluginBusy, readPlugins, shownDetail, toggleOpened, turnFromLine, turnPlugin, usePlugins, type LineAim } from './pluginstate.ts';
+import { applyPluginOps, clickOn, hasCurrentDetail, lineBusy, loadPlugins, market, onlyInstructionsNow, openLink, pluginBusy, readPluginDetail, readPlugins, shownDetail, toggleOpened, turnFromLine, turnPlugin, usePlugins, type LineAim } from './pluginstate.ts';
 import { pluginLink } from './sourcelink.ts';
 import type { Components, DeclaredHook, HarnessId, HookSourceRef, InstalledPlugin, MarketplaceView, OfferedPart, Outcome, PluginDetail, PluginItemClash, PluginItemLine, PluginView, PluginsView, YourName } from './types.ts';
 import { nameOfFile } from './values.ts';
 import { canRun, hookCantRunReason, hookRow, hookSourceControls } from './hooksourceview.ts';
 import { hookFingerprint, hookLine, hookRunWarn, hookStripHelp, textHookRows, type TextHookRow } from './sessionhooks.ts';
 import { plural } from './model.ts';
-import { andList, coworkWords, sentence, toolNames as names, toolShortNames as shortNames } from './words.ts';
+import { andList, coworkWords, sameGitSetupProblem, sentence, toolNames as names, toolShortNames as shortNames } from './words.ts';
 import { endsOnHover, flipInHarness, openKind, rowByKey } from './matrix.ts';
 
 /** Tools that can take the plugin itself here (or have it): what "What works where" describes. A tool that can't is left out. */
@@ -782,7 +782,9 @@ function itemsSection(ctx: PageCtx, residual: ResidualRow[], tools: HarnessId[],
     ...(drawsColumns ? { 'data-cols': String(tools.length) } : {}),
   },
     ...(lead.length ? [...lead, h('div.plugin-group-head', { 'data-info-block': true }, h('h4', {}, 'Its items'), info)] : [gridHead('Its items', drawsColumns ? tools : [], info)]),
-    items.problem ? h('p.plugin-muted', {}, `${items.problem.replace(/^Its files /, 'The plugin’s files ')}${residual.length ? ' These are the copies saved in the Library.' : ''}`) : null,
+    items.problem ? h('div.plugin-problem-row', {},
+      h('p.plugin-muted', {}, `${items.problem.replace(/^Its files /, 'The plugin’s files ')}${residual.length ? ' These are the copies saved in the Library.' : ''}`),
+      button({ variant: 'link', size: 'micro', label: 'Try again', id: 'plugin-items-retry', disabled: acting() || market.read.state === 'reading', onclick: () => void loadPlugins(true, app.home?.readId) })) : null,
     residual.length ? h('ul.plugin-outcome-list.plugin-items-list', {}, residual.flatMap(({ line, hasCells, hasItemCells, file }) => {
       const panel = open && open.mark === file ? open.panel : null;
       const fallback = file?.mark.id ?? 'plugin-items-info';
@@ -1204,12 +1206,21 @@ function contentsBlock(ctx: PageCtx, reading: boolean, files: { kind: typeof NAM
   const { view, entry, marketIndex, plugin, detail, compareTo } = ctx;
   const owner = pluginKey(entry.source, plugin.name);
   const section = (...children: (HTMLElement | null)[]) => h('section.plugin-section', {}, ...children);
+  const retryDetail = () => {
+    if (entry.items?.[plugin.name]?.problem) { void loadPlugins(true, app.home?.readId); return; }
+    market.previous.delete(owner);
+    readPluginDetail(entry.source, plugin.name, true);
+    rerender();
+  };
   if (reading) return { el: section(h('p.plugin-muted', {}, plugin.folder ? 'Reading…' : `Reading its files from ${plugin.from?.label ?? 'its repository'}…`)), jumps: [] as { id: string; label: string }[], gridLines: [] };
   if (!detail) {
     if (fallbackShowsProblem && !whyNotCarried(entry, plugin.name)) return { el: null, jumps: [] as { id: string; label: string }[], gridLines: [] };
+    const reason = whyNotCarried(entry, plugin.name) ? `Its files aren’t in ${entry.bundled!.app}, so what it holds can’t be shown here.`
+      : plugin.folder ? 'Its files couldn’t be read.' : plugin.gone ? 'The marketplace no longer has its files, and no tool’s copy could be read.' : 'Its files live outside this marketplace and couldn’t be read, so what it holds shows once a tool installs it.';
+    const retry = !whyNotCarried(entry, plugin.name) && !plugin.gone && !!plugin.folder
+      ? button({ variant: 'link', size: 'micro', label: 'Try again', id: 'plugin-detail-retry', disabled: acting() || market.read.state === 'reading', onclick: retryDetail }) : null;
     return {
-      el: section(h('p.plugin-muted', {}, whyNotCarried(entry, plugin.name) ? `Its files aren’t in ${entry.bundled!.app}, so what it holds can’t be shown here.`
-        : plugin.folder ? 'Its files couldn’t be read.' : plugin.gone ? 'The marketplace no longer has its files, and no tool’s copy could be read.' : 'Its files live outside this marketplace and couldn’t be read, so what it holds shows once a tool installs it.')),
+      el: section(retry ? h('div.plugin-problem-row', {}, h('p.plugin-muted', {}, reason), retry) : h('p.plugin-muted', {}, reason)),
       jumps: [] as { id: string; label: string }[],
       gridLines: [],
     };
@@ -1245,9 +1256,14 @@ function contentsBlock(ctx: PageCtx, reading: boolean, files: { kind: typeof NAM
     fileGroup(idFor, 'agents', agentsParts, detail.offered, fileState, groupColumns(ctx, 'agent', matched.agent, openFile, seen)),
     fileGroup(idFor, 'mcp', mcpParts, detail.offered, fileState, groupColumns(ctx, 'mcp', matched.mcp, openFile, seen)),
   ].filter((el): el is HTMLElement => !!el);
-  const statusNote = detail.problem ? h('p.plugin-muted', {}, detail.problem)
-    : !detail.offered ? h('p.plugin-muted', {}, plugin.gone ? 'The marketplace no longer has its files, so its skills, commands, agents, instruction files and MCP servers are read from the tools that still have it.'
-      : 'Its files live outside this marketplace, so its skills, commands, agents, instruction files and MCP servers are read from the tools that installed it.') : null;
+  const itemsProblem = entry.items?.[plugin.name]?.problem;
+  const duplicateProblem = fallbackShowsProblem && !!detail.problem
+    && (itemsProblem === detail.problem || sameGitSetupProblem(itemsProblem, detail.problem));
+  const statusNote = duplicateProblem ? null
+    : detail.problem
+      ? h('div.plugin-problem-row', {}, h('p.plugin-muted', {}, detail.problem), button({ variant: 'link', size: 'micro', label: 'Try again', id: 'plugin-detail-retry', disabled: acting() || market.read.state === 'reading', onclick: retryDetail }))
+      : !detail.offered ? h('p.plugin-muted', {}, plugin.gone ? 'The marketplace no longer has its files, so its skills, commands, agents, instruction files and MCP servers are read from the tools that still have it.'
+        : 'Its files live outside this marketplace, so its skills, commands, agents, instruction files and MCP servers are read from the tools that installed it.') : null;
   const untested = [...seen.skillTools].flatMap(tool => untestedBuild(tool, view.versions?.[tool]) ?? []).map(note => h('p.plugin-group-note', {}, ...inlineMarkdown(note, openLink)));
   const grid = gridGroups.length ? watchGridFocus(h('section.plugin-grid', {
     'aria-label': 'Items',

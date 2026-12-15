@@ -24,7 +24,7 @@ import { mergeFiles, type LibraryItem, type Merged, type PathIs } from './librar
 import type { MergeResult } from './librarypass.ts';
 import { SERVER_PARTS, type NeutralServer } from './mcp.ts';
 import { storeVersion as storeServerVersion } from './serverstore.ts';
-import { runGit } from './plugins.ts';
+import { gitSetupFailure, runGit } from './plugins.ts';
 import { errorCode, plainError, readTree, removeTree, sha256, storeDirectory, type ShareContext, type Tree } from './share.ts';
 import { readVersion, storeVersion, type SkillContent } from './skillstore.ts';
 
@@ -35,6 +35,8 @@ import { readVersion, storeVersion, type SkillContent } from './skillstore.ts';
 export async function lineMerge(yours: string, base: string, theirs: string): Promise<'clean' | 'conflict' | { couldNot: string }> {
   const done = await runGit(['merge-file', '-q', yours, base, theirs], 30_000);
   if (done.code === 'missing') return { couldNot: 'Git is not installed, so the files both sides changed can’t be merged. Install Git, then try again.' };
+  const setup = done.code !== 0 ? gitSetupFailure(done.code, done.output, 'source') : undefined;
+  if (setup) return { couldNot: setup.message };
   if (done.code === 'timeout') return { couldNot: 'Git took too long to merge the files both sides changed.' };
   return done.code === 0 ? 'clean' : 'conflict';
 }

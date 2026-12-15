@@ -4,23 +4,33 @@
 // a home or a tool, only this build's plugin-text.json (writeDurably).
 // - A plugin kept in its marketplace: its catalog's own read (plugins.ts parseCatalog `keepContents`), at every run.
 // - A plugin kept in another repository (catalogdetail.ts remoteOf): at its pinned commit (unpinned: its ref's tip, once a day),
-//   the tree with no contents, then only the files the app's reader names (catalogdetail.ts searchedParts), in a bare repository
-//   made for that one fetch and deleted after (fetchRepository). One fetch per repository and commit serves all its plugins.
+//   probed for filtering (`git ls-remote` capped at PROBE_READ), then the tree with no contents and only the files the
+//   app's reader names (catalogdetail.ts searchedParts, capped at MOST_READ), in a bare repository made for that one fetch and
+//   deleted after (fetchRepository). One fetch per repository and commit serves all its plugins.
+// - Failures are diagnosed structurally first (`RunResult.reason`: overflow, timeout, missing, spawn error) before delegating
+//   non-overflow Git errors to `plugins.ts gitFailure`, so truncated output never misclassifies leaked refs and never infers
+//   repository size, while preserving server ambiguity and upstream Git classifications. Current failures and their actual
+//   scheduled retry times (`dueAt`, shared with `plan`) are exposed on `PluginTextView.failures` (read by
+//   `settingspage.ts pluginTextFailuresFold` and `matrix.ts coverageTitle`) and logged with trailing `[ck op=plugin-text ...]`
+//   tags for correlation and recovery tracking.
 // A run (pluginTextJob run): the listed marketplaces' catalogs as their copies on disk say; what is gone dropped (settle); what is
 // outstanding fetched eight at a time while the switch is on (off, a run only matches the file to the listing), each fetch begun
-// only while still wanted and its result checked against the listing again before it is kept and saved (keep). The text is one
-// home's at a time: a home switch drops what the new home doesn't list, read again on return.
+// only while still wanted and its result checked against the listing again before it is kept and saved (keep). `retry()` clears
+// waiting timers so failed reads can be tried again at once. The text is one home's at a time: a home switch drops what the new
+// home doesn't list (kept text, failures and backoff waits together), read again on return.
 // Not here: which marketplaces are listed (marketplaces.ts listings, and its look, which reports each new listing), how Git runs
-// (plugins.ts runGit), the switch (main.ts AppSettings pluginText) and its row on Settings (settingspage.ts pluginTextRow).
+// and classifies Git/Xcode errors (plugins.ts runGit, gitFailure), the switch (main.ts AppSettings pluginText) and its row on
+// Settings (settingspage.ts pluginTextRow), or the Settings log viewer (settingspage.ts logBlock).
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { lstat, mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { dirname, join, posix, relative } from 'node:path';
 import { searchedFile, searchedParts } from './catalogdetail.ts';
-import { catalogFolder, eachLimited, parseCatalog, runGit, sameSource, sourceKey, whyGitFailed, type RunOptions } from './plugins.ts';
+import { plural } from './model.ts';
+import { catalogFolder, eachLimited, gitFailure, gitSetupFailure, parseCatalog, runGit, sameSource, sourceKey, type RunOptions, type RunResult } from './plugins.ts';
 import { errorCode, writeDurably } from './share.ts';
-import { isFolder, record } from './values.ts';
-import type { CatalogPlugin, PluginContents, PluginTextView } from './types.ts';
+import { githubRepo, isFolder, record } from './values.ts';
+import type { CatalogPlugin, PluginContents, PluginTextFailure, PluginTextView } from './types.ts';
 
 /** One item of a plugin, as kept. */
 export interface PluginTextItem {
@@ -57,14 +67,59 @@ const DAY_MS = 24 * 60 * 60_000;
 const RETRY_MS = 10 * 60_000;
 /**
  * What bounds a read, so that it can neither slow nor fill the app: only a server that has said it filters is fetched from, and
- * then only one commit's tree and the chosen files; per plugin at most MOST_ENTRIES entries are looked at and MOST_FILES files
- * chosen; a git command's output (the blobs read) is kept up to MOST_READ; each git command stops at GIT_MS.
+ * then only one commit's tree and the chosen files; the capability probe and temporary repo setup are capped at PROBE_READ
+ * (4 MB), distinct from the larger MOST_READ (32 MB) cap for tree/file-listing/blob reads; per plugin at most MOST_ENTRIES
+ * entries are looked at and MOST_FILES files chosen; each git command stops at GIT_MS.
  */
-const MOST_ENTRIES = 20_000, MOST_FILES = 2_000, MOST_READ = 32 * 1024 * 1024, GIT_MS = 60_000;
+const MOST_ENTRIES = 20_000, MOST_FILES = 2_000, PROBE_READ = 4 * 1024 * 1024, MOST_READ = 32 * 1024 * 1024, GIT_MS = 60_000;
+/** Full-success remote repos are batched at most this many per compact log line. */
+const BATCH_LOG_REPOS = 20;
 /** What a server says it can do, in a packet Git received (its trace names the program that received it): v2's `fetch=` values, or v0's list after the first ref's NUL. */
 const CAPABILITIES = /^.*packet:\s+\S+< (?:fetch=(.*)|[0-9a-f]{40,64} \S+\\0(.*))$/m;
 /** The files a plugin's own lists are in: fetched first, with the links, since they name the rest. */
 const MANIFESTS = ['.claude-plugin/plugin.json', '.codex-plugin/plugin.json', '.mcp.json'];
+
+type GitStep = 'probe' | 'setup' | 'tree' | 'commit' | 'list-folder' | 'fetch-files' | 'read-files';
+type Step = GitStep | 'choose-files';
+const OPERATIONS: Record<Step, string> = {
+  probe: 'Checking server capabilities',
+  setup: 'Preparing temporary Git workspace',
+  tree: 'Fetching commit tree',
+  commit: 'Resolving fetched commit',
+  'list-folder': 'Listing plugin files',
+  'fetch-files': 'Fetching plugin files',
+  'read-files': 'Reading plugin files',
+  'choose-files': 'Choosing plugin files',
+};
+const GIT_OUTPUT_KIND: Record<GitStep, string> = {
+  probe: 'Git capability-check output',
+  setup: 'Git workspace setup output',
+  tree: 'Git commit-tree fetch output',
+  commit: 'Git commit-resolution output',
+  'list-folder': 'Git file-listing output',
+  'fetch-files': 'Git plugin-file fetch output',
+  'read-files': 'Git plugin-file content output',
+};
+const outputKind = (step: GitStep, stream: 'stdout' | 'stderr' | 'output') => (step === 'probe' && stream === 'stderr' ? 'Git capability-check packet trace'
+  : step === 'probe' && stream === 'stdout' ? 'Git capability-check ref list'
+  : step === 'read-files' && stream === 'stderr' ? 'Git plugin-file read diagnostic output'
+  : step === 'list-folder' && stream === 'stderr' ? 'Git file-listing diagnostic output'
+  : step === 'commit' && stream === 'stderr' ? 'Git commit-resolution diagnostic output'
+  : GIT_OUTPUT_KIND[step]);
+
+/** One diagnosed step failure: operation slug, cause slug, UI sentence, log fragment, and exact truncation details when cut. */
+export interface StepProblem {
+  step: Step;
+  cause: string;
+  reason: string;
+  logText: string;
+  truncated?: { what: string; limitBytes: number; stream: 'stdout' | 'stderr' | 'output' };
+}
+class StepError extends Error {
+  readonly problem: StepProblem;
+  constructor(problem: StepProblem) { super(problem.reason); this.problem = problem; }
+}
+interface ReadLimits { probeBytes: number; readBytes: number }
 
 const textKey = (source: string, plugin: string) => `${sourceKey(source)}\u0000${plugin}`;
 type Remote = NonNullable<CatalogPlugin['remote']>;
@@ -73,6 +128,83 @@ const fetchKey = ({ url, sha, ref }: Remote) => `${url}\u0000${sha ?? `@${ref ??
 /** What chooses a plugin's files in its repository: the repository, folder, ref and pin, and the lists its marketplace entry gives. */
 const fromOf = (remote: Remote, entry: Record<string, unknown>, codexOnly = false) =>
   JSON.stringify([remote.url, remote.path, remote.ref ?? '', remote.sha ?? '', entry.skills ?? null, entry.agents ?? null, entry.mcpServers ?? null, codexOnly]);
+
+/** Short readable label for a repository URL: "owner/repo" on GitHub, else host/path without scheme or ".git". */
+export function repoLabel(url: string): string {
+  return githubRepo(url) ?? url.trim().replace(/^[a-z]+:\/\/(?:[^@/]+@)?/, '').replace(/^[^@/]+@([^:]+):/, '$1/').replace(/\.git\/?$/, '').replace(/\/+$/, '');
+}
+/** Human-readable byte limit: exact MB or KB when divisible, else exact byte count. */
+export function formatByteLimit(bytes: number): string {
+  if (bytes > 0 && bytes % (1024 * 1024) === 0) return `${bytes / (1024 * 1024)} MB`;
+  if (bytes > 0 && bytes % 1024 === 0) return `${bytes / 1024} KB`;
+  return `${bytes} bytes`;
+}
+/** Percent-encodes characters that would break `[ck key=value ...]` log trailers while keeping URLs readable. */
+const encodeTag = (value: string) => value.replace(/[%[\]=\s]/g, ch => `%${ch.charCodeAt(0).toString(16).toUpperCase().padStart(2, '0')}`);
+/** Same encoding, plus `,` and `|` for list/tuple values in `[ck ...]`. */
+const encodePart = (value: string) => value.replace(/[%[\]=\s,|]/g, ch => `%${ch.charCodeAt(0).toString(16).toUpperCase().padStart(2, '0')}`);
+
+/**
+ * Diagnoses a failed `runGit` step. Inspects structured `RunResult.reason` FIRST before any text matching on `output`, so
+ * output overflow never misclassifies leaked ref or file names (e.g. `fix-404`) as missing/access errors and never infers
+ * repository size; non-overflow Git exits delegate to `plugins.ts gitFailure` so upstream classifications flow through verbatim.
+ * Only claims `stdout` or `stderr` when the other stream stayed strictly below `limitBytes`; when both reached `limitBytes`,
+ * reports `stdout or stderr` rather than assuming both were cut (a stream of exact length `limitBytes` need not have overflowed).
+ * Post-probe timeouts report the step timeout honestly instead of claiming the server could not be reached.
+ */
+export function stepFailure(
+  ran: Pick<RunResult, 'code' | 'output' | 'stdout' | 'stderr' | 'reason' | 'spawnError'>,
+  step: GitStep,
+  limitBytes: number,
+  options: boolean | { stripPackets?: boolean; stripRef?: string } = false,
+): StepProblem {
+  const { stripPackets = false, stripRef } = typeof options === 'boolean' ? { stripPackets: options } : options;
+  if (ran.reason === 'overflow') {
+    const outAtCap = ran.stdout.length >= limitBytes, errAtCap = ran.stderr.length >= limitBytes;
+    const stream: 'stdout' | 'stderr' | 'output' = errAtCap && !outAtCap ? 'stderr' : outAtCap && !errAtCap ? 'stdout' : 'output';
+    const streamLabel = stream === 'output' ? 'stdout or stderr' : stream;
+    const what = `${outputKind(step, stream)} (${streamLabel})`;
+    const message = `${what} exceeded the ${formatByteLimit(limitBytes)} output limit and was cut. Automatic retries will keep hitting this limit unless the command outputs less.`;
+    return { step, cause: 'output-limit', reason: message, logText: message, truncated: { what, limitBytes, stream } };
+  }
+  let cleaned = stripPackets ? ran.output.split('\n').filter(line => !line.includes('packet:')).join('\n') : ran.output;
+  if (stripRef && stripRef !== 'HEAD') cleaned = cleaned.split(stripRef).join('<ref>');
+  if (ran.reason === 'missing' || ran.code === 'missing') {
+    const fail = gitSetupFailure('missing', '', 'repository')!;
+    return { step, cause: fail.state, reason: fail.message, logText: fail.message };
+  }
+  if (ran.reason === 'timeout' || ran.code === 'timeout') {
+    // A macOS developer-tools dialog can hang until timeout while printing xcrun/xcode-select output; preserve that setup diagnosis.
+    const setup = gitSetupFailure('timeout', cleaned, 'repository');
+    if (setup) return { step, cause: setup.state, reason: setup.message, logText: setup.message };
+    if (step === 'probe') {
+      const fail = gitFailure('timeout', '', 'repository');
+      return { step, cause: fail.state, reason: fail.message, logText: fail.message };
+    }
+    const message = `Git timed out after ${Math.round(GIT_MS / 1000)} seconds during this step.`;
+    return { step, cause: 'timeout', reason: message, logText: message };
+  }
+  if (ran.reason === 'error') {
+    const message = ran.spawnError || 'Git could not be started.';
+    return { step, cause: 'spawn-error', reason: message, logText: message };
+  }
+  // Local Git/Xcode setup blockers take precedence over post-probe ref/folder fallbacks.
+  const setup = gitSetupFailure(ran.code, cleaned, 'repository');
+  if (setup) return { step, cause: setup.state, reason: setup.message, logText: setup.message };
+  // After the probe already proved repository access, a missing branch/tag or unadvertised commit must not fall through to "No access, or no repository there".
+  if (step === 'tree') {
+    if (/couldn't find remote ref\b/i.test(ran.output)) {
+      const message = 'The requested branch or tag was not found in the repository.';
+      return { step, cause: 'missing-ref', reason: message, logText: message };
+    }
+    if (/unadvertised object|not our ref/i.test(ran.output)) {
+      const message = 'The pinned commit is not available from this repository.';
+      return { step, cause: 'missing-commit', reason: message, logText: message };
+    }
+  }
+  const fail = gitFailure(ran.code, cleaned, 'repository');
+  return { step, cause: fail.state, reason: fail.message, logText: fail.message };
+}
 
 /** A plugin's items as kept, from what the reader found. */
 const itemsOf = (parts: Pick<PluginContents, 'skills' | 'agents' | 'mcpServers'>): PluginTextItem[] => [
@@ -117,11 +249,11 @@ async function readListing(dataDir: string, { sources, complete }: Listed): Prom
 
 /** One fetch: a repository at a pinned commit, or at its ref's tip (`at`), and its plugins. */
 interface Fetch { key: string; url: string; at: string; plugins: Wanted[] }
-/** What a fetch gave: the commit, and each plugin's items by textKey, with what could not be read; or why nothing could. */
-type Fetched = { commit: string; items: Map<string, PluginTextItem[]>; problems: string[] } | { problem: string };
+/** What a fetch gave: the commit, each plugin's items by textKey, and per-plugin failures; or a repo-level failure. */
+type Fetched = { commit: string; items: Map<string, PluginTextItem[]>; failures: Map<string, StepProblem> } | { failure: StepProblem };
 /** A plugin's folder at that commit: each blob by its path in the folder, which of them are links, and where it is laid out on disk. */
 interface Laid { want: Wanted; folder: string; blobs: Map<string, string>; links: Set<string> }
-/** Git run in the repository being read, stopped by the fetch's signal, its output kept up to MOST_READ. */
+/** Git run in the repository being read, stopped by the fetch's signal, its output kept up to `readBytes`. */
 type InRepo = (args: string[], options?: RunOptions) => ReturnType<typeof runGit>;
 
 /** `git cat-file --batch` output (`<id> blob <size>`, the bytes, a newline; `<id> missing`) as each blob's bytes by id. */
@@ -140,22 +272,28 @@ function blobsFrom(out: Buffer): Map<string, Buffer> {
 
 /**
  * Whether a repository's server filters what it sends, asked before anything is fetched from it (one that declines a filtered
- * fetch sends the whole commit instead): its capabilities, through `ls-remote` with Git's packet trace on. True only when the
- * probe ended well and received the capability `filter` itself; else why not, and nothing is fetched (that waits like any failure).
+ * fetch sends the whole commit instead): its capabilities, through `ls-remote` with Git's packet trace on (capped at
+ * `probeBytes`, 4 MB by default). True only when the probe ended well and received the capability `filter` itself; else a
+ * structured StepProblem, and nothing is fetched.
  */
-async function filters(url: string, signal: AbortSignal): Promise<true | string> {
-  const asked = await runGit(['ls-remote', '--', url, 'HEAD'], GIT_MS, { signal, env: { GIT_TRACE_PACKET: '1' } });
-  const said = asked.code === 0 ? CAPABILITIES.exec(asked.output) : null;
-  if (said) return (said[1] ?? said[2]!).trim().split(/\s+/).includes('filter') || 'its server declines a filtered fetch, and a whole copy is never taken.';
-  return asked.code === 0 ? 'its server did not say what it can send.' : whyGitFailed(asked.code, asked.output.split('\n').filter(line => !line.includes('packet:')).join('\n'), 'repository');
+async function filters(url: string, signal: AbortSignal, probeBytes: number): Promise<true | StepProblem> {
+  const asked = await runGit(['ls-remote', '--', url, 'HEAD'], GIT_MS, { signal, maxBytes: probeBytes, env: { GIT_TRACE_PACKET: '1' } });
+  if (asked.code !== 0) return stepFailure(asked, 'probe', probeBytes, true);
+  const said = CAPABILITIES.exec(asked.output);
+  if (!said) return { step: 'probe', cause: 'no-capabilities', reason: 'Its server did not say what it can send.', logText: 'its server did not say what it can send.' };
+  return (said[1] ?? said[2]!).trim().split(/\s+/).includes('filter')
+    || { step: 'probe', cause: 'no-filter', reason: 'Its server declines a filtered fetch, and a whole copy is never taken.', logText: 'its server declines a filtered fetch, and a whole copy is never taken.' };
 }
 
 /** A plugin's folder at `commit`, listed (no contents yet), to be laid out in `folder`; or why it can't be. Submodules are skipped. */
-async function listFolder(git: InRepo, commit: string, want: Wanted, folder: string): Promise<Laid | string> {
+async function listFolder(git: InRepo, commit: string, want: Wanted, folder: string, readBytes: number, stripRef?: string): Promise<Laid | StepProblem> {
   const path = want.remote!.path.replace(/\/+$/, ''), prefix = path ? `${path}/` : '';
   const listed = await git(['ls-tree', '-r', '-z', commit, ...(path ? ['--', path] : [])]);
+  if (listed.code !== 0) return stepFailure(listed, 'list-folder', readBytes, { stripRef });
   const entries = listed.stdout.toString('utf8').split('\0').filter(Boolean);
-  if (entries.length > MOST_ENTRIES) return `${want.plugin}: more than ${MOST_ENTRIES} files.`;
+  if (entries.length > MOST_ENTRIES) {
+    return { step: 'list-folder', cause: 'too-many-entries', reason: `Its folder lists more than ${MOST_ENTRIES.toLocaleString('en-US')} entries.`, logText: `more than ${MOST_ENTRIES} files.` };
+  }
   const laid: Laid = { want, folder, blobs: new Map(), links: new Set() };
   for (const line of entries) {
     const tab = line.indexOf('\t'), [mode, type, id] = line.slice(0, tab).split(' '), name = line.slice(tab + 1);
@@ -164,7 +302,8 @@ async function listFolder(git: InRepo, commit: string, want: Wanted, folder: str
     if (mode === '120000') laid.links.add(name.slice(prefix.length));
   }
   // Nothing under it (absent, or a file of that name): no folder there.
-  return listed.code === 0 && laid.blobs.size ? laid : `${want.plugin}: its folder is not in the repository at that commit.`;
+  return laid.blobs.size ? laid
+    : { step: 'list-folder', cause: 'missing-folder', reason: 'Its folder is not in the repository at that commit.', logText: 'its folder is not in the repository at that commit.' };
 }
 
 /**
@@ -191,11 +330,13 @@ function inTree(laid: Laid, first: Map<string, Buffer>, path: string, hops = 0):
 }
 
 /** The files the reader names in the laid-out folder (skills', agents', and each server file its manifest names, whatever the suffix), by tree path and blob (inTree). */
-async function chooseFiles(laid: Laid, first: Map<string, Buffer>): Promise<Map<string, string> | string> {
+async function chooseFiles(laid: Laid, first: Map<string, Buffer>): Promise<Map<string, string> | StepProblem> {
   const readAs = laid.want.codexOnly ? { mcpCodexOnly: true } : {};
   const named = await searchedParts(laid.folder, laid.want.entry ?? {}, laid.folder, readAs);
   const files = [...named.skills.map(part => join(part.path, 'SKILL.md')), ...named.agents.map(part => part.path), ...named.serverFiles.map(file => relative(laid.folder, file))];
-  if (files.length > MOST_FILES) return `${laid.want.plugin}: more than ${MOST_FILES} files to read.`;
+  if (files.length > MOST_FILES) {
+    return { step: 'choose-files', cause: 'too-many-files', reason: `It names more than ${MOST_FILES.toLocaleString('en-US')} files to read.`, logText: `more than ${MOST_FILES} files to read.` };
+  }
   const chosen = new Map<string, string>();
   for (const file of files) {
     const name = inTree(laid, first, file), id = name && laid.blobs.get(name);
@@ -222,58 +363,77 @@ async function putInside(folder: string, name: string, bytes: Buffer) {
  * tree at `at` with no contents; each plugin's folder listed (listFolder); its manifests and links fetched and laid out (layOut);
  * the files the reader names fetched (chooseFiles) and written in (putInside); the reader's items. Stopped by `signal`.
  */
-async function fetchRepository(fetch: Fetch, stage: string, signal: AbortSignal): Promise<Fetched> {
+async function fetchRepository(fetch: Fetch, stage: string, signal: AbortSignal, limits: ReadLimits): Promise<Fetched> {
   const dir = join(stage, randomUUID()), repo = join(dir, 'git');
-  const git: InRepo = (args, options = {}) => runGit(['--literal-pathspecs', '-C', repo, ...args], GIT_MS, { signal, maxBytes: MOST_READ, ...options });
-  const failed = (step: { code: number | 'timeout' | 'missing'; output: string }) => new Error(whyGitFailed(step.code, step.output, 'repository'));
+  const git: InRepo = (args, options = {}) => runGit(['--literal-pathspecs', '-C', repo, ...args], GIT_MS, { signal, maxBytes: limits.readBytes, ...options });
+  const fail = (ran: RunResult, step: GitStep, limitBytes = limits.readBytes) => new StepError(stepFailure(ran, step, limitBytes, { stripRef: fetch.at }));
   const get = ['fetch', '--quiet', '--no-tags', '--recurse-submodules=no', '--filter=blob:none'];
   /** These blobs' bytes: fetched in one request, then read in one go. */
   const blobs = async (ids: string[]) => {
     if (!ids.length) return new Map<string, Buffer>();
     const input = `${[...new Set(ids)].join('\n')}\n`, fetched = await git([...get, '--stdin', 'origin'], { input });
-    if (fetched.code !== 0) throw failed(fetched);
+    if (fetched.code !== 0) throw fail(fetched, 'fetch-files');
     const read = await git(['cat-file', '--batch'], { input });
-    if (read.code !== 0) throw failed(read);
+    if (read.code !== 0) throw fail(read, 'read-files');
     return blobsFrom(read.stdout);
   };
+  // Track per-plugin diagnoses and the active step outside `try` so a later shared error never erases earlier per-plugin diagnoses or blames the wrong step.
+  const failures = new Map<string, StepProblem>();
+  let currentStep: Step = 'probe';
   try {
-    const filtering = await filters(fetch.url, signal);
-    if (filtering !== true) return { problem: filtering };
+    const filtering = await filters(fetch.url, signal, limits.probeBytes);
+    if (filtering !== true) return { failure: filtering };
+    currentStep = 'setup';
     await mkdir(dir, { recursive: true });
     for (const args of [['init', '-q', '--bare', repo], ['-C', repo, 'remote', 'add', 'origin', fetch.url]]) {
-      const made = await runGit(args, GIT_MS, { signal });
-      if (made.code !== 0) throw failed(made);
+      const made = await runGit(args, GIT_MS, { signal, maxBytes: limits.probeBytes });
+      if (made.code !== 0) throw fail(made, 'setup', limits.probeBytes);
     }
+    currentStep = 'tree';
     const tree = await git([...get, '--depth', '1', 'origin', fetch.at]);
-    if (tree.code !== 0) throw failed(tree);
+    if (tree.code !== 0) throw fail(tree, 'tree');
+    currentStep = 'commit';
     const head = await git(['rev-parse', 'FETCH_HEAD']), commit = head.stdout.toString('utf8').trim();
-    if (head.code !== 0 || !commit) throw failed(head);
-    const problems: string[] = [], laid: Laid[] = [];
+    if (head.code !== 0 || !commit) throw fail(head, 'commit');
+    currentStep = 'list-folder';
+    const laid: Laid[] = [];
     for (const want of fetch.plugins) {
-      const listed = await listFolder(git, commit, want, join(dir, 'plugins', String(laid.length)));
-      if (typeof listed === 'string') problems.push(listed); else laid.push(listed);
+      const listed = await listFolder(git, commit, want, join(dir, 'plugins', String(laid.length)), limits.readBytes, fetch.at);
+      if ('step' in listed) {
+        if (listed.cause === 'git-missing' || listed.cause === 'xcode-license' || listed.cause === 'xcode-tools') throw new StepError(listed);
+        failures.set(want.key, listed);
+      } else laid.push(listed);
     }
     // The manifests and the links first: they name the rest.
+    currentStep = 'fetch-files';
     const first = await blobs(laid.flatMap(one => [...one.blobs].filter(([name]) => one.links.has(name) || MANIFESTS.includes(name)).map(([, id]) => id)));
     // A manifest that is a link: what it leads to as well, so that the files it names are chosen.
     const led = laid.flatMap(one => MANIFESTS.filter(name => one.links.has(name)).map(name => one.blobs.get(inTree(one, first, name) ?? '')).filter(id => id && !first.has(id)) as string[]);
     for (const [id, bytes] of await blobs(led)) first.set(id, bytes);
+    currentStep = 'choose-files';
     const chosen = new Map<Laid, Map<string, string>>();
     for (const one of laid) {
       await layOut(one, first);
       const files = await chooseFiles(one, first);
-      if (typeof files === 'string') problems.push(files); else chosen.set(one, files);
+      if ('step' in files) failures.set(one.want.key, files); else chosen.set(one, files);
     }
+    currentStep = 'fetch-files';
     const second = await blobs([...chosen.values()].flatMap(files => [...files.values()]));
+    currentStep = 'read-files';
     const items = new Map<string, PluginTextItem[]>();
     for (const [one, files] of chosen) {
       for (const [name, id] of files) await putInside(one.folder, name, second.get(id) ?? Buffer.alloc(0));
       const readAs = one.want.codexOnly ? { mcpCodexOnly: true } : {};
       items.set(one.want.key, itemsOf(await searchedParts(one.folder, one.want.entry ?? {}, one.folder, readAs)));
     }
-    return { commit, items, problems };
+    return { commit, items, failures };
   } catch (error) {
-    return { problem: error instanceof Error ? error.message : String(error) };
+    const problem: StepProblem = error instanceof StepError
+      ? error.problem
+      : { step: currentStep, cause: 'unclassified', reason: error instanceof Error ? error.message : String(error), logText: error instanceof Error ? error.message : String(error) };
+    if (!failures.size) return { failure: problem };
+    for (const want of fetch.plugins) if (!failures.has(want.key)) failures.set(want.key, problem);
+    return { commit: '', items: new Map(), failures };
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
@@ -300,19 +460,62 @@ async function load(file: string, log: (line: string) => void): Promise<Map<stri
   return new Map(whole.map(entry => [textKey(entry.source, entry.plugin), entry]));
 }
 
+// ---------- Structured log formatting ----------
+
+function failureTag(fetch: Fetch, problem: StepProblem, retry?: { waitMs: number; at: number }, plugin?: string): string {
+  const parts = [
+    'op=plugin-text',
+    'status=failed',
+    'severity=error',
+    `cause=${encodeTag(problem.cause)}`,
+    `repo=${encodeTag(fetch.url)}`,
+    `ref=${encodeTag(fetch.at)}`,
+    `step=${encodeTag(problem.step)}`,
+  ];
+  if (problem.truncated) parts.push('truncated=1', `limit_bytes=${problem.truncated.limitBytes}`, `stream=${problem.truncated.stream}`);
+  if (plugin) parts.push(`plugin=${encodeTag(plugin)}`);
+  else parts.push(`plugins=${fetch.plugins.map(want => encodePart(want.plugin)).sort().join(',')}`);
+  if (retry) parts.push(`retry_min=${Math.round(retry.waitMs / 60_000)}`, `retry_at=${new Date(retry.at).toISOString()}`);
+  return `[ck ${parts.join(' ')}]`;
+}
+
+export interface SuccessEntry { status: 'ok' | 'recovered'; url: string; at: string; read: number; of: number; plugins: string[] }
+
+export function logSuccessBatch(entries: SuccessEntry[], log: (line: string) => void) {
+  for (const status of ['ok', 'recovered'] as const) {
+    const group = entries.filter(entry => entry.status === status);
+    if (!group.length) continue;
+    if (group.length === 1) {
+      const one = group[0]!;
+      const lead = status === 'recovered' ? `recovered ${one.url}` : one.url;
+      log(`plugin text: ${lead} at ${one.at}: read ${one.read} of ${plural(one.of, 'plugin')}. [ck op=plugin-text status=${status} repo=${encodeTag(one.url)} ref=${encodeTag(one.at)} read=${one.read} of=${one.of} plugins=${one.plugins.map(encodePart).join(',')}]`);
+      continue;
+    }
+    for (let i = 0; i < group.length; i += BATCH_LOG_REPOS) {
+      const chunk = group.slice(i, i + BATCH_LOG_REPOS);
+      const totalPlugins = chunk.reduce((sum, entry) => sum + entry.read, 0);
+      const repos = chunk.map(entry => `${encodePart(entry.url)}|${encodePart(entry.at)}`).join(',');
+      const verb = status === 'recovered' ? 'recovered' : 'read';
+      log(`plugin text: ${verb} ${plural(chunk.length, 'repository', 'repositories')} (${plural(totalPlugins, 'plugin')}). [ck op=plugin-text status=${status} repos=${repos}]`);
+    }
+  }
+}
+
 // ---------- The job ----------
 
 export interface PluginTextJob {
-  /** A home was opened (at launch, or switched to) or the switch turned on: what is under way stops, the listing is asked for again, and a run begins. */
-  restart(): void;
+  /** A home was opened (at launch, or switched to) or the switch turned on: what is under way stops, the listing is asked for again, and a run begins. With `fresh`, waiting repositories are tried at once. */
+  restart(fresh?: boolean): void;
   /**
    * The marketplaces were listed again (marketplaces.ts look): what is outstanding follows, even in a run under way. `fresh` (a
    * Refresh, the four-hour read): each Git catalog was fetched just before, and a repository that failed is tried again at once.
    */
   listed(listing: Listed, fresh: boolean): void;
+  /** Clears backoff waits (keeping each repository’s failure count) and runs immediately while enabled; with `onlyWaiting`, does nothing unless a repository is waiting or a run is active. */
+  retry(onlyWaiting?: boolean): void;
   /** Quit, or the switch turned off: git is stopped, with every process it started; what had finished is saved, the count pushed, and then the promise ends. */
   stop(): Promise<void>;
-  /** The count: of the plugins listed that can be read (`of`), those whose kept text was read at the pin now listed (`read`). */
+  /** The count and current failure details: of the plugins listed that can be read (`of`), those whose kept text was read at the pin now listed (`read`). */
   view(): PluginTextView;
   /**
    * The last text read for every plugin still listed (matched at each run, the switch on or off), also one whose new pin's read
@@ -331,26 +534,45 @@ export interface PluginTextHost {
   changed(view: PluginTextView): void;
   log(line: string): void;
   now?: () => number;
+  /** Optional output-limit overrides for deterministic boundary tests; defaults to PROBE_READ (4 MB) and MOST_READ (32 MB). */
+  limits?: Partial<ReadLimits>;
 }
+
+interface WaitEntry { tries: number; until: number; url: string; at: string; markets: Set<string>; problem?: StepProblem }
+interface RecordedFailure { source: string; from: string; fetchKey: string; url: string; at: string; problem: StepProblem }
 
 export function pluginTextJob(host: PluginTextHost): PluginTextJob {
   const file = join(host.dataDir, 'plugin-text.json'), stage = join(host.dataDir, 'text-fetch'), clock = host.now ?? Date.now;
+  const limits: ReadLimits = { probeBytes: host.limits?.probeBytes ?? PROBE_READ, readBytes: host.limits?.readBytes ?? MOST_READ };
   let kept = new Map<string, PluginText>(), loaded = false;
   /** The listing as last told (`said`), or asked for when a home opened: its catalogs as read (`read`), and once they are (`done`). A newer telling replaces it. */
   let told: { said: Listed; read: Promise<Listing>; done?: Listing } | undefined;
-  let running: Promise<void> | undefined, again = false, cancel = new AbortController(), shown: PluginTextView = { read: 0, of: 0, elsewhere: 0, reading: false, on: host.on() };
-  /** Repositories that failed, by fetch key: when each may be tried again. */
-  const waits = new Map<string, { tries: number; until: number }>();
+  /** The last completed listing read for the current home (cleared on restart), so `show()` never flashes 0/0 while a newer listing re-parses. */
+  let lastDone: Listing | undefined;
+  let running: Promise<void> | undefined, again = false, retryGen = 0, cancel = new AbortController();
+  let shown: PluginTextView = { read: 0, of: 0, elsewhere: 0, reading: false, on: host.on() };
+  /** Repositories that failed, by fetch key: backoff state and optional repo-level diagnosis (kept in sync with `failed` and pruned once removed from a complete listing). */
+  const waits = new Map<string, WaitEntry>();
+  /** Current failed reads by `want.key`, pruned by the same `complete`/`read` rule as `kept`. */
+  const failed = new Map<string, RecordedFailure>();
+  /** Fetch keys queued or actively running in the current run, so `show()` omits stale scheduled retry times while retrying. */
+  const trying = new Set<string>();
+  /** Buffered full-success repo logs flushed in compact batches at run/batch boundaries. */
+  const successBuffer: SuccessEntry[] = [];
+  const flushSuccesses = () => {
+    if (!successBuffer.length) return;
+    logSuccessBatch(successBuffer.splice(0), host.log);
+  };
   /** The time, as kept in `readAt`. */
   const stamp = () => new Date(clock()).toISOString();
   const telling = (said: Listed) => {
     const next: NonNullable<typeof told> = { said, read: readListing(host.dataDir, said) };
-    next.read.then(done => { next.done = done; }, () => undefined);
+    next.read.then(done => { next.done = done; if (told === next) lastDone = done; }, () => undefined);
     return next;
   };
   /** The listing as told most recently, its catalogs read: one told while they were being read takes its place. */
   async function listing(): Promise<Listing | undefined> {
-    for (let asked = told; asked; asked = told) { const read = await asked.read; if (asked === told) return read; }
+    for (let asked = told; asked; asked = told) { const read = await asked.read; if (asked === told) { lastDone = read; return read; } }
     return undefined;
   }
   /** A listed Git marketplace with no copy here at the last read now has one (the Plugins page fetched it first). */
@@ -367,29 +589,131 @@ export function pluginTextJob(host: PluginTextHost): PluginTextJob {
     try { await writeDurably(file, JSON.stringify({ format: FORMAT, plugins: [...kept.values()] })); }
     catch (error) { dirty = true; host.log(`plugin text: not saved: ${error instanceof Error ? error.message : String(error)}`); }
   }));
-  /** Pushes the count (view) to Settings and to Find (main.ts textChanged). */
+
+  /**
+   * Single rule for when a remote plugin is next due to be fetched (shared by `plan()` and `show()` so UI retry times
+   * match the actual scheduler): the later of its staleness time and its failure backoff wait, bounded to [1 s, 1 day].
+   */
+  const dueAt = (want: Wanted, nowMs: number) => {
+    const have = kept.get(want.key);
+    const stale = !have || have.from !== want.from ? 0 : want.remote!.sha ? Infinity : Date.parse(have.readAt) + DAY_MS;
+    const wait = waits.get(fetchKey(want.remote!))?.until ?? 0;
+    const at = Math.max(stale, wait);
+    return at < Infinity ? Math.min(nowMs + DAY_MS, Math.max(nowMs + 1000, at)) : Infinity;
+  };
+
+  const isKeptAtFrom = (want: Wanted) => {
+    const have = kept.get(want.key);
+    return !!have && (!want.remote || have.from === want.from);
+  };
+  /** Whether a repository backoff wait applies to `want`: either `want` itself recorded a failure at this `from`, or the wait is repo-level and `want` is unread at this `from`. */
+  const waitApplies = (want: Wanted, wait: WaitEntry | undefined) => !!wait
+    && (failed.get(want.key)?.from === want.from || (!!wait.problem && !isKeptAtFrom(want)));
+  /** Active diagnosed problem for a listed remote plugin, shared by `currentFailures` and the run summary log so counts never diverge. */
+  const problemFor = (want: Wanted): { problem: StepProblem; url: string; at: string; kept: boolean } | undefined => {
+    if (!want.remote) return undefined;
+    const rec = failed.get(want.key);
+    if (rec && rec.from === want.from) return { problem: rec.problem, url: rec.url, at: rec.at, kept: isKeptAtFrom(want) };
+    const wait = waits.get(fetchKey(want.remote));
+    if (wait?.problem && !isKeptAtFrom(want)) return { problem: wait.problem, url: wait.url, at: wait.at, kept: false };
+    return undefined;
+  };
+
+  /** Groups current failures for `wanted` into compact UI entries sorted stably by source and plugin. */
+  function currentFailures(wanted: Wanted[], on: boolean): PluginTextFailure[] {
+    const nowMs = clock();
+    const groups = new Map<string, { failure: PluginTextFailure; plugins: Set<string>; marketplaces: Set<string> }>();
+    for (const want of wanted) {
+      const found = problemFor(want);
+      if (!found) continue;
+      const key = fetchKey(want.remote!), { problem, url, at, kept: hasKept } = found;
+      const next = on && !trying.has(key) ? dueAt(want, nowMs) : Infinity;
+      const retryAt = next < Infinity ? next : undefined;
+      const groupKey = [key, problem.step, problem.cause, problem.reason, problem.truncated?.what ?? '', problem.truncated?.limitBytes ?? '', hasKept ? 'kept' : 'unread'].join('\u0000');
+      let entry = groups.get(groupKey);
+      if (!entry) {
+        entry = {
+          plugins: new Set(),
+          marketplaces: new Set(),
+          failure: {
+            operation: OPERATIONS[problem.step],
+            sourceLabel: repoLabel(url),
+            source: url,
+            at,
+            plugins: [],
+            marketplaces: [],
+            reason: problem.reason,
+            ...(problem.truncated ? { truncated: { what: problem.truncated.what, limitBytes: problem.truncated.limitBytes } } : {}),
+            ...(hasKept ? { kept: true as const } : {}),
+            ...(retryAt !== undefined ? { retryAt } : {}),
+          },
+        };
+        groups.set(groupKey, entry);
+      } else if (retryAt !== undefined && (entry.failure.retryAt === undefined || retryAt < entry.failure.retryAt)) {
+        entry.failure.retryAt = retryAt;
+      }
+      entry.plugins.add(want.plugin);
+      entry.marketplaces.add(want.marketName);
+    }
+    return [...groups.values()]
+      .map(({ failure, plugins, marketplaces }) => ({ ...failure, plugins: [...plugins].sort(), marketplaces: [...marketplaces].sort() }))
+      .sort((a, b) => a.sourceLabel.localeCompare(b.sourceLabel) || (a.plugins[0] ?? '').localeCompare(b.plugins[0] ?? '') || a.operation.localeCompare(b.operation));
+  }
+
+  /** Pushes the count and failures (view) to Settings and to Find (main.ts textChanged). */
   const show = (busy: boolean) => {
-    const wanted = [...(told?.done?.wanted.values() ?? [])], read = wanted.filter(want => { const have = kept.get(want.key); return !!have && (!want.remote || have.from === want.from); });
-    shown = { read: read.length, of: wanted.length, elsewhere: wanted.filter(want => want.remote).length, reading: busy, on: host.on() };
+    const on = host.on();
+    const wanted = [...((told?.done ?? lastDone)?.wanted.values() ?? [])];
+    const read = wanted.filter(isKeptAtFrom);
+    const failures = currentFailures(wanted, on);
+    shown = { read: read.length, of: wanted.length, elsewhere: wanted.filter(want => want.remote).length, reading: busy, on, ...(failures.length ? { failures } : {}) };
     host.changed(shown);
   };
 
-  /** Drops what is gone and puts in each plugin kept in its marketplace (both make the file `dirty`); gives the fetches outstanding. */
+  /**
+   * Drops what is gone (matching `kept`, `failed` and `waits` by the same `complete`/`read` rule so a transient incomplete
+   * listing never drops diagnoses while a home switch or plugin removal clears all three cleanly), puts in each plugin kept
+   * in its marketplace, and returns the fetches outstanding.
+   */
   function settle(now: Listing): Fetch[] {
     for (const [key, entry] of kept) {
       // A marketplace not in a listing read whole loses its plugins; one whose catalog was read loses those it no longer has. A failed read proves nothing.
       const market = sourceKey(entry.source);
       if ((now.complete && !now.markets.has(market)) || (now.read.has(market) && !now.wanted.has(key))) { kept.delete(key); dirty = true; }
     }
+    for (const [key, rec] of failed) {
+      const market = sourceKey(rec.source), want = now.wanted.get(key);
+      if ((now.complete && !now.markets.has(market)) || (now.read.has(market) && (!want || !want.remote || want.from !== rec.from))) failed.delete(key);
+    }
+    const activeWaitMarkets = new Map<string, Set<string>>();
+    for (const want of now.wanted.values()) {
+      if (!want.remote) continue;
+      const key = fetchKey(want.remote);
+      if (!waitApplies(want, waits.get(key))) continue;
+      let markets = activeWaitMarkets.get(key);
+      if (!markets) activeWaitMarkets.set(key, markets = new Set());
+      markets.add(sourceKey(want.source));
+    }
+    for (const [key, wait] of waits) {
+      const active = activeWaitMarkets.get(key);
+      for (const market of wait.markets) {
+        if ((now.complete && !now.markets.has(market)) || (now.read.has(market) && !active?.has(market))) wait.markets.delete(market);
+      }
+      if (active) for (const market of active) wait.markets.add(market);
+      if (!wait.markets.size) waits.delete(key);
+    }
     const fetches = new Map<string, Fetch>();
     for (const want of now.wanted.values()) {
       const have = kept.get(want.key);
       if (want.items) {
+        failed.delete(want.key);
         if (have?.from !== undefined || JSON.stringify(have?.items) !== JSON.stringify(want.items)) { kept.set(want.key, { source: want.source, marketName: want.marketName, plugin: want.plugin, readAt: stamp(), items: want.items }); dirty = true; }
         continue;
       }
-      const key = fetchKey(want.remote!);
-      if ((have && have.from === want.from && (want.remote!.sha || clock() - Date.parse(have.readAt) < DAY_MS)) || (waits.get(key)?.until ?? 0) > clock()) continue;
+      const key = fetchKey(want.remote!), wait = waits.get(key);
+      const upToDate = isKeptAtFrom(want) && (!!want.remote!.sha || clock() - Date.parse(have!.readAt) < DAY_MS);
+      const waiting = (wait?.until ?? 0) > clock() && waitApplies(want, wait);
+      if (upToDate || waiting) continue;
       const fetch = fetches.get(key) ?? { key, url: want.remote!.url, at: want.remote!.sha ?? want.remote!.ref ?? 'HEAD', plugins: [] };
       fetch.plugins.push(want);
       fetches.set(key, fetch);
@@ -397,21 +721,84 @@ export function pluginTextJob(host: PluginTextHost): PluginTextJob {
     return [...fetches.values()];
   }
 
-  /** A fetch's result, kept for each plugin still listed with the same `from` as when it was fetched; a failure waits, doubling. */
-  async function keep(fetch: Fetch, got: Fetched, signal: AbortSignal) {
+  /** A fetch's result, kept for each plugin still listed with the same `from` as when it was fetched; a failure waits, doubling (or retries immediately when superseded by a newer retry/refresh generation). */
+  async function keep(fetch: Fetch, got: Fetched, signal: AbortSignal, startedGen: number) {
     if (signal.aborted) return;
-    const problems = 'problem' in got ? [got.problem] : got.problems;
-    if (problems.length) {
-      const tries = (waits.get(fetch.key)?.tries ?? 0) + 1, wait = Math.min(DAY_MS, RETRY_MS * 2 ** (tries - 1));
-      waits.set(fetch.key, { tries, until: clock() + wait });
-      host.log(`plugin text: ${fetch.url} at ${fetch.at}: ${problems.join(' ')} Tried again in ${Math.round(wait / 60_000)} minutes.`);
-    } else waits.delete(fetch.key);
-    if ('problem' in got) return;
     const now = await listing();
     if (signal.aborted || !now) return;
-    for (const want of fetch.plugins) {
+    const stillWanted = fetch.plugins.filter(want => now.wanted.get(want.key)?.from === want.from);
+    if (!stillWanted.length) return;
+    // Only treat this fetch as recovering if the repo itself had failed or one of these specific plugins had failed at this `from`.
+    const hadFailed = !!waits.get(fetch.key)?.problem || stillWanted.some(want => failed.get(want.key)?.from === want.from);
+    // Check retryGen AFTER awaiting listing() so a retry()/refresh arriving during listing() is never blocked by a stale wait.
+    const supersededRetry = () => startedGen < retryGen;
+    const waitMarkets = (plugins: Wanted[]) => new Set([...(waits.get(fetch.key)?.markets ?? []), ...plugins.map(want => sourceKey(want.source))]);
+    if ('failure' in got) {
+      let retry: { waitMs: number; at: number } | undefined;
+      if (!supersededRetry()) {
+        const tries = (waits.get(fetch.key)?.tries ?? 0) + 1, wait = Math.min(DAY_MS, RETRY_MS * 2 ** (tries - 1)), until = clock() + wait;
+        waits.set(fetch.key, { tries, until, url: fetch.url, at: fetch.at, markets: waitMarkets(stillWanted), problem: got.failure });
+        retry = { waitMs: wait, at: until };
+      }
+      const tail = retry ? ` Tried again in ${Math.round(retry.waitMs / 60_000)} minutes.` : ' Retrying now.';
+      host.log(`plugin text: ${fetch.url} at ${fetch.at}: ${got.failure.logText}${tail} ${failureTag({ ...fetch, plugins: stillWanted }, got.failure, retry)}`);
+      for (const want of stillWanted) {
+        failed.set(want.key, { source: want.source, from: want.from!, fetchKey: fetch.key, url: fetch.url, at: fetch.at, problem: got.failure });
+      }
+      show(true);
+      return;
+    }
+
+    const succeededPlugins: string[] = [];
+    const failedPlugins: { want: Wanted; problem: StepProblem }[] = [];
+    for (const want of stillWanted) {
       const items = got.items.get(want.key);
-      if (items && now.wanted.get(want.key)?.from === want.from) { kept.set(want.key, { source: want.source, marketName: want.marketName, plugin: want.plugin, from: want.from, commit: got.commit, readAt: stamp(), items }); dirty = true; }
+      if (items) {
+        kept.set(want.key, { source: want.source, marketName: want.marketName, plugin: want.plugin, from: want.from, commit: got.commit, readAt: stamp(), items });
+        failed.delete(want.key);
+        dirty = true;
+        succeededPlugins.push(want.plugin);
+      } else {
+        const problem = got.failures.get(want.key);
+        if (problem) {
+          failed.set(want.key, { source: want.source, from: want.from!, fetchKey: fetch.key, url: fetch.url, at: fetch.at, problem });
+          failedPlugins.push({ want, problem });
+        }
+      }
+    }
+    const status: 'ok' | 'recovered' = hadFailed ? 'recovered' : 'ok';
+    const totalHere = succeededPlugins.length + failedPlugins.length;
+    if (failedPlugins.length) {
+      let retry: { waitMs: number; at: number } | undefined;
+      if (!supersededRetry()) {
+        const tries = (waits.get(fetch.key)?.tries ?? 0) + 1, wait = Math.min(DAY_MS, RETRY_MS * 2 ** (tries - 1)), until = clock() + wait;
+        waits.set(fetch.key, { tries, until, url: fetch.url, at: fetch.at, markets: waitMarkets(failedPlugins.map(item => item.want)) });
+        retry = { waitMs: wait, at: until };
+      }
+      if (succeededPlugins.length) {
+        const lead = status === 'recovered' ? `recovered ${fetch.url}` : fetch.url;
+        host.log(`plugin text: ${lead} at ${fetch.at}: read ${succeededPlugins.length} of ${plural(totalHere, 'plugin')}. [ck op=plugin-text status=${status} partial=1 repo=${encodeTag(fetch.url)} ref=${encodeTag(fetch.at)} read=${succeededPlugins.length} of=${totalHere} plugins=${succeededPlugins.map(encodePart).sort().join(',')}]`);
+      }
+      const tail = retry ? ` Tried again in ${Math.round(retry.waitMs / 60_000)} minutes.` : ' Retrying now.';
+      for (const { want, problem } of failedPlugins) {
+        host.log(`plugin text: ${fetch.url} at ${fetch.at}: ${want.plugin}: ${problem.logText}${tail} ${failureTag(fetch, problem, retry, want.plugin)}`);
+      }
+    } else {
+      // Preserve an existing per-plugin wait for any sibling plugin in this repository that is still failing.
+      const remaining = [...failed.values()].filter(rec => rec.fetchKey === fetch.key);
+      if (!remaining.length) {
+        waits.delete(fetch.key);
+      } else {
+        const existing = waits.get(fetch.key);
+        if (existing) {
+          existing.problem = undefined;
+          existing.markets = new Set(remaining.map(rec => sourceKey(rec.source)));
+        }
+      }
+      if (succeededPlugins.length) {
+        successBuffer.push({ status, url: fetch.url, at: fetch.at, read: succeededPlugins.length, of: totalHere, plugins: succeededPlugins.sort() });
+        if (successBuffer.length >= BATCH_LOG_REPOS) flushSuccesses();
+      }
     }
     show(true);
   }
@@ -422,42 +809,76 @@ export function pluginTextJob(host: PluginTextHost): PluginTextJob {
     await eachLimited(fetches, AT_ONCE, async fetch => {
       const now = await listing();
       if (signal.aborted || !fetch.plugins.some(want => now?.wanted.get(want.key)?.from === want.from)) return;
-      await keep(fetch, await fetchRepository(fetch, stage, signal), signal);
+      trying.add(fetch.key);
+      const startedGen = retryGen;
+      try {
+        const got = await fetchRepository(fetch, stage, signal, limits);
+        trying.delete(fetch.key);
+        await keep(fetch, got, signal, startedGen);
+      } finally {
+        trying.delete(fetch.key);
+      }
       if (++finished % AT_ONCE === 0) await save();
     });
   }
 
   async function run(signal: AbortSignal) {
     if (!loaded) { kept = await load(file, host.log); loaded = true; }
+    if (signal.aborted) return;
+    let summaryNeeded = false;
     try {
       do {
         again = false;
         if (!told) { const asked = await host.listings(); if (signal.aborted || !asked) return; told ??= telling(asked); }
         const now = await listing();
         if (!now || signal.aborted) return;
+        const readBefore = shown.read, ofBefore = shown.of;
         const fetches = settle(now);
+        if (host.on()) for (const fetch of fetches) trying.add(fetch.key);
         show(true);
+        if (fetches.length || shown.read !== readBefore || shown.of !== ofBefore || shown.failures?.length) summaryNeeded = true;
         if (host.on()) await fetchEach(fetches, signal);
+        trying.clear();
+        flushSuccesses();
         await save();
       } while (again && !signal.aborted);
-    } finally { await rm(stage, { recursive: true, force: true }).catch(() => undefined); }
+      if (!signal.aborted && summaryNeeded && host.on()) {
+        const activeListing = told?.done ?? lastDone;
+        const wanted = [...(activeListing?.wanted.values() ?? [])];
+        if (wanted.length) {
+          const read = wanted.filter(isKeptAtFrom).length;
+          const unread = wanted.length - read;
+          const refreshFailed = wanted.filter(want => isKeptAtFrom(want) && !!problemFor(want)).length;
+          const parts = [unread ? `${unread} couldn’t be read` : '', refreshFailed ? `${refreshFailed} couldn’t be refreshed` : ''].filter(Boolean);
+          const tail = parts.length ? ` (${parts.join(', ')})` : '';
+          host.log(`plugin text: read ${read} of ${plural(wanted.length, 'plugin')}${tail}. [ck op=plugin-text status=summary read=${read} of=${wanted.length} failed=${unread + refreshFailed}]`);
+        }
+      }
+    } finally {
+      trying.clear();
+      flushSuccesses();
+      await rm(stage, { recursive: true, force: true }).catch(() => undefined);
+    }
   }
   /**
-   * The next run by itself, the switch on: when the first listed plugin kept elsewhere is due, the later of its wait's end and its
-   * text going stale (at once if not read at the pin now listed; a day after its read if unpinned; never if pinned and read).
+   * The next run by itself, the switch on: when the first listed plugin kept elsewhere is due, using `dueAt` so the
+   * scheduled wake-up matches `PluginTextFailure.retryAt`.
    */
   let later: ReturnType<typeof setTimeout> | undefined;
   function plan() {
     clearTimeout(later);
-    const due = [...told?.done?.wanted.values() ?? []].filter(want => want.remote).map(want => {
-      const have = kept.get(want.key), stale = !have || have.from !== want.from ? 0 : want.remote!.sha ? Infinity : Date.parse(have.readAt) + DAY_MS;
-      return Math.max(stale, waits.get(fetchKey(want.remote!))?.until ?? 0);
-    });
+    const nowMs = clock();
+    const due = [...((told?.done ?? lastDone)?.wanted.values() ?? [])].filter(want => want.remote).map(want => dueAt(want, nowMs));
     const next = Math.min(...due);
-    // Never sooner than a second, nor later than a day (a date far ahead, from a clock set back, then counts no further).
-    if (host.on() && next < Infinity) later = setTimeout(start, Math.min(DAY_MS, Math.max(1000, next - clock()))).unref();
+    if (host.on() && next < Infinity) later = setTimeout(start, Math.min(DAY_MS, Math.max(1000, next - nowMs))).unref();
+  }
+  function wakeWaits() {
+    retryGen += 1;
+    for (const wait of waits.values()) wait.until = 0;
+    clearTimeout(later);
   }
   function start() {
+    clearTimeout(later);
     if (running) { again = true; return; }
     const signal = (cancel = new AbortController()).signal;
     running = run(signal).catch(error => host.log(`plugin text: stopped: ${error instanceof Error ? error.message : String(error)}`))
@@ -465,18 +886,28 @@ export function pluginTextJob(host: PluginTextHost): PluginTextJob {
   }
 
   return {
-    restart() { told = undefined; if (running) { again = true; cancel.abort(); } else start(); },
+    restart(fresh = false) {
+      if (fresh) wakeWaits(); else clearTimeout(later);
+      told = undefined;
+      lastDone = undefined;
+      if (running) { again = true; cancel.abort(); } else start();
+    },
     listed(next, fresh) {
-      // Refresh: every wait is due now; how often each repository failed is kept, so the next wait still doubles.
-      if (fresh) for (const wait of waits.values()) wait.until = 0;
+      // Refresh: every existing wait is due now; how often each repository failed is kept, so the next wait still doubles.
+      if (fresh) wakeWaits();
       const was = told?.said, same = was?.complete === next.complete && was.sources.length === next.sources.length && next.sources.every(source => was.sources.some(other => sameSource(source, other)));
       // The same listing, already read, with no catalog arrived since: nothing new. Told while it is still being read, it is read again.
       if (!fresh && same && told?.done && !catalogArrived()) return;
       told = telling(next);
       start();
     },
+    retry(onlyWaiting = false) {
+      if (!host.on() || (onlyWaiting && !waits.size && !running)) return;
+      wakeWaits();
+      start();
+    },
     stop() { again = false; cancel.abort(); clearTimeout(later); return (running ?? Promise.resolve()).then(() => save()).then(() => show(false)); },
-    view: () => ({ ...shown, on: host.on() }),
+    view: () => ({ ...shown, on: host.on(), ...(shown.failures ? { failures: shown.failures.map(item => ({ ...item, plugins: [...item.plugins], marketplaces: [...item.marketplaces], ...(item.truncated ? { truncated: { ...item.truncated } } : {}) })) } : {}) }),
     texts: () => [...kept.values()],
   };
 }

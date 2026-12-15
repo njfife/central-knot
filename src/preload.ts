@@ -83,6 +83,7 @@ const api: DesktopApi = {
   onPluginUpdatesChanged: callback => { ipcRenderer.on('plugin-updates:changed', (_event, view, news) => callback(view, news === 'updated' || news === 'failed' ? news : undefined)); },
   setPluginText: on => ipcRenderer.invoke('settings:plugin-text', on),
   pluginText: () => ipcRenderer.invoke('plugin-text:view'),
+  retryPluginText: () => ipcRenderer.invoke('plugin-text:retry'),
   onPluginTextChanged: callback => { ipcRenderer.on('plugin-text:changed', (_event, view) => callback(view)); },
   onNavigate: callback => { ipcRenderer.on('navigate', (_event, page) => callback(String(page))); },
   updates: () => ipcRenderer.invoke('updates:view'),

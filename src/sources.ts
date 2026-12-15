@@ -45,7 +45,7 @@ import { connectedRepoAddress } from './gitrepo.ts';
 import { changedHere, itemKey, linkedSource, removedBy, sourceAnswers, type Copies, type ItemKind, type LibraryItem } from './library.ts';
 import { copiesOf, lookFor, type Kind, type PassOptions, type Seen } from './librarypass.ts';
 import { canonical, type NeutralServer } from './mcp.ts';
-import { copySource, gitFailure, runGit, sameSource } from './plugins.ts';
+import { copySource, gitFailure, gitSetupFailure, runGit, sameSource } from './plugins.ts';
 import { itemId } from './profileplan.ts';
 import { exists, libraryGate, overShown, plainError, readTree, removeTree, shownText, syncGate, writeAccess, writeDurably, type ShareContext, type Tree } from './share.ts';
 import { applyServers, serverKind } from './servers.ts';
@@ -208,13 +208,13 @@ async function theGitRepo(context: ShareContext, repository: string): Promise<st
  * folder, with the default branch's name (`head`, never stored: handOff reads it). Refused when it is no link, is the Git repo
  * Pull and Push use, names a branch the repository hasn't, or names none and the repository says no default branch.
  */
-async function resolve(context: ShareContext, link: string): Promise<{ where: Resolved; head?: string } | { refused: string }> {
+async function resolve(context: ShareContext, link: string): Promise<{ where: Resolved; head?: string } | { refused: string; retryable?: true }> {
   const read = readLink(link);
   if ('refused' in read) return read;
   const isRepo = await theGitRepo(context, read.repository);
   if (isRepo) return { refused: isRepo };
   const listed = await refsOf(read.repository), at = { link: link.trim(), repository: read.repository };
-  if ('problem' in listed) return { refused: listed.problem };
+  if ('problem' in listed) return { refused: listed.problem, retryable: true };
   if (!read.rest) return listed.head ? { where: { ...at, ref: listed.head, folder: '' }, head: listed.head }
     : { refused: 'The repository doesn’t say which branch is its default. Paste a link to the branch (…/tree/<branch>).' };
   const split = splitRef(read.rest, listed.refs);
@@ -243,7 +243,11 @@ async function fetchInto(where: Resolved, target: string): Promise<{ commit: str
     if (problem) return { problem };
     const log = await runGit(['-C', target, 'log', '-1', '--format=%H%x00%cI'], 15_000);
     const [commit, at] = log.code === 0 ? log.output.split('\0') : [];
-    if (!commit || !at) { await removeTree(target); return { problem: 'The repository has no commit to read on that branch yet.' }; }
+    if (!commit || !at) {
+      await removeTree(target);
+      const setup = log.code !== 0 ? gitSetupFailure(log.code, log.output, 'source') : undefined;
+      return { problem: setup?.message ?? 'The repository has no commit to read on that branch yet.' };
+    }
     return { commit, commitAt: new Date(at).toISOString() };
   } catch (error) {
     return { problem: `Central Knot’s own folder couldn’t be written. ${plainError(error)}` };
@@ -347,20 +351,20 @@ export async function lookItemFile(context: ShareContext, token: string, kind: s
  * why; nothing is kept but the look's own copy, which Add takes (`token`) and the next look drops.
  */
 export async function previewSource(context: ShareContext, tools: HarnessId[], link: string): Promise<SourcePreview> {
-  const refuse = (refused: string): SourcePreview => ({ refused, link });
+  const refuse = (refused: string, retryable?: true): SourcePreview => ({ refused, link, ...(retryable ? { retryable } : {}) });
   const gate = await libraryGate(context, { ownFile: true });
   if ('refused' in gate) return refuse(gate.refused);
   const { sources, problem } = await readSources(context.home);
   if (problem) return refuse(problem);
   await pruneLooks(context.home);
   const resolved = await resolve(context, link);
-  if ('refused' in resolved) return refuse(resolved.refused);
+  if ('refused' in resolved) return refuse(resolved.refused, resolved.retryable);
   const { where, head } = resolved;
   if (twinOf(sources, where)) return refuse('That link is a source already: its row is below.');
   await mkdir(sourcesFolder(context.home), { recursive: true });
   const token = randomUUID(), look = lookOf(context.home, token);
   const fetched = await fetchInto(where, look);
-  if ('problem' in fetched) return refuse(fetched.problem);
+  if ('problem' in fetched) return refuse(fetched.problem, true);
   const read = { ...where, ...fetched };
   const found = await holdsAt(look, read.folder, read.repository, sourceKinds());
   const previews = await lookIndex(look, found);

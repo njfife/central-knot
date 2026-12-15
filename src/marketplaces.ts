@@ -166,6 +166,10 @@ export function createMarketplaces(host: MarketplaceHost, use: MarketplaceEngine
    * Refresh), not on every redraw of the page.
    */
   const fetched = new Map<string, { catalog?: Catalog; stale?: boolean; problem?: string; at?: number }>();
+  /** Drops failed Git catalog entries (those with no catalog to show) so the next read tries them again without waiting RETRY_MS. */
+  function forgetFailed(): void {
+    for (const [source, entry] of fetched) if (!entry.catalog) fetched.delete(source);
+  }
   /** A catalog read again is the moment its plugins kept in other repositories are let go, so they are read again too. */
   const dropRemoteCopies = (ctx: engine.PluginContext, catalog: Catalog) => Promise.all(catalog.plugins.map(item => (item.remote ? rm(engine.remoteCopyFolder(ctx, item.remote), { recursive: true, force: true }) : undefined)));
   /**
@@ -622,7 +626,7 @@ export function createMarketplaces(host: MarketplaceHost, use: MarketplaceEngine
    * list, or added in a tool or by the build). A web link to a branch or a folder is refused: a marketplace is read at its
    * repository's root, from its default branch (Sources' Look reads such a link: sources.ts handOff).
    */
-  async function add(source: string): Promise<{ problem?: string; view?: PluginsView; source?: string; already?: true }> {
+  async function add(source: string): Promise<{ problem?: string; retryable?: true; view?: PluginsView; source?: string; already?: true }> {
     const text = source.trim();
     if (text.startsWith('-')) return { problem: 'That isn’t a marketplace: owner/repo, a Git URL or a folder.' };
     if (/^(\.\.?|~)([\\/]|$)/.test(text)) return { problem: 'Use the folder’s full path, or choose it with Folder…' };
@@ -631,9 +635,9 @@ export function createMarketplaces(host: MarketplaceHost, use: MarketplaceEngine
     const ctx = await context();
     // A Git source is asked for access before it is fetched: one that can't be read adds nothing and copies nothing (MKT-05).
     const access = isFolder(text) ? undefined : await use.checkAccess(ctx, text);
-    if (access && access.state !== 'ok') return { problem: access.message };
+    if (access && access.state !== 'ok') return { problem: access.message, retryable: true };
     const catalog = await use.readCatalog(ctx, text);
-    if (catalog.problem) return { problem: catalog.problem };
+    if (catalog.problem) return { problem: catalog.problem, ...(!isFolder(text) && !/marketplace\.json/i.test(catalog.problem) ? { retryable: true as const } : {}) };
     const list = await added();
     const listedAs = list.find(item => engine.sameSource(item, text));
     if (!listedAs) await saveAdded([...list, text]);
@@ -1681,7 +1685,7 @@ export function createMarketplaces(host: MarketplaceHost, use: MarketplaceEngine
     return undefined;
   }
 
-  return { view, listings, detail, readme, add, forget, decline, install, installJoined, update, uninstall, setSkill, setPart, setWhole, items, pendingUpdates, noteJoined, toolManaged, turn, undoTurn, take, addCarried, addCarriedTo, beforeParts, pluginCopy };
+  return { view, listings, detail, readme, add, forget, forgetFailed, decline, install, installJoined, update, uninstall, setSkill, setPart, setWhole, items, pendingUpdates, noteJoined, toolManaged, turn, undoTurn, take, addCarried, addCarriedTo, beforeParts, pluginCopy };
 }
 
 type Handle = (channel: string, work: (...args: unknown[]) => Promise<unknown>) => void;

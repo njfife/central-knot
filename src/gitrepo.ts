@@ -29,7 +29,7 @@ import { applySkills, skillsForRepo, skillsView } from './skills.ts';
 import { fromJson, jsonEntry, serverHash, type NeutralServer } from './mcp.ts';
 import { applyServers, serversForRepo, serversView } from './servers.ts';
 import { readPluginRecord } from './pluginrecord.ts';
-import { gitEnv, gitFailure, runGit, whyGitFailed, whyPushFailed } from './plugins.ts';
+import { gitEnv, gitFailure, gitSetupFailure, runGit, whyGitFailed, whyPushFailed } from './plugins.ts';
 import { PRODUCT } from './values.ts';
 import { leftOutSentence, pageNames } from './words.ts';
 import { copyTree, errorCode, exists, itemKey, libraryGate, managedNow, notCopied, overShown, sha256 as sha, plainError, readTree, removeTree, shownBytes, storeDirectory, writeAccess, writeDurably, writeFileChecked, type ShareContext, type Tree } from './share.ts';
@@ -133,11 +133,20 @@ function readBlobs(dir: string, blobs: string[]): Promise<Map<string, Buffer>> {
   if (!wanted.length) return Promise.resolve(new Map());
   return new Promise((done, fail) => {
     const child = spawn('git', ['-C', dir, 'cat-file', '--batch'], { env: gitEnv(), windowsHide: true, timeout: 60_000, killSignal: 'SIGKILL' });
-    const chunks: Buffer[] = [];
+    const chunks: Buffer[] = [], errChunks: Buffer[] = [];
     child.stdout.on('data', chunk => chunks.push(chunk));
-    child.on('error', fail);
+    child.stderr.on('data', chunk => errChunks.push(chunk));
+    child.stdin.on('error', () => undefined);
+    child.on('error', error => {
+      const setup = errorCode(error) === 'ENOENT' ? gitSetupFailure('missing', '', 'repo') : undefined;
+      fail(setup ? new Error(setup.message) : error);
+    });
     child.on('close', code => {
-      if (code !== 0) { fail(new Error('git could not read the repo’s files.')); return; }
+      if (code !== 0) {
+        const setup = gitSetupFailure(code ?? 1, Buffer.concat(errChunks).toString('utf8'), 'repo');
+        fail(new Error(setup?.message ?? 'git could not read the repo’s files.'));
+        return;
+      }
       const all = Buffer.concat(chunks);
       const found = new Map<string, Buffer>();
       // `--batch` answers each name with a header line "<id> blob <size>\n", the bytes, then "\n"; a name it can't find gets
@@ -616,7 +625,15 @@ export function connectRepo(context: ShareContext, url: string, branch: string, 
     if (!address) return refusal(context, 'Enter the repo’s address: the one you would give `git clone`.', options);
     // An option-looking value would reach git as a flag: refused, like a branch name git itself would refuse.
     if (address.startsWith('-')) return refusal(context, 'That isn’t a repo address.', options);
-    if (wanted && (wanted.startsWith('-') || (await runGit(['check-ref-format', '--branch', wanted], 10_000)).code !== 0)) return { ...await refusal(context, `“${wanted}” isn’t a branch name git accepts.`, options), field: 'branch' };
+    if (wanted) {
+      if (wanted.startsWith('-')) return { ...await refusal(context, `“${wanted}” isn’t a branch name git accepts.`, options), field: 'branch' };
+      const checked = await runGit(['check-ref-format', '--branch', wanted], 10_000);
+      if (checked.code !== 0) {
+        const setup = gitSetupFailure(checked.code, checked.output, 'repo');
+        if (setup) return refusal(context, setup.message, options);
+        return { ...await refusal(context, `“${wanted}” isn’t a branch name git accepts.`, options), field: 'branch' };
+      }
+    }
     if (await openClone(context)) return refusal(context, 'A repo is already connected. Disconnect it first.', options);
     if (await sourceAt(context.home, address)) return refusal(context, `That repo is a source here, so it can’t be the Git repo Pull and Push use too. A source is only ever read; that repo stays on the ${pageNames.sources} page.`, options);
     const dir = cloneFolder(context.home);
