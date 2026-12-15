@@ -5,6 +5,7 @@
 // Disk), and each store's record (kindstore.ts, sourcestore.ts, share.ts SyncRecord).
 import type { AddedPassed, BatchUndo, LeftIn } from './historyactions.ts';
 import type { ItemKind, LibraryItem, Plan, RuleUndoOrigin, RuleUndoTombstone, SourceAnswer, TakeInAnswer, VersionChange } from './library.ts';
+import type { LogAnalysis } from './logview.ts';
 import type { NeutralServer } from './mcp.ts';
 import type { PluginDone, PluginOp } from './pluginplan.ts';
 import type { PluginEntry, PluginSwitch } from './pluginrecord.ts';
@@ -228,6 +229,8 @@ export interface DesktopApi {
   setPluginText(on: boolean): Promise<AppPreferences>;
   /** How much of what marketplace plugins hold has been read. */
   pluginText(): Promise<PluginTextView>;
+  /** Tries unread plugin-text sources again now (plugintext.ts retry). */
+  retryPluginText(): Promise<void>;
   /** The reading moved on: a plugin read, a run begun or ended. */
   onPluginTextChanged(callback: (view: PluginTextView) => void): void;
   /** The main process asks for a page (the Settings… menu item). */
@@ -321,7 +324,7 @@ export interface DesktopApi {
   plugins(fresh?: boolean, readId?: number, local?: boolean): Promise<PluginsView | null>;
   /** Adds a marketplace; `source` is how it was stored, so the page can open exactly that one. */
   /** `already`: the marketplace was on the Plugins page before (on Central Knot's list, or added in a tool). */
-  addMarketplace(source: string): Promise<{ problem?: string; view?: PluginsView; source?: string; already?: true }>;
+  addMarketplace(source: string): Promise<{ problem?: string; retryable?: true; view?: PluginsView; source?: string; already?: true }>;
   forgetMarketplace(source: string): Promise<PluginsView | null>;
   /** Stops offering a suggested marketplace; `again`: offers it again (the Undo of that). */
   declineMarketplace(source: string, again?: boolean): Promise<PluginsView | null>;
@@ -411,9 +414,10 @@ export interface PluginActionResult {
  * (`keep-out`: turned off there, kept installed where the tool can, and kept out) or ticked (`let-in`: let in, and turned on or
  * installed there), Uninstall… in one tool (`uninstall`: kept out as by `keep-out`, and uninstalled by the tool's own command),
  * Off pressed on that tool's own page, its Plugins tab or its hooks' Turn off plugin (`tool-off`: that tool alone, marketplaces.ts turn),
- * or taking a plugin apart in Claude Code for one skill (`take-apart`: uninstalls there, places each other eligible part alone).
+ * taking a plugin apart in Claude Code for one skill (`take-apart`: uninstalls there, places each other eligible part alone),
+ * or batch-placing / batch-removing compatible standalone individual items in whole-plugin-blocked native tools (`place-items`, `remove-items`).
  */
-export type PluginTurn = 'on' | 'off' | 'add' | 'keep-out' | 'let-in' | 'uninstall' | 'tool-off' | 'take-apart';
+export type PluginTurn = 'on' | 'off' | 'add' | 'keep-out' | 'let-in' | 'uninstall' | 'tool-off' | 'take-apart' | 'place-items' | 'remove-items';
 /** Confirmed material consequences of taking a plugin apart in Claude Code, compared against fresh preflight facts before uninstall. */
 export interface TakeApartConfirm {
   placed: string[];
@@ -482,6 +486,8 @@ export interface ToolCopy {
   transport?: NeutralServer['transport'];
   /** MCP servers: for a remote copy, whether it has a non-empty URL and no local command (copilotmcp.ts copilotScope). */
   remoteUrl?: boolean;
+  /** MCP servers: why this tool's copy cannot launch as configured (mcp.ts launchProblem: bare interpreter, host-bound runtime, unresolved host template). */
+  launchProblem?: string;
 }
 
 /** The plugin a tool has an item through: its name, the marketplace as that tool added it, and the installed copy's version. `off`: turned off there. */
@@ -606,6 +612,8 @@ export interface Change {
   putOnly?: true;
   /** With `forPlugin`, its Undo's: the item goes back to placed in no tool (library.ts LibraryItem unplaced). Made in main alone. */
   unplaced?: true;
+  /** With `forPlugin` and `writeIn`: refuse overwriting an unmanaged personal or outside copy on disk inside the locked pass (librarypass.ts click). Made in main alone. */
+  keepOwn?: true;
   /**
    * With `version`, `on` and `except`, the Undo of a take (HistoryEvent cause `plugin-taken`; library.ts TAKE): the item made his
    * own again, unlinked, at his version, On or Off and kept out as before the take; each tool the take let go, with the copy it
@@ -1210,7 +1218,7 @@ export interface MarketplaceView {
  * and no longer linked (`removed`), one of its own he deleted (`deleted`), one not brought in, with why (`not-brought`), or one he
  * has of the same content, his as it is (`alike`).
  */
-export interface PluginItemLine { kind: ItemKind; key: string; name: string; restored?: true; localEdit?: true; state: 'linked' | 'update' | 'going' | 'new' | 'removed' | 'deleted' | 'not-brought' | 'alike'; on?: boolean; except?: HarnessId[]; why?: string; stagedByPutOnly?: true; canCreate?: true }
+export interface PluginItemLine { kind: ItemKind; key: string; name: string; restored?: true; localEdit?: true; state: 'linked' | 'update' | 'going' | 'new' | 'removed' | 'deleted' | 'not-brought' | 'alike'; on?: boolean; except?: HarnessId[]; switchedOff?: HarnessId[]; why?: string; stagedByPutOnly?: true; canCreate?: true }
 /**
  * A plugin's items as its page shows them: its lines; of its `of` items (those linked to it and the names he has), how many are
  * there in each tool with no installer, as the page's look reads them, his of the same content counting (`on`); whether Update has
@@ -1558,6 +1566,8 @@ export interface LibraryFacts {
   copilotCleared?: string;
   /** MCP servers: the tools whose settings name it in an entry never taken in, so no copy (servers.ts readDisk notTaken): the file panel reads it. */
   namedIn?: HarnessId[];
+  /** MCP servers: the tools where this server has an enabled incomplete/bare-Node entry not taken in (servers.ts readDisk). */
+  incomplete?: HarnessId[];
   /** Skills, found: each read copy's folder content hash by its real directory (own and outside copies), for deduplication and reload detection. */
   folderHashes?: Record<string, string>;
   /**
@@ -1781,11 +1791,40 @@ export interface SignIn { on: boolean; available: boolean; reason?: { key: SignI
  */
 export interface AppPreferences { appearance: Appearance; signIn: SignIn; historyDays: HistoryDays; pluginUpdates: boolean; pluginText: boolean; tray?: boolean; /** A custom build's own lines about itself (bundle.ts aboutBuild); none for the standard app. */ build?: string[] }
 /**
+ * One failed plugin-text read (plugintext.ts): which operation failed, which repository/source and plugin(s) were affected,
+ * why (when known, preserving server ambiguity without guessing), what output stream was truncated if an output cap stopped
+ * the command, and when the next automatic retry is actually scheduled (`retryAt` in ms since epoch; omitted when reading is
+ * off or while that source is actively being retried).
+ */
+export interface PluginTextFailure {
+  /** What operation failed (e.g. "Checking server capabilities", "Listing plugin files", "Reading plugin files"). */
+  operation: string;
+  /** Short readable repository label (e.g. "SAP/open-ux-tools" or "example.test/missing"). */
+  sourceLabel: string;
+  /** Repository URL as fetched. */
+  source: string;
+  /** Ref or commit requested (e.g. "HEAD" or pinned SHA). */
+  at: string;
+  /** Affected plugin name(s) from this source. */
+  plugins: string[];
+  /** Marketplace name(s) listing those plugin(s). */
+  marketplaces: string[];
+  /** Why it failed (when known), including what to check or do where applicable; preserves server ambiguity. */
+  reason: string;
+  /** Present only when a Git command hit an output limit: names exactly what output stream was cut and at what byte limit. */
+  truncated?: { what: string; limitBytes: number };
+  /** True when these plugins already have earlier text kept at this source (a daily refresh failed rather than an initial read). */
+  kept?: true;
+  /** When the next automatic retry is actually scheduled (epoch ms); omitted while off or while retrying. */
+  retryAt?: number;
+}
+/**
  * How much of what the listed marketplaces' plugins hold is read (plugintext.ts): `read` of the `of` plugins that can be read have
  * text read at the pin now listed (one whose pin moved and whose new read hasn't landed is not counted); `elsewhere` of them are
- * kept in other repositories (what the first reading downloads); `reading` while a run goes on; `on`: its switch (Settings).
+ * kept in other repositories (what the first reading downloads); `reading` while a run goes on; `on`: its switch (Settings);
+ * `failures`: current failed reads for listed plugins, grouped by source and cause (omitted when none failed).
  */
-export interface PluginTextView { read: number; of: number; elsewhere: number; reading: boolean; on: boolean }
+export interface PluginTextView { read: number; of: number; elsewhere: number; reading: boolean; on: boolean; failures?: PluginTextFailure[] }
 /** One line of what automatic plugin updates did: when, which plugin of which marketplace, and the words. `warn`: it needs reading (a step failed, or has a note). */
 export interface PluginUpdateLine { at: number; source: string; plugin: string; text: string; reloads?: ReloadChange[]; warn?: true; /** A failed update that is tried again by itself. */ again?: true }
 /**
@@ -1839,8 +1878,8 @@ export interface HistoryList { events: HistoryEvent[]; days: HistoryDays }
 export interface HistoryWindowSaved { settings: AppPreferences; pruned?: HistoryPrune }
 /** What Open log folder did: selected the log in the file manager, or only opened its folder (and whether anything is logged yet). */
 export interface LogFolderOpened { selected: boolean; logged: boolean }
-/** The log's last lines as Show log reads them (main.ts readLog): oldest first, none before anything was logged; `earlier`: how many lines come before them. */
-export interface LogTail { lines: string[]; earlier: number }
+/** The log's last lines as Show log reads them (main.ts readLog): oldest first, none before anything was logged; `earlier`: how many lines come before them; `analysis`: root-cause groups and recovery evidence over the full file (logview.ts analyzeLog). */
+export interface LogTail { lines: string[]; earlier: number; analysis: LogAnalysis }
 
 
 // ---------- Sources ----------
@@ -1907,7 +1946,7 @@ export interface SourcesView { sources: SourceView[]; kinds: ItemKind[]; access:
  * the Plugins page can add (sources.ts handOff), what the hand-off button (words.ts toPluginsLabel) gives it (`toPlugins`: the
  * address it adds, the catalog's name and how many plugins it lists), Add itself still refused.
  */
-export type SourcePreview = (SourceFound & { token: string; refused?: string; toPlugins?: ToPlugins }) | { refused: string; link: string };
+export type SourcePreview = (SourceFound & { token: string; refused?: string; toPlugins?: ToPlugins }) | { refused: string; link: string; retryable?: true };
 /** A marketplace handed from Sources to the Plugins page (SourcePreview `toPlugins`). */
 export interface ToPlugins { address: string; name: string; plugins: number }
 /** A click on one name's line at a source (sources.ts rowClick): Add on one held deleted, Replace, Merge or Keep mine on one whose version waits. */

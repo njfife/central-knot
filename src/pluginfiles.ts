@@ -113,14 +113,20 @@ export function filePartsOf(kind: NamedFileKind, detail: PluginDetail, offered: 
   return [...byKey.values()].sort((first, second) => first.name.localeCompare(second.name) || first.key.localeCompare(second.key));
 }
 
-/** Projects a plugin's MCP servers into FileParts with pretty-printed JSON entries for fileGroup. */
+/** Projects a plugin's MCP servers (marketplace copy and each tool's installed copy) into FileParts with pretty-printed JSON entries for fileGroup. */
 export function mcpPartsOf(detail: PluginDetail, offered: string | undefined): FilePart[] {
-  return detail.mcpServers.map(server => ({
-    key: `mcp/${server.name}`,
-    name: server.name,
-    description: server.runs,
-    copies: [{ who: 'Marketplace', version: offered, marketplace: true, text: prettyJson(server.entry) }],
-  }));
+  const byKey = new Map<string, FilePart>();
+  const add = (server: { name: string; runs: string; entry: string }, copy: Omit<FileCopy, 'text'>) => {
+    const key = `mcp/${server.name}`;
+    if (!byKey.has(key)) byKey.set(key, { key, name: server.name, description: server.runs, copies: [] });
+    byKey.get(key)!.copies.push({ ...copy, text: prettyJson(server.entry) });
+  };
+  for (const server of detail.mcpServers) add(server, { who: 'Marketplace', version: offered, marketplace: true });
+  for (const [rawTool, copy] of Object.entries(detail.installed ?? {})) {
+    const tool = rawTool as HarnessId;
+    for (const server of copy.mcpServers ?? []) add(server, { who: names[tool], tool, version: copy.version, marketplace: false });
+  }
+  return [...byKey.values()].sort((first, second) => first.name.localeCompare(second.name) || first.key.localeCompare(second.key));
 }
 
 /** Who holds one text, each with its version: "Marketplace (1.2.0), Codex (1.2.0) and Claude Code (1.1.0)". */

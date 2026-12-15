@@ -11,7 +11,8 @@ import { dayAndTime } from '../src/model.ts';
 import { resetPageData } from '../src/pagedata.ts';
 import type { ShareContext } from '../src/share.ts';
 import { applySkills, skillsView } from '../src/skills.ts';
-import type { AppPreferences, HarnessId, HistoryDays, HistoryEvent, HistoryWindowSaved, HomeView, PluginTextView, PluginUpdatesView } from '../src/types.ts';
+import type { AppPreferences, HarnessId, HistoryDays, HistoryEvent, HistoryWindowSaved, HomeView, LogTail, PluginTextView, PluginUpdatesView } from '../src/types.ts';
+import { analyzeLog } from '../src/logview.ts';
 import { findById, findNode, installDom, textOf, type FakeNode } from './domstub.ts';
 
 // preload.ts registers both the Library and Settings subscribers, in either module initialization order.
@@ -22,6 +23,8 @@ let redraws = 0;
 let historyReads = 0;
 let saveHistoryImpl: (days: HistoryDays) => Promise<HistoryWindowSaved> = async days => ({ settings: { ...settings, historyDays: days }, pruned: 'done' });
 let setPluginTextImpl: (on: boolean) => Promise<AppPreferences> = async on => { settings = { ...settings, pluginText: on }; return { ...settings }; };
+let retryPluginTextImpl: () => Promise<void> = async () => {};
+let retryPluginTextCalls = 0;
 let checkPluginUpdatesImpl: () => Promise<PluginUpdatesView> = async () => pluginUpdates.view!;
 let historyEvents: HistoryEvent[] = [];
 /** History's read fails while this is true (main answers nothing). */
@@ -30,6 +33,7 @@ let historyFails = false;
 let nextHome: HomeView | undefined;
 let undoAddedImpl: ((...call: unknown[]) => Promise<unknown>) | undefined;
 let refreshHome: HomeView | undefined;
+let readLogImpl: (count: number) => Promise<LogTail> = async () => ({ lines: [], earlier: 0, analysis: analyzeLog([]) });
 const undoCalls: unknown[][] = [];
 const applySkillCalls: unknown[][] = [];
 const fileReads: unknown[][] = [];
@@ -45,6 +49,7 @@ let settings: AppPreferences = {
 
 const api = {
   getSettings: async () => ({ ...settings }),
+  readLog: (count: number) => readLogImpl(count),
   setHistoryDays: (days: HistoryDays) => saveHistoryImpl(days),
   setPluginText: (on: boolean) => setPluginTextImpl(on),
   history: async () => { historyReads++; return historyFails ? null : { events: historyEvents, days: settings.historyDays }; },
@@ -57,6 +62,7 @@ const api = {
   undoAdded: async (...call: unknown[]) => { undoCalls.push(call); return undoAddedImpl ? undoAddedImpl(...call) : { results: [] as unknown[], harnessWrites: 0, reloads: [] as unknown[], undid: [] as { id: string; by: string }[], passed: [] as { id: string; why: string }[] }; },
   checkPluginUpdates: () => checkPluginUpdatesImpl(),
   pluginText: async (): Promise<PluginTextView> => ({ read: 0, of: 0, elsewhere: 0, reading: false, on: true }),
+  retryPluginText: () => { retryPluginTextCalls++; return retryPluginTextImpl(); },
   onPluginTextChanged: (listener: (view: PluginTextView) => void) => { textListeners.add(listener); },
   onUpdatesChanged() {},
   onPluginUpdatesChanged() {},
@@ -70,7 +76,8 @@ const api = {
 const { dispatch } = installDom(api, { byId: id => (rendered ? findById(rendered, id) ?? null : null) });
 
 const { loadHistory, loadHome, setRenderer, showPage, state, undoAdded } = await import('../src/app.ts');
-const { historyWindowControl, loadSettings, openHistoryWindow, settingsPage } = await import('../src/settingspage.ts');
+const { coverageTitle } = await import('../src/matrix.ts');
+const { formatRetryWhen, historyWindowControl, loadSettings, openHistoryWindow, openSettings, settingsPage } = await import('../src/settingspage.ts');
 const { checkPluginsNow, checkedWords, pluginUpdates } = await import('../src/pluginupdateview.ts');
 
 const emptyKind = () => ({ tools: ['claude-cli', 'codex-cli'], items: [], library: {}, access: { allowed: true }, gate: { state: 'ready' }, problems: [], notices: [], unread: [] });
@@ -163,6 +170,175 @@ test('plugin text reading state transitions redraw once on each change and stay 
 
   onPluginText({ read: 0, of: 0, elsewhere: 0, reading: false, on: true });
   assert.equal(redraws, drawsBefore + 3);
+});
+
+test('plugin text failure fold shows operation, source, exact truncation/ambiguity, actual retry time and Try again control', async () => {
+  const savedRetry = retryPluginTextImpl;
+  const savedSettings = { ...settings };
+  try {
+    // Deterministic midnight-safe coverage of formatRetryWhen: shortly, same day, and next day.
+    const baseMorning = new Date(2025, 0, 15, 10, 0, 0).getTime();
+    assert.equal(formatRetryWhen(baseMorning + 500, baseMorning), 'shortly');
+    assert.match(formatRetryWhen(baseMorning + 10 * 60_000, baseMorning), /^at /);
+    const lateNight = new Date(2025, 0, 15, 23, 55, 0).getTime();
+    assert.match(formatRetryWhen(lateNight + 10 * 60_000, lateNight), /Jan 16/);
+
+    retryPluginTextCalls = 0;
+    const retryAt = Date.now() + 10 * 60_000;
+    const expectedWhen = formatRetryWhen(retryAt);
+    const failures = [
+      {
+        operation: 'Checking server capabilities',
+        sourceLabel: 'SAP/open-ux-tools',
+        source: 'https://github.com/SAP/open-ux-tools.git',
+        at: 'HEAD',
+        plugins: ['open-ux-tools'],
+        marketplaces: ['sap-tools'],
+        reason: 'Git capability-check packet trace (stderr) exceeded the 4 MB output limit and was cut.',
+        truncated: { what: 'Git capability-check packet trace (stderr)', limitBytes: 4 * 1024 * 1024 },
+        retryAt,
+      },
+      {
+        operation: 'Checking server capabilities',
+        sourceLabel: 'sumup/sumup-skills',
+        source: 'https://github.com/sumup/sumup-skills.git',
+        at: 'HEAD',
+        plugins: ['sumup-skills'],
+        marketplaces: ['community'],
+        reason: 'No access, or no repository there: the server doesn’t say which. Check the address and that your account can read it.',
+        retryAt,
+      },
+    ];
+    onPluginText({ read: 332, of: 334, elsewhere: 262, reading: false, on: true, failures });
+    draw();
+    assert.equal(textOf(findById(rendered, 'setting-plugin-text-notice')), 'Read 332 of 334 plugins. 2 couldn’t be read.');
+    assert.equal(findById(rendered, 'setting-plugin-text-notice')?.classList.contains('setting-attention'), true);
+    const retryBtn = findById(rendered, 'plugin-text-retry')!;
+    assert.ok(retryBtn, 'Try again control shown on-page when failures exist');
+    assert.equal(retryBtn.disabled, false);
+    const details = findById(rendered, 'setting-plugin-text-failures')!;
+    const toggle = findById(rendered, 'setting-plugin-text-failures-toggle')!;
+    assert.ok(details && toggle, 'secondary failure details live behind a closed fold');
+    assert.equal('open' in details.attrs, false);
+    assert.equal(textOf(toggle), `2 sources couldn’t be read · next retry ${expectedWhen}`);
+
+    // Open fold: verify source, operation, exact truncation (no repo-size inference), ambiguity, and retry time.
+    (details as unknown as { ontoggle?: (event: { currentTarget: { open: boolean } }) => void }).ontoggle?.({ currentTarget: { open: true } });
+    draw();
+    assert.equal('open' in findById(rendered, 'setting-plugin-text-failures')!.attrs, true);
+    const bodyText = textOf(findById(rendered, 'setting-plugin-text-failures')!);
+    assert.match(bodyText, /SAP\/open-ux-tools/);
+    assert.match(bodyText, /Checking server capabilities: Git capability-check packet trace \(stderr\) exceeded the 4 MB output limit and was cut\./);
+    assert.doesNotMatch(bodyText, /repository.*(size|large|big)/i);
+    assert.match(bodyText, /sumup\/sumup-skills/);
+    assert.match(bodyText, /No access, or no repository there: the server doesn’t say which\./);
+    assert.ok(bodyText.includes(`Next automatic retry ${expectedWhen}.`), `expected retry time "${expectedWhen}" in: ${bodyText}`);
+
+    // Rapid double-click on Try again triggers IPC once, disables button and shows Retrying… immediately until main pushes.
+    let finishRetry!: () => void;
+    retryPluginTextImpl = () => new Promise<void>(resolve => { finishRetry = resolve; });
+    retryBtn.click();
+    findById(rendered, 'plugin-text-retry')!.click();
+    assert.equal(retryPluginTextCalls, 1, 'rapid double-click sends only one retry IPC');
+    assert.equal(findById(rendered, 'plugin-text-retry')?.disabled, true);
+    assert.match(textOf(findById(rendered, 'setting-plugin-text-failures')!), /Retrying…/);
+    finishRetry();
+    await new Promise(done => setTimeout(done, 0));
+    // Still guarded until onPluginTextChanged arrives from main.
+    findById(rendered, 'plugin-text-retry')!.click();
+    assert.equal(retryPluginTextCalls, 1);
+    onPluginText({ read: 332, of: 334, elsewhere: 262, reading: true, on: true, failures: failures.map(({ retryAt: _r, ...rest }) => rest) });
+    assert.equal(findById(rendered, 'plugin-text-retry')?.disabled, true);
+    assert.match(textOf(findById(rendered, 'setting-plugin-text-failures')!), /Retrying…/);
+
+    // Failed IPC re-enables Try again so user isn't stuck.
+    retryPluginTextImpl = async () => { throw new Error('ipc busy'); };
+    onPluginText({ read: 332, of: 334, elsewhere: 262, reading: false, on: true, failures });
+    draw();
+    findById(rendered, 'plugin-text-retry')!.click();
+    await new Promise(done => setTimeout(done, 0));
+    assert.equal(findById(rendered, 'plugin-text-retry')?.disabled, false);
+    retryPluginTextImpl = async () => {};
+
+    // Two failure entries in the same repository still count as 1 source, not 2.
+    onPluginText({
+      read: 3, of: 5, elsewhere: 2, reading: false, on: true,
+      failures: [
+        { ...failures[0]!, operation: 'Listing plugin files', plugins: ['p-missing'], reason: 'Its folder is not in the repository at that commit.', truncated: undefined },
+        { ...failures[0]!, operation: 'Reading plugin files', plugins: ['p-big'], reason: 'Git plugin-file content output (stdout) exceeded the 32 MB output limit and was cut.' },
+      ],
+    });
+    draw();
+    assert.equal(textOf(findById(rendered, 'setting-plugin-text-failures-toggle')), `1 source couldn’t be read · next retry ${expectedWhen}`);
+
+    // Mixed multi-plugin unread (2 unread plugins in 1 repo) + kept refresh failure (1 kept source) uses explicit `kept` flags, never a heuristic.
+    onPluginText({
+      read: 1, of: 3, elsewhere: 3, reading: false, on: true,
+      failures: [
+        { ...failures[0]!, plugins: ['gone-a', 'gone-b'] },
+        { ...failures[1]!, kept: true },
+      ],
+    });
+    draw();
+    assert.equal(textOf(findById(rendered, 'setting-plugin-text-notice')), 'Read 1 of 3 plugins. 2 couldn’t be read; 1 source couldn’t be refreshed (earlier text kept).');
+    assert.equal(textOf(findById(rendered, 'setting-plugin-text-failures-toggle')), `2 sources couldn’t be read or refreshed · next retry ${expectedWhen}`);
+    assert.ok(textOf(findById(rendered, 'setting-plugin-text-failures')!).includes(`Earlier text kept. Next automatic retry ${expectedWhen}.`));
+
+    // Without tray (closing window quits), retry line says so truthfully.
+    settings = { ...settings, tray: false };
+    await loadSettings();
+    onPluginText({ read: 332, of: 334, elsewhere: 262, reading: false, on: true, failures });
+    draw();
+    assert.match(textOf(findById(rendered, 'setting-plugin-text-failures')!), /while Central Knot stays open\./);
+
+    // When off, no Try again button and no fake retry timestamp.
+    settings = { ...settings, pluginText: false };
+    await loadSettings();
+    onPluginText({ read: 332, of: 334, elsewhere: 262, reading: false, on: false, failures: failures.map(({ retryAt: _r, ...rest }) => rest) });
+    draw();
+    assert.equal(findById(rendered, 'plugin-text-retry'), undefined);
+    assert.match(textOf(findById(rendered, 'setting-plugin-text-failures')!), /Automatic retries are off while Read plugin items for Find is off\./);
+
+    // Already-read unpinned refresh failure says earlier text is kept and fold says "couldn’t be refreshed".
+    settings = { ...settings, pluginText: true, tray: true };
+    await loadSettings();
+    onPluginText({ read: 5, of: 5, elsewhere: 1, reading: false, on: true, failures: [{ ...failures[1]!, kept: true }] });
+    draw();
+    assert.equal(textOf(findById(rendered, 'setting-plugin-text-notice')), 'Read 5 of 5 plugins. 1 source couldn’t be refreshed (earlier text kept).');
+    assert.equal(textOf(findById(rendered, 'setting-plugin-text-failures-toggle')), `1 source couldn’t be refreshed · next retry ${expectedWhen}`);
+    assert.ok(textOf(findById(rendered, 'setting-plugin-text-failures')!).includes(`Earlier text kept. Next automatic retry ${expectedWhen}.`));
+
+    // Fresh visit to Settings (openSettings) closes the failure fold again.
+    openSettings();
+    await new Promise(done => setTimeout(done, 0));
+    draw();
+    assert.equal('open' in findById(rendered, 'setting-plugin-text-failures')!.attrs, false);
+
+    // matrix.ts coverageTitle summarizes up to 3 failing sources and links the rest to Settings.
+    assert.equal(coverageTitle({ read: 5, of: 5, elsewhere: 0, reading: false, on: true }), '');
+    const fourFailures = [
+      failures[0]!,
+      failures[1]!,
+      { ...failures[1]!, sourceLabel: 'org/three', source: 'https://github.com/org/three.git' },
+      { ...failures[1]!, sourceLabel: 'org/four', source: 'https://github.com/org/four.git' },
+    ];
+    const tip = coverageTitle({ read: 330, of: 334, elsewhere: 262, reading: false, on: true, failures: fourFailures });
+    assert.match(tip, /SAP\/open-ux-tools — Checking server capabilities:/);
+    assert.match(tip, /sumup\/sumup-skills — Checking server capabilities:/);
+    assert.match(tip, /\+1 more in Settings$/);
+
+    // Full recovery clears Try again and failure fold cleanly.
+    onPluginText({ read: 334, of: 334, elsewhere: 262, reading: false, on: true });
+    assert.equal(findById(rendered, 'plugin-text-retry'), undefined);
+    assert.equal(findById(rendered, 'setting-plugin-text-failures'), undefined);
+    assert.equal(textOf(findById(rendered, 'setting-plugin-text-notice')), 'Read 334 of 334 plugins.');
+  } finally {
+    retryPluginTextImpl = savedRetry;
+    settings = savedSettings;
+    await loadSettings();
+    onPluginText({ read: 0, of: 0, elsewhere: 0, reading: false, on: true });
+    draw();
+  }
 });
 
 test('Update plugins automatically card says its schedule only while true, notes Check now while paused, and checkedWords uses the short paused line', async () => {
@@ -1257,4 +1433,159 @@ test('Combined same-home look without a pass keeps the last instruction facts, a
     setHome(makeHome({ home: '/tmp/other-fixture' }), { reload: false });
     assert.equal(state.home?.instructionScope, undefined);
   } finally { state.home = prior; }
+});
+
+test('Settings Log groups repeated failures, separates search-match pagination from Show all, uses status count, omits misleading cause pill, and resets cleanly', async () => {
+  const savedRead = readLogImpl;
+  try {
+    // 30 repos in Xcode group: 26 match "match-" and 4 are "other-"; plus ambiguous no-access, stack-trace error, and warning.
+    const xcodeLines = [
+      ...Array.from({ length: 26 }, (_, i) => `2026-12-15T10:00:${String(i).padStart(2, '0')}.000Z plugin text: https://github.com/acme/match-${i}.git at main: Git is blocked until you accept the Xcode license agreement. [Checking server capabilities] Tried again in 10 minutes. [ck op=plugin-text status=failed severity=error cause=xcode-license repo=https://github.com/acme/match-${i}.git ref=main step=probe retry_min=10]`),
+      ...Array.from({ length: 4 }, (_, i) => `2026-12-15T10:01:${String(i).padStart(2, '0')}.000Z plugin text: https://github.com/acme/other-${i}.git at main: Git is blocked until you accept the Xcode license agreement. [Checking server capabilities] Tried again in 10 minutes. [ck op=plugin-text status=failed severity=error cause=xcode-license repo=https://github.com/acme/other-${i}.git ref=main step=probe retry_min=10]`),
+    ];
+    const allLines = [
+      ...xcodeLines,
+      '2026-12-15T10:01:10.000Z plugin text: https://github.com/sumup/sumup-skills.git at main: No access, or no repository there: the server doesn’t say which. [ck op=plugin-text status=failed severity=error cause=no-access repo=https://github.com/sumup/sumup-skills.git ref=main step=probe]',
+      '2026-12-15T10:01:30.000Z request sync:apply failed: Error: ENOENT',
+      '    at applySkills (/app/dist/main.cjs:12:3)',
+      '2026-12-15T10:02:00.000Z plugin updates: stopped: Automatic sync is off.',
+      '2026-12-15T10:12:00.000Z plugin text: recovered https://github.com/acme/match-0.git at main: read 1 of 1 plugin. [ck op=plugin-text status=recovered repo=https://github.com/acme/match-0.git ref=main read=1 of=1 plugins=a]',
+      ...Array.from({ length: 220 }, (_, i) => `2026-12-15T10:13:${String(i % 60).padStart(2, '0')}.000Z plugin text: https://github.com/ok/repo-${i}.git at main: read 1 of 1 plugin. [ck op=plugin-text status=ok repo=https://github.com/ok/repo-${i}.git ref=main read=1 of=1 plugins=p]`),
+    ];
+    readLogImpl = async count => ({
+      lines: allLines.slice(-count),
+      earlier: Math.max(0, allLines.length - count),
+      analysis: analyzeLog(allLines),
+    });
+
+    draw();
+    findById(rendered, 'show-log')!.click();
+    for (let round = 0; round < 5; round++) await new Promise(resolve => setImmediate(resolve));
+
+    // Opens in Summary mode with all 4 groups discoverable despite 220 trailing success lines.
+    assert.equal(findById(rendered, 'log-view-summary')?.attrs['aria-pressed'], 'true');
+    assert.equal(findById(rendered, 'log-text'), undefined);
+    const groupsEl = findById(rendered, 'log-groups');
+    assert.ok(groupsEl);
+    assert.equal(groupsEl.children.length, 4);
+    assert.match(textOf(findById(rendered, 'log-window-note')), /Analyzed all 255 lines/);
+    // Card .log-op pill stays neutral ("plugin text") and never prints misleading "no access" code slug.
+    const noAccessCard = groupsEl.children.find(c => textOf(c).includes('No access, or no repository there'))!;
+    assert.equal(textOf(findNode(noAccessCard, el => el.classList.contains('log-op'))), 'plugin text');
+    // Closed toggle omits dangling aria-controls.
+    const firstToggle = findNode(groupsEl, el => el.id.startsWith('log-group-toggle-'))!;
+    assert.equal(firstToggle.attrs['aria-controls'], undefined);
+
+    // Searching "match-" matches 26 of 30 repos, updates role="status" #log-find-count, and paginates at 25.
+    const findEl = findById(rendered, 'log-find') as FakeNode & { oninput?: (event: unknown) => void };
+    findEl.oninput?.({ target: { value: 'match-' } });
+    assert.equal(findById(rendered, 'log-groups')?.children.length, 1);
+    assert.equal(textOf(findById(rendered, 'log-find-count')), '1 of 4');
+    assert.equal(findById(rendered, 'log-find-count')?.attrs.role, 'status');
+    const moreBtn = findNode(findById(rendered, 'log-groups'), el => el.id.startsWith('log-group-more-'))!;
+    const groupId = moreBtn.id.slice('log-group-more-'.length);
+    assert.equal(textOf(moreBtn), 'Show all 26 matches');
+    assert.equal(textOf(findById(rendered, `log-group-all-${groupId}`)), 'Show all 30 repositories');
+
+    // Clicking "Show all 26" reveals ALL 26 matching repos (NOT the 4 unmatched "other-" repos!) and focuses row 26.
+    moreBtn.click();
+    const after26 = textOf(findById(rendered, 'log-groups'));
+    assert.match(after26, /acme\/match-0/);
+    assert.doesNotMatch(after26, /acme\/other-0/);
+    assert.equal(findById(rendered, `log-repo-${groupId}-25`)?.focused, 1);
+
+    // Clicking "Show all 30" then reveals all 30 repos (including other-0) and moves focus to #log-group-toggle-<id>.
+    findById(rendered, `log-group-all-${groupId}`)!.click();
+    assert.match(textOf(findById(rendered, 'log-groups')), /acme\/other-0/);
+    assert.equal(findById(rendered, `log-group-toggle-${groupId}`)?.focused, 1);
+
+    // Collapse while still searching, then clear search -> group stays collapsed (no pop-open quirk).
+    findById(rendered, `log-group-toggle-${groupId}`)!.click();
+    findById(rendered, 'log-find-clear')!.click();
+    assert.equal(findById(rendered, `log-group-body-${groupId}`), undefined);
+    assert.equal(findById(rendered, 'log-groups')?.children.length, 4);
+
+    // Refresh keeps active filters and mode.
+    const st = findById(rendered, 'log-filter-status') as FakeNode & { onchange?: (event: unknown) => void };
+    st.onchange?.({ target: { value: 'logged' } });
+    assert.equal(findById(rendered, 'log-groups')?.children.length, 2);
+    assert.equal(textOf(findById(rendered, 'log-find-count')), '2 of 4');
+    findById(rendered, 'log-refresh')!.click();
+    for (let round = 0; round < 5; round++) await new Promise(resolve => setImmediate(resolve));
+    assert.equal(findById(rendered, 'log-groups')?.children.length, 2);
+
+    // Warning severity + Resolved status triggers empty filter state with Clear filters.
+    const sev = findById(rendered, 'log-filter-severity') as FakeNode & { onchange?: (event: unknown) => void };
+    sev.onchange?.({ target: { value: 'warning' } });
+    assert.equal(findById(rendered, 'log-groups')?.children.length, 1);
+    (findById(rendered, 'log-filter-status') as FakeNode & { onchange?: (event: unknown) => void }).onchange?.({ target: { value: 'resolved' } });
+    assert.ok(findById(rendered, 'log-clear-filters'));
+    findById(rendered, 'log-clear-filters')!.click();
+    assert.equal(findById(rendered, 'log-groups')?.children.length, 4);
+
+    // Non-repo stack-trace group expands with selectable detail <pre id="log-group-detail-...">.
+    const detailToggle = findNode(findById(rendered, 'log-groups'), el => el.id.startsWith('log-group-toggle-') && textOf(el).includes('details'))!;
+    detailToggle.click();
+    const detailPre = findNode(findById(rendered, 'log-groups'), el => el.id.startsWith('log-group-detail-'));
+    assert.ok(detailPre && textOf(detailPre).includes('applySkills'));
+
+    // Switch to Raw log shows last 200 lines and Show 55 earlier lines.
+    findById(rendered, 'log-view-raw')!.click();
+    assert.equal(findById(rendered, 'log-view-raw')?.attrs['aria-pressed'], 'true');
+    assert.ok(findById(rendered, 'log-text'));
+    assert.equal(textOf(findById(rendered, 'log-earlier')), 'Show 55 earlier lines');
+
+    // Hide log resets mode, filters and expand state on re-open.
+    findById(rendered, 'log-foot-show-log')!.click();
+    assert.equal(findById(rendered, 'setting-log-lines'), undefined);
+    findById(rendered, 'show-log')!.click();
+    for (let round = 0; round < 5; round++) await new Promise(resolve => setImmediate(resolve));
+    assert.equal(findById(rendered, 'log-view-summary')?.attrs['aria-pressed'], 'true');
+    assert.equal(textOf(findById(rendered, 'log-find-count')), '');
+    assert.equal(findById(rendered, `log-group-body-${groupId}`), undefined);
+
+    // Failed async Refresh does NOT steal focus if focus moved outside the log while readLog was pending!
+    let rejectSlow!: (err: Error) => void;
+    readLogImpl = () => new Promise<LogTail>((_, reject) => { rejectSlow = reject; });
+    findById(rendered, 'log-refresh')!.focus();
+    findById(rendered, 'log-refresh')!.click();
+    findById(rendered, 'history-days')!.focus();
+    rejectSlow(new Error('EACCES'));
+    for (let round = 0; round < 5; round++) await new Promise(resolve => setImmediate(resolve));
+    assert.equal(findById(rendered, 'setting-log-lines'), undefined);
+    assert.equal(findById(rendered, 'show-log')?.focused, 0);
+
+    // Re-open, then failed Refresh while focus stays inside the log returns focus to #show-log.
+    readLogImpl = async count => ({ lines: allLines.slice(-count), earlier: Math.max(0, allLines.length - count), analysis: analyzeLog(allLines) });
+    findById(rendered, 'show-log')!.click();
+    for (let round = 0; round < 5; round++) await new Promise(resolve => setImmediate(resolve));
+    findById(rendered, 'log-refresh')!.focus();
+    readLogImpl = async () => { throw new Error('EACCES'); };
+    findById(rendered, 'log-refresh')!.click();
+    for (let round = 0; round < 5; round++) await new Promise(resolve => setImmediate(resolve));
+    assert.equal(findById(rendered, 'setting-log-lines'), undefined);
+    assert.equal(findById(rendered, 'show-log')?.focused, 1);
+
+    // Late readLog resolution after Hide log is ignored.
+    let resolveLate!: (tail: LogTail) => void;
+    readLogImpl = () => new Promise<LogTail>(resolve => { resolveLate = resolve; });
+    findById(rendered, 'show-log')!.click();
+    openSettings();
+    resolveLate({ lines: allLines.slice(-200), earlier: 55, analysis: analyzeLog(allLines) });
+    for (let round = 0; round < 5; round++) await new Promise(resolve => setImmediate(resolve));
+    assert.equal(findById(rendered, 'setting-log-lines'), undefined);
+
+    // Info-only log omits filter toolbar and offers #log-empty-raw.
+    const infoOnly = ['2026-12-15T10:00:00.000Z window created', '2026-12-15T10:00:01.000Z page loaded'];
+    readLogImpl = async () => ({ lines: infoOnly, earlier: 0, analysis: analyzeLog(infoOnly) });
+    findById(rendered, 'show-log')!.click();
+    for (let round = 0; round < 5; round++) await new Promise(resolve => setImmediate(resolve));
+    assert.equal(findById(rendered, 'log-find'), undefined);
+    assert.ok(findById(rendered, 'log-empty-raw'));
+    findById(rendered, 'log-empty-raw')!.click();
+    assert.ok(findById(rendered, 'log-text'));
+    findById(rendered, 'log-foot-show-log')!.click();
+  } finally {
+    readLogImpl = savedRead;
+  }
 });

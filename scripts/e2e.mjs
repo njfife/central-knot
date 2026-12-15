@@ -24,6 +24,7 @@ import { writesRealHome } from '../src/machine.ts';
 import { executableCandidates } from '../src/platform.ts';
 import { DEBOUNCE_MS, STANDARD_BUILD } from '../src/values.ts';
 import { applySkills } from '../src/skills.ts';
+import { serverHash } from '../src/mcp.ts';
 import { canonicalHome } from '../src/sessionkeep.ts';
 
 const args = process.argv.slice(2);
@@ -37,6 +38,7 @@ const groupMatch = groupArg?.match(/^(\d+)\/(\d+)$/);
 const group = groupMatch ? Number(groupMatch[1]) : undefined;
 const crashRounds = Number(option('--crash-rounds', 6));
 const canWriteRealHome = writesRealHome(process.platform);
+const MAC_GIT_SETUP_CARD = '\nFull Xcode isn’t required: Command Line Tools ("xcode-select --install") work with macOS’s /usr/bin/git. If the selected toolchain uses Xcode, install Xcode from the App Store if needed and accept its agreements in Xcode or with "sudo xcodebuild -license" in Terminal.';
 // The packaged app on Linux is the AppImage, which starts at sign-in from its first open (signin.ts): appImageSignIn.
 const appImageRun = !flag('--electron') && process.platform === 'linux';
 const root = resolve(import.meta.dirname, '..');
@@ -1019,9 +1021,9 @@ async function harnessFlow() {
   await a.click('#harness-tab-skills');
   await a.click('#nav-overview');
   // While first setup's question is asked, its breakdown holds the differing count and Choose copy / Choose copies; after No, the standalone line says it waits.
-  same('while first setup’s question is asked, its breakdown carries the differing count and single Choose copy with no duplicate banner',
-    [await a.exists('#setup-question'), await a.exists('#setup-choosing'), /^\d+ of \d+ ready to add · 1 needs a copy choice Choose copy$/.test(await a.text('#setup-breakdown') ?? ''), await a.run('document.querySelectorAll("#setup-choose").length')],
-    [true, false, true, 1]);
+  same('while first setup’s question is asked, Now counts ready items and its breakdown carries the differing count and single Choose copy with no duplicate banner',
+    [await a.exists('#setup-question'), await a.exists('#setup-choosing'), /^\d+ of \d+ ready to add now /.test(await a.text('#setup-now') ?? ''), await a.text('#setup-breakdown'), await a.run('document.querySelectorAll("#setup-choose").length')],
+    [true, false, true, '1 needs a copy choice Choose copy', 1]);
   await a.click('#setup-no');
   same('answered No, the line names the sole waiting item and offers the small outline Choose copy CTA with full aria-label',
     [await a.text('#setup-choosing'), await a.text('#setup-choose'), await a.run(`document.getElementById('setup-choose')?.getAttribute('aria-label')`)],
@@ -7187,8 +7189,22 @@ async function practiceFlow() {
     [await a.text('#base-info-card'), (await a.text('#instructions-scroll') ?? '').includes('Only that tool reads these.')],
     ['One marked section per file. Local text stays in place.', false]);
   await sizeTo(a, 860, 560);
-  const startTops = await a.run(`[...document.querySelectorAll('#base-card .base-starts > *')].map(el => Math.round(el.getBoundingClientRect().top))`);
-  check('at 860×560 “or start from:” and every file button sit on one line together', startTops.length >= 3 && Math.max(...startTops) - Math.min(...startTops) <= 6, startTops);
+  const startCheck = await a.run(`(() => {
+    const bar = document.querySelector('#base-card .base-starts-bar'), editor = document.querySelector('#base-card .shared-write');
+    const btns = [...document.querySelectorAll('#base-card .base-starts > button')];
+    return {
+      aboveEditor: !!bar && !!editor && !!(bar.compareDocumentPosition(editor) & Node.DOCUMENT_POSITION_FOLLOWING),
+      outsideHead: !document.querySelector('#base-head .base-from-btn'),
+      labels: btns.map(el => el.textContent.trim()),
+      tops: btns.map(el => Math.round(el.getBoundingClientRect().top)),
+      missingExcluded: !document.getElementById('base-from-copilot-cli'),
+      effect: bar?.querySelector('.base-starts-effect')?.textContent ?? '',
+    };
+  })()`);
+  check('at 860×560 Start from file buttons and effect sit prominently above the editor on one line, omitting missing files',
+    startCheck.aboveEditor && startCheck.outsideHead && startCheck.missingExcluded && startCheck.labels.includes('Start from CLAUDE.md')
+      && startCheck.labels.includes('Start from AGENTS.md') && startCheck.tops.length >= 2
+      && Math.max(...startCheck.tops) - Math.min(...startCheck.tops) <= 6 && /Review before saving\./.test(startCheck.effect), startCheck);
   await fullSize(a);
   await a.click('#base-write');
   await a.run(`(() => { const area = document.querySelector('#base-text'); area.value = '- Shared by every tool.\\n'; area.dispatchEvent(new Event('input', { bubbles: true })); })()`);
@@ -7556,6 +7572,10 @@ async function practiceFlow() {
   writeFileSync(logFile, [stackLine, ...Array.from({ length: 450 }, (_, n) => `2026-11-17T09:00:01.000Z filler line ${n + 1}`)].join('\n') + '\n' + readFileSync(logAside, 'utf8'));
   rmSync(logAside);
   const linesOnFile = () => readFileSync(logFile, 'utf8').split('\n').filter(Boolean);
+  await a.click('#log-refresh');
+  check('Summary opens first and surfaces the error past the 200-line raw tail without paging',
+    await a.exists('#log-view-summary[aria-pressed="true"]') && (await a.text('#log-groups') ?? '').includes('request sync:apply failed'));
+  await a.click('#log-view-raw');
   await a.click('#log-refresh');
   let shown = await logShown();
   same('Refresh log shows the log’s last 200 lines as in the file, scrolled so the newest is in view; Show log is now Hide log, Open log folder a second button',
@@ -8713,7 +8733,7 @@ async function repoBaseFlow() {
   const BRANCH_GONE_CARD = 'That branch is no longer in the repo. Push puts this computer’s saved commit back as the branch.';
   const PULL_ONLY_CARD = 'Pull brings the repo’s changes into your tools, each with Undo in History. Nothing moves until you click Pull.';
   const PUSH_ONLY_CARD = 'Push commits this computer’s ready Library and base changes to the repo; other files stay as they are. Nothing moves until you click Push.';
-  const URL_INFO_CARD = 'The address you’d give git clone. SSH works too: git@gitlab.com:you/agent-config.git';
+  const URL_INFO_CARD = `The address you’d give git clone. SSH works too: git@gitlab.com:you/agent-config.git${process.platform === 'darwin' ? MAC_GIT_SETUP_CARD : ''}`;
   const SIGN_IN_NOTE = 'Uses this computer’s git sign-in (HTTPS or SSH); never asks for a password or token.';
   const CONNECT_SCOPE = 'Connect makes a local copy and changes nothing in the repo or your tools. You choose when to Pull or Push.';
   const LIBRARY_NOTE = 'Only Library skills, MCP servers and agents (On or Off, excluding plugin items) and base instructions go to the repo. Push skips items it can’t read or copy and leaves their repo copies as they are.';
@@ -9089,24 +9109,65 @@ async function sourcesFlow() {
   await fullSize(a);
   await a.click('#nav-plugins');
   same('the Plugins page’s title says Plugins', await a.text('.page-title'), 'Plugins');
-  const LINK_CARD = 'Any link to a repository, branch, folder or file; owner/repo or a git clone address works too. Uses this computer’s git sign-in.';
-  const ADD_CARD = 'Each comes into Central Knot Off, in no tool, until you turn it on. Nothing is ever written to the source.';
+  const LINK_CARD = `Any link to a repository, branch, folder or file; owner/repo or a git clone address works too. Uses this computer’s git sign-in.${process.platform === 'darwin' ? MAC_GIT_SETUP_CARD : ''}`;
+  const ADD_CARD = 'New items come into Central Knot Off, in no tool, until you turn them on. Nothing is ever written to the source.';
   const SYNC_CARD = 'Syncs from the link now, and once a day while Automatic sync is on: changed items update unless changed here; removed ones turn off, with Turn it on to put them back.';
   const WAIT_CARD = 'Merge: puts the source’s changes into yours and keeps yours as a version (with Undo), or changes nothing and names what clashes.\nReplace mine: takes the source’s version and keeps yours as a version (with Undo).\nKeep mine: leaves yours current and keeps the source’s as a version (with Undo); waits again only if the source changes further.';
-  const EMPTY_CARD = 'A link that skills, agents and MCP servers are read from. Each arrives Off.';
+  const LEAD_TEXT = 'Reads skills, agents and MCP servers from a Git link without writing to it. New items arrive Off.';
   const NOT_COMING_CARD = 'A whole plugin installs only from a marketplace that lists it.';
+
+  const setRail = async rail => { if ((await a.run(`document.body.classList.contains('rail')`)) !== rail) await a.click('#sidebar-toggle'); };
+  const sourcesShot = async (name, [width, height], theme, rail, ready = async () => {}) => {
+    if (!shots) return;
+    await sizeTo(a, width, height);
+    await setRail(rail);
+    await ready();
+    await a.run(`window.centralKnot.setAppearance(${JSON.stringify(theme)})`);
+    await wait(80);
+    await a.shot(name);
+    await a.run(`window.centralKnot.setAppearance('system')`);
+    await wait(80);
+    await fullSize(a);
+  };
 
   await a.click('#nav-sources');
   const emptyPage = await a.text('.page') ?? '';
-  same('the page’s title says Library sources, and the old link paragraph, empty essay and marketplace aside are gone', [
-    await a.text('.page-title'), await a.exists('.repo-aside'), await a.exists('#source-link-below'),
+  same('the page’s title says Library sources, and the old link paragraph, empty essay, empty tooltip and marketplace aside are gone', [
+    await a.text('.page-title'), await a.exists('.repo-aside'), await a.exists('#source-link-below'), await a.exists('#source-empty-info'),
     emptyPage.includes('A marketplace’s link isn’t a library source'), emptyPage.includes('A source is a GitHub or GitLab link'),
     await a.run(`document.querySelector('#source-link')?.getAttribute('aria-describedby')`),
-  ], ['Library sources', false, false, false, false, 'source-link-info-card']);
-  check('the Sources page opens empty, with its field and No sources yet', await a.exists('#source-link') && /No sources yet/.test(emptyPage), emptyPage);
+  ], ['Library sources', false, false, false, false, false, 'source-link-info-card']);
+  check('the Sources page opens empty with visible lead copy, link field and plain No sources yet without requiring a hover',
+    await a.exists('#source-link')
+    && (await a.text('#source-lead'))?.trim() === LEAD_TEXT
+    && (await a.text('#source-empty'))?.trim() === 'No sources yet', emptyPage);
   await checkCard(a, 'source-link-info', LINK_CARD, 'link field info card');
-  await checkCard(a, 'source-empty-info', EMPTY_CARD, 'No sources yet info card');
   same('Library sources submit button reads Preview source', (await a.text('#source-look'))?.trim(), 'Preview source');
+  for (const [label, [width, height], rail] of [
+    ['860×560 open', SMALLEST, false], ['860×560 rail', SMALLEST, true],
+    ['1316×819 open', [1316, 819], false], ['1316×819 rail', [1316, 819], true],
+  ]) {
+    await sizeTo(a, width, height);
+    await setRail(rail);
+    const fit = await a.run(`(() => {
+      const scroll = document.getElementById('sources-scroll'), lead = document.getElementById('source-lead'), empty = document.getElementById('source-empty');
+      const input = document.getElementById('source-link'), look = document.getElementById('source-look');
+      if (!scroll || !lead || !empty || !input || !look) return ['missing empty elements'];
+      const sr = scroll.getBoundingClientRect(), out = [];
+      for (const [name, el] of [['lead', lead], ['empty', empty], ['input', input], ['look', look]]) {
+        const r = el.getBoundingClientRect();
+        if (!el.checkVisibility({ visibilityProperty: true, opacityProperty: true }) || r.width <= 0 || r.height <= 0) out.push(name + ' not visible');
+        if (r.left < sr.left - 1 || r.right > sr.right + 1) out.push(name + ' clips horizontally');
+      }
+      if (scroll.scrollWidth > scroll.clientWidth + 1) out.push('sources-scroll overflows horizontally');
+      return out;
+    })()`);
+    same(`empty Library sources lead and controls fit cleanly at ${label}`, [...fit, ...await a.run(CUT_OFF), ...await a.run(SIDEBAR_CUT)], []);
+  }
+  await sourcesShot('ck15-sources-empty-860-open-light', SMALLEST, 'light', false);
+  await sourcesShot('ck15-sources-empty-860-rail-light', SMALLEST, 'light', true);
+  await sourcesShot('ck15-sources-empty-1316-open-dark', [1316, 819], 'dark', false);
+  await sourcesShot('ck15-sources-empty-1316-rail-dark', [1316, 819], 'dark', true);
   await sizeTo(a, ...SMALLEST);
   await a.run(`window.centralKnot.setAppearance('light')`);
   await wait(80);
@@ -9475,19 +9536,12 @@ async function sourcesFlow() {
     (await a.text('.source-confirm') ?? '').includes('Remove this source? Its skills, agents and MCP servers stay in Central Knot as they are')
     && await a.exists(`#source-${kitId} #source-sync-info-${kitId}`), await a.text('.source-rows'));
   await a.click(`#source-remove-cancel-${id}`);
-  const setRail = async rail => { if ((await a.run(`document.body.classList.contains('rail')`)) !== rail) await a.click('#sidebar-toggle'); };
-  const sourcesShot = async (name, [width, height], theme, rail, ready = async () => {}) => {
-    if (!shots) return;
-    await sizeTo(a, width, height);
-    await setRail(rail);
-    await ready();
-    await a.run(`window.centralKnot.setAppearance(${JSON.stringify(theme)})`);
-    await wait(80);
-    await a.shot(name);
-    await a.run(`window.centralKnot.setAppearance('system')`);
-    await wait(80);
-    await fullSize(a);
-  };
+  same('nonempty Library sources keeps one visible lead in Add a source and hides No sources yet', [
+    await a.run(`document.querySelectorAll('#source-lead').length`),
+    (await a.text('#source-lead'))?.trim(),
+    await a.exists('#source-empty'),
+    await a.exists('#source-empty-info'),
+  ], [1, LEAD_TEXT, false, false]);
   const sourcesSwitchFit = async (label, switchSelectors, { waitingSelector, expectWrap = false } = {}) => {
     for (const rail of [false, true]) {
       await sizeTo(a, ...SMALLEST);
@@ -9551,6 +9605,7 @@ async function sourcesFlow() {
   await sourcesShot('w17-sources-switches-860-open-light', SMALLEST, 'light', false);
   await sourcesShot('w17-sources-switches-860-rail-light', SMALLEST, 'light', true);
   await sourcesShot('w17-sources-switches-1316-dark', [1316, 819], 'dark', false);
+  await sourcesShot('ck15-sources-nonempty-1316-rail-dark', [1316, 819], 'dark', true);
   for (const [w, h] of [[860, 560], [1316, 819]]) {
     await withSidebarOpen(a, w, h, async () => { same(`two sources fit at ${w}×${h} with sidebar open`, await a.run(CUT_OFF), []); });
   }
@@ -13636,19 +13691,22 @@ async function firstSetupFlow() {
   const record = () => JSON.parse(readNow(join(home, '.central-knot/sync.json')) || '{}');
   const a = await launch(data, [], real);
   await a.click('#nav-overview');
-  same('first setup names the kinds, counts ready items, offers one copy choice and explains future tools and Undo',
-    [await a.text('#setup-question-title'), await a.exists('#setup-explanation'), await a.text('#setup-breakdown'), await a.exists('#setup-choosing'), await a.run('document.querySelectorAll("#setup-choose").length'), await a.text('#setup-undo-note'), await a.text('#setup-question-info-card'), await a.all('#setup-question .setup-text'), await a.exists('.overview-lead')],
-    ['Sync skills, MCP servers and agents', false, '2 of 4 ready to add · 2 need a copy choice Choose copies', false, 1, 'Includes new items and tools. You can undo this.',
-      'Each item goes to the tools that lack it and can take it. Items found later are added too; copies that differ wait for your choice. Undo takes back the items it added, but for any changed since; a copy you choose has its own Undo.', [], false]);
+  same('first setup names the kinds, distinguishes Now vs Later, counts ready items, offers one copy choice and explains future tools and Undo',
+    [await a.text('#setup-question-title'), await a.text('#setup-shared'), await a.text('#setup-now'), await a.text('#setup-breakdown'), await a.text('#setup-future'), await a.exists('#setup-choosing'), await a.run('document.querySelectorAll("#setup-choose").length'), await a.text('#setup-undo-note'), await a.text('#setup-question-info-card'), await a.all('#setup-question .setup-text'), await a.exists('.overview-lead')],
+    ['Sync skills, MCP servers and agents',
+      'Shared instructions and plugins you turn on also default to all compatible managed tools, keeping existing exceptions. Tools you add later join automatically unless left out.',
+      '2 of 4 ready to add now (adds missing copies to Claude Code and Codex); 2 wait for a copy choice (opens after).', '2 need a copy choice Choose copies',
+      'Turns on ‘Add found items automatically’: items are added as they become ready, including in tools you add later (differing copies wait for your choice).', false, 1, 'You can undo this.',
+      'Each ready item goes to compatible managed tools that lack it. Undo takes back the items it added, but for any changed since; a copy you choose has its own Undo.', [], false]);
   // Probed before the answer, then left, so what Yes counts below is as it was.
   await a.click('#setup-choose');
   same('its Choose copies opens the walkthrough in #overview-needs, suppressing the inline Choose copies while open, at review, 1 of 2, the focus on its latest copy (Codex’s)',
     [await a.run(`document.querySelector('#nav-overview')?.getAttribute('aria-current')`), await a.exists('#overview-needs > #walkthrough'), await a.exists('#setup-choosing'), await a.run('document.querySelectorAll("#setup-choose").length'), await a.text('#setup-breakdown'), await a.text('#walkthrough .walk-place'), await a.run('document.activeElement?.id')],
-    ['page', true, false, 0, '2 of 4 ready to add · 2 need a copy choice', ' · 1 of 2', rowPart('walk-use', 'skills', 'review', 'codex-cli')]);
+    ['page', true, false, 0, '2 need a copy choice', ' · 1 of 2', rowPart('walk-use', 'skills', 'review', 'codex-cli')]);
   await a.click('#walk-leave');
   same('Leave restores the inline Choose copies and focuses it', [await a.exists('#walkthrough'), await a.exists('#setup-choosing'), await a.text('#setup-breakdown'), await a.run('document.activeElement?.id')],
-    [false, false, '2 of 4 ready to add · 2 need a copy choice Choose copies', 'setup-choose']);
-  same('Start syncing all is the main button', [await a.run(`document.querySelector('#setup-yes')?.className.includes('primary')`), await a.text('#setup-yes')], [true, 'Start syncing all']);
+    [false, false, '2 need a copy choice Choose copies', 'setup-choose']);
+  same('mixed-count setup names the exact ready count and keeps primary emphasis', [await a.run(`document.querySelector('#setup-yes')?.className.includes('primary')`), await a.text('#setup-yes')], [true, 'Add 2 now and items later']);
   await fitsAtMinimum(a, 'the Overview with first setup’s question');
   // The (?) opened at the smallest window: its card stays a margin clear of the scrollport edge (and scroll bar if shown), and covers neither the buttons nor You can undo this.
   await sizeTo(a, ...SMALLEST);
@@ -13981,12 +14039,14 @@ async function firstSetupFlow() {
       await sizeTo(page, 1280, 800);
       if (scenario === 'damaged') {
         const words = await page.text('#setup-question');
-        check('setup, under the problem, says nothing found is ready, that found skills wait for their record, and promises no copy from the damaged kind',
+        check('setup, under the problem, says 0 of 1 ready now, offers non-primary Automatically add items later, and says found skills wait for their record',
           await page.text('#setup-question-title') === 'Sync skills, MCP servers and agents'
-          && await page.text('#setup-explanation') === 'None of the items found is ready to add now. You can add items yourself.'
-          && await page.text('#setup-breakdown') === '1 item found · 1 on hold'
+          && await page.text('#setup-now') === '0 of 1 ready to add; nothing is added now.'
+          && await page.text('#setup-breakdown') === '1 on hold'
+          && await page.text('#setup-yes') === 'Automatically add items later'
+          && !(await page.run(`document.querySelector('#setup-yes')?.className.includes('primary')`))
           && /Found skills wait/.test(words) && !/agents wait|Add the/.test(words)
-          && /damaged[\s\S]*Sync skills, MCP servers and agents[\s\S]*None of the items found is ready to add now\./.test(await page.text('#overview-needs')), words);
+          && /damaged[\s\S]*Sync skills, MCP servers and agents[\s\S]*0 of 1 ready to add/.test(await page.text('#overview-needs')), words);
       } else {
         check('a read-only store explains the stop before setup and offers no Yes',
           !(await page.exists('#setup-yes')) && /read-only|Permission was denied/i.test(await page.text('#overview-stopped'))
@@ -14157,6 +14217,116 @@ async function firstSetupFlow() {
       same(`no page errors, first-setup fold (${shouldFold ? 'consolidates' : 'standalone'})`, f.pageErrors, []);
     } finally { await f.quit(); }
   }
+
+  // 0 of 38 items ready now (32 Codex cached plugin skills, 3 differing copies, 3 Codex disabled skills):
+  // distinguishes current effects from future automation, lists exclusions & conflicts behind a closed-by-default Review fold
+  // with one-click file viewing, uses a non-primary unambiguous Auto-add future items action, adds zero files on enablement,
+  // and still auto-adds a new item found later.
+  const zeroHome = homeFor('setup-zero-of-38');
+  for (const [i, name] of ['check-notes', 'draft-summary', 'sort-inbox'].entries()) {
+    saved(skill(zeroHome.claude, name, text(name, 'Claude template.')), 6);
+    saved(skill(zeroHome.codex, name, text(name, 'Codex template with dates.')), i === 2 ? 6 : 1);
+  }
+  const zeroCached = join(zeroHome.home, '.codex/plugins/cache/sample-codex/writing-kit/1.0.0/skills');
+  for (let i = 1; i <= 32; i++) saved(skill(zeroCached, `kit-${i}`, text(`kit-${i}`, `Plugin skill ${i}.`)), 5);
+  let zeroToml = '[plugins."writing-kit@sample-codex"]\nenabled = true\n';
+  for (let i = 1; i <= 3; i++) {
+    saved(skill(zeroHome.codex, `paused-${i}`, text(`paused-${i}`, `Disabled skill ${i}.`)), 5);
+    zeroToml += `\n[[skills.config]]\nname = "paused-${i}"\nenabled = false\n`;
+  }
+  writeFileSync(join(zeroHome.home, '.codex/config.toml'), zeroToml);
+  const zeroData = join(scratch, 'setup-data-zero-38');
+  opened(zeroHome.home, zeroData);
+  const z = await launch(zeroData, [], real);
+  try {
+    await z.click('#nav-overview');
+    for (let tries = 0; tries < 40 && !(await z.exists('#setup-now')); tries++) await wait(100);
+    same('0 of 38 distinguishes Now vs Later, names exclusions and conflicts, and offers non-primary Automatically add items later',
+      [await z.text('#setup-shared'), await z.text('#setup-now'), await z.text('#setup-breakdown'), await z.text('#setup-future'), await z.text('#setup-yes'),
+        await z.run(`document.querySelector('#setup-yes')?.className.includes('primary')`), await z.text('#setup-no'),
+        await z.text('#setup-items-toggle'), await z.run(`!!document.querySelector('#setup-items-fold')?.open`)],
+      ['Shared instructions and plugins you turn on also default to all compatible managed tools, keeping existing exceptions. Tools you add later join automatically unless left out.',
+        '0 of 38 ready to add; nothing is added now (copy choices open after).',
+        '3 need a copy choice Choose copies · 3 left as is (switched off) · 32 only from plugins',
+        'Turns on ‘Add found items automatically’: items are added as they become ready, including in tools you add later (differing copies wait for your choice).',
+        'Automatically add items later', false, 'I’ll add items myself', 'Review 38 items', false]);
+    await fitsAtMinimum(z, 'Overview with 0 of 38 setup card');
+    if (shots) {
+      await shotAt(z, 'setup-zero-38-860-light', SMALLEST, 'light');
+      await shotAt(z, 'setup-zero-38-1316-light', [1316, 819], 'light');
+      await shotAt(z, 'setup-zero-38-1316-dark', [1316, 819], 'dark');
+      await z.click('#sidebar-toggle');
+      await shotAt(z, 'setup-zero-38-1316-rail-light', [1316, 819], 'light');
+      await z.click('#sidebar-toggle');
+    }
+    await z.click('#setup-items-toggle');
+    same('expanding Review 38 items groups conflicts, left as is and plugin items cleanly while keeping Later and actions above the fold',
+      [await z.all('#setup-items-fold .setup-items-head'),
+        await z.run(`(() => { const a = document.querySelector('.setup-actions')?.getBoundingClientRect(), f = document.querySelector('#setup-items-fold')?.getBoundingClientRect(), s = document.querySelector('#overview-scroll')?.getBoundingClientRect(); return !!a && !!f && !!s && a.bottom <= f.top + 1 && a.bottom <= s.bottom; })()`)],
+      [['Need a copy choice (3)', 'Left as is (3)', 'Only from plugins (32)'], true]);
+    // (?) popover stays anchored near the heading even while the 38-item fold is open.
+    await z.click('#setup-question-info');
+    same('with Review 38 items expanded, (?) popover opens cleanly under the heading without covering actions',
+      await z.run(`(() => { const h = document.querySelector('#setup-question .setup-title')?.getBoundingClientRect(), c = document.querySelector('#setup-question-info-card')?.getBoundingClientRect(), a = document.querySelector('.setup-actions')?.getBoundingClientRect(); return !!h && !!c && !!a && c.top >= h.bottom && c.bottom <= a.top; })()`), true);
+    await z.click('#setup-question-info');
+    await fitsAtMinimum(z, 'Overview with expanded Review 38 items fold');
+    // One-click content viewing inside the expanded review fold.
+    await z.click('#setup-items-fold [data-group="left"] .row-file-btn');
+    for (let tries = 0; tries < 40 && !(await z.text('#setup-items-fold #file-panel-overview pre.content') ?? '').includes('Disabled skill 1.'); tries++) await wait(100);
+    same('clicking a review fold file mark opens that item’s file inside the fold',
+      (await z.text('#setup-items-fold #file-panel-overview pre.content') ?? '').includes('Disabled skill 1.'), true);
+    if (shots) {
+      await shotAt(z, 'setup-zero-38-expanded-1316-light', [1316, 819], 'light');
+      await shotAt(z, 'setup-zero-38-expanded-860-dark', SMALLEST, 'dark');
+    }
+    await z.press('Escape');
+    same('Escape closes the setup review file panel', await z.exists('#file-panel-overview'), false);
+    await z.click('#setup-items-toggle');
+    // Enabling Auto-add future items adds 0 files right now, opens walkthrough for the 3 conflicts, and still auto-adds future items.
+    const beforeZero = Object.fromEntries(Object.entries(tree(zeroHome.home)).filter(([path]) => !path.startsWith('.central-knot')));
+    await z.click('#setup-yes');
+    for (let tries = 0; tries < 40 && !(await z.exists('#walkthrough')); tries++) await wait(100);
+    const afterZero = Object.fromEntries(Object.entries(tree(zeroHome.home)).filter(([path]) => !path.startsWith('.central-knot')));
+    same('Auto-add future items writes zero tool files now, records syncEverything on, and opens copy choices',
+      [afterZero, JSON.parse(readNow(join(zeroHome.home, '.central-knot/sync.json')) || '{}').syncEverything, await z.text('[data-outcome] .band-text')],
+      [beforeZero, true, 'The ‘Add found items automatically’ setting is on.']);
+    await z.click('#walk-leave');
+    saved(skill(zeroHome.claude, 'future-skill', text('future-skill', 'Added later.')), 5);
+    for (let tries = 0; tries < 200 && !readNow(join(zeroHome.codex, 'future-skill/SKILL.md')); tries++) await wait(100);
+    same('a future item found later is still added automatically', readNow(join(zeroHome.codex, 'future-skill/SKILL.md')), text('future-skill', 'Added later.'));
+    // A newly appearing tool joins automatically and its own found skill is added to existing tools.
+    saved(skill(join(zeroHome.home, '.copilot/skills'), 'from-new-tool', text('from-new-tool', 'Brought by Copilot.')), 5);
+    await z.click('#header-refresh');
+    for (let tries = 0; tries < 200 && !readNow(join(zeroHome.claude, 'from-new-tool/SKILL.md')); tries++) await wait(100);
+    same('a tool added later joins automatically and its found skill reaches existing tools',
+      [readNow(join(zeroHome.claude, 'from-new-tool/SKILL.md')), readNow(join(zeroHome.codex, 'from-new-tool/SKILL.md'))],
+      [text('from-new-tool', 'Brought by Copilot.'), text('from-new-tool', 'Brought by Copilot.')]);
+    same('no page errors, 0 of 38 setup clarity', z.pageErrors, []);
+  } finally { await z.quit(); }
+
+  // First use with 0 items found: explains nothing new now, future items & future tools, non-primary action, no Review fold.
+  const emptyHome = homeFor('setup-first-use-empty');
+  mkdirSync(emptyHome.claude, { recursive: true });
+  mkdirSync(emptyHome.codex, { recursive: true });
+  const emptyData = join(scratch, 'setup-data-first-use-empty');
+  opened(emptyHome.home, emptyData);
+  const e0 = await launch(emptyData, [], real);
+  try {
+    await e0.click('#nav-overview');
+    for (let tries = 0; tries < 40 && !(await e0.exists('#setup-now')); tries++) await wait(100);
+    same('first use with nothing found explains Now vs Later and offers non-primary Automatically add items later with no breakdown or Review fold',
+      [await e0.text('#setup-now'), await e0.exists('#setup-breakdown'), await e0.exists('#setup-items-fold'),
+        await e0.text('#setup-future'), await e0.text('#setup-yes'), await e0.run(`document.querySelector('#setup-yes')?.className.includes('primary')`)],
+      ['Nothing new in your tools; turning auto-add on changes nothing now.', false, false,
+        'Turns on ‘Add found items automatically’: items are added as they become ready, including in tools you add later (differing copies wait for your choice).',
+        'Automatically add items later', false]);
+    await fitsAtMinimum(e0, 'Overview on first use with 0 items found');
+    if (shots) {
+      await shotAt(e0, 'setup-first-use-1316-light', [1316, 819], 'light');
+      await shotAt(e0, 'setup-first-use-860-dark', SMALLEST, 'dark');
+    }
+    same('no page errors, first use empty setup', e0.pageErrors, []);
+  } finally { await e0.quit(); }
 }
 
 /**
@@ -14257,14 +14427,44 @@ async function sharedInstructionsFlow() {
         same(name + ' fits at ' + size[0], await a.run(CUT_OFF), []);
       });
     }
+    if (['initial-start', 'shared', 'replace-review'].includes(name)) {
+      await a.click('#sidebar-toggle');
+      await shotAt(a, 'instructions-' + name + '-1316-rail-dark', [1316, 819], 'dark', async () => {
+        await a.run("document.querySelector('#instructions-scroll').scrollTop = 0");
+        same(name + ' fits at 1316 rail', await a.run(CUT_OFF), []);
+      });
+      await a.click('#sidebar-toggle');
+    }
   };
   try {
     await a.click('#setup-yes');
     await a.click('#nav-instructions');
     await until(() => a.exists('#shared-text'));
     same('All tools starts with a blank shared editor above local files', [await a.text('#ins-go-base'), await shown()], ['All tools', '']);
+    check('initial Shared instructions prominently offers Start from CLAUDE.md and Start from AGENTS.md with on-page effect',
+      await a.text('#base-from-claude-cli') === 'Start from CLAUDE.md'
+      && await a.text('#base-from-codex-cli') === 'Start from AGENTS.md'
+      && /Review before saving\./.test(await a.text('.base-starts-effect') ?? ''));
+    await pictures('initial-start');
+    // Untouched Start from CLAUDE.md opens prefilled editor and Cancel closes cleanly without a discard modal.
+    await a.click('#base-from-claude-cli');
+    same('Start from CLAUDE.md preloads CLAUDE.md into the base editor', await a.run("document.getElementById('base-text')?.value"), 'Claude only.\n');
+    await a.click('#base-cancel');
+    check('untouched Cancel closes back to Shared instructions without writing', !(await a.exists('#base-text')) && read(claude) === 'Claude only.\r\n');
     const shared = 'Keep changes small.\n';
     await type('shared-text', shared);
+    // Unsaved draft in #shared-text immediately disables Start from CLAUDE.md with a clear reason and preserves typed work.
+    check('unsaved shared draft immediately disables Start from CLAUDE.md with reason and preserves typed text',
+      await a.exists('#base-from-claude-cli:disabled')
+      && await a.exists('#base-starts-dirty:not([hidden])')
+      && await shown() === shared);
+    await type('shared-text', '');
+    check('backspacing the shared draft back to clean immediately re-enables Start from CLAUDE.md',
+      await a.exists('#base-from-claude-cli:enabled') && await a.exists('#base-starts-dirty[hidden]'));
+    await type('shared-text', shared);
+    await a.click('#shared-discard');
+    await a.click('#base-keep');
+    same('Keep editing retains the shared draft', await shown(), shared);
     await a.click('#shared-preview');
     await pictures('preview');
     check('Preview names both local files and writes nothing', (await a.text('.shared-preview-box')).includes('Codex only.') && read(claude) === 'Claude only.\r\n');
@@ -14281,6 +14481,29 @@ async function sharedInstructionsFlow() {
     const first = read(claude), second = read(codex);
     check('one shared save preserves preexisting notes and creates a block in both files', first.includes(shared) && second.includes(shared) && !second.includes('My local'));
     await pictures('shared');
+    // Revisit flow after a base exists: Replace with CLAUDE.md stays discoverable, opens explicit review, avoids duplicate blocks, preserves Codex local text, and Undo restores exact bytes.
+    check('revisit after saving a base keeps Replace with CLAUDE.md and Replace with AGENTS.md visible with effect',
+      await a.text('#base-from-claude-cli') === 'Replace with CLAUDE.md'
+      && await a.text('#base-from-codex-cli') === 'Replace with AGENTS.md'
+      && /Replaces Shared instructions.*Earlier versions/i.test(await a.text('.base-starts-effect') ?? ''));
+    await a.click('#base-from-claude-cli');
+    check('Replace with CLAUDE.md opens explicit review with diff and replacement button',
+      await a.exists('#base-changes') && /^Replace and update/.test(await a.text('#base-save') ?? '') && await a.text('#base-back') === 'Edit before replacing');
+    await a.click('#base-plan-claude-cli');
+    await pictures('replace-review');
+    await a.click('#base-save');
+    await until(() => (read(claude).match(/<!-- Central Knot base instructions: start/g) ?? []).length === 1 && read(codex).includes('My local draft.'));
+    const replacedClaude = read(claude), replacedCodex = read(codex);
+    same('replacing shared instructions from CLAUDE.md writes one generated block per file, moves Claude local lines, and keeps Codex local text',
+      [(replacedClaude.match(/<!-- Central Knot base instructions: start/g) ?? []).length,
+        (replacedCodex.match(/<!-- Central Knot base instructions: start/g) ?? []).length,
+        replacedClaude.startsWith('<!-- Central Knot base instructions: start'),
+        replacedCodex.startsWith('Codex only.\n'),
+        await a.run("window.centralKnot.instructionBase().then(b => b.versions.some(v => v.firstLine === 'Keep changes small.'))")],
+      [1, 1, true, true, true]);
+    await a.click('#outcome-undo-base');
+    await until(() => read(claude) === first && read(codex) === second);
+    same('Undo of Replace with CLAUDE.md… restores both files byte for byte', [read(claude), read(codex), await shown()], [first, second, shared]);
     const outside = shared + 'Run the formatter.\n';
     writeFileSync(claude, first.replace(shared, outside) + 'Tail.\r\n');
     check('ordinary disk edit arrives in Codex and open UI without Refresh', await until(async () => read(codex) === second.replace(shared, outside) && await shown() === outside));
@@ -14354,8 +14577,58 @@ async function sharedInstructionsFlow() {
     check('a damaged tool list still shows actual tool files', (await a.text('#instructions-scroll')).includes('Claude only.'));
     writeFileSync(listPath, list);
     check('the repaired record restores the pending draft', await until(() => a.exists('#shared-save:enabled')) && await shown() === 'Keep my work.');
+    // Discard the pending draft, then verify deleting CLAUDE.md mid-review warns and disables Save without blanking Shared instructions.
+    await a.click('#shared-discard');
+    await a.click('#base-discard');
+    await until(() => a.exists('#base-from-claude-cli:enabled'));
+    const claudeBeforeDelete = read(claude);
+    await a.click('#base-from-claude-cli');
+    await until(() => a.exists('#base-save:enabled'));
+    rmSync(claude);
+    await a.click('#header-refresh');
+    check('deleting CLAUDE.md mid-review warns and disables Save and Edit before replacing without blanking Shared instructions',
+      await until(async () => await a.exists('#base-draft-stale') && await a.exists('#base-save:disabled') && await a.exists('#base-back:disabled'))
+      && /CLAUDE\.md is missing now/.test(await a.text('#base-draft-stale') ?? ''));
+    await a.click('#base-review-discard');
+    check('after cancelling with CLAUDE.md missing, Replace with CLAUDE.md is absent',
+      !(await a.exists('#base-from-claude-cli')));
+    writeFileSync(claude, claudeBeforeDelete);
     same('automatic instructions raised no page errors', a.pageErrors, []);
   } finally { await a.quit(); }
+
+  // Synthetic linked-file + missing-file home: multiple tools reading one file deduplicate to one button and one generated block on revisit.
+  const linkedHome = join(scratch, 'linked-shared-home'), linkedData = join(scratch, 'linked-shared-data');
+  for (const folder of [linkedData, join(linkedHome, '.claude'), join(linkedHome, '.codex'), join(linkedHome, '.copilot')]) mkdirSync(folder, { recursive: true });
+  const linkedClaude = join(linkedHome, '.claude/CLAUDE.md'), linkedCodex = join(linkedHome, '.codex/AGENTS.md');
+  writeFileSync(linkedClaude, 'Linked local rule.\n');
+  symlinkSync(linkedClaude, linkedCodex);
+  writeFileSync(join(linkedData, 'app-settings.json'), JSON.stringify({ home: { mode: 'custom', path: linkedHome } }));
+  const b = await launch(linkedData, [], real);
+  try {
+    await b.click('#setup-yes');
+    await b.click('#nav-instructions');
+    await until(() => b.exists('#shared-text'));
+    same('linked multi-tool file offers one Start from button and omits missing copilot-instructions.md',
+      [await b.text('#base-from-claude-cli'), await b.exists('#base-from-codex-cli'), await b.exists('#base-from-copilot-cli')],
+      ['Start from CLAUDE.md', false, false]);
+    await b.run(`(() => { const area = document.getElementById('shared-text'); area.value = 'Shared first.\\n'; area.dispatchEvent(new Event('input', {bubbles:true})); })()`);
+    await b.click('#shared-save');
+    await until(() => read(linkedClaude).includes('Shared first.'));
+    const linkedBefore = read(linkedClaude);
+    same('revisit after base exists keeps one Replace button naming both readers in hover',
+      [await b.text('#base-from-claude-cli'), await b.exists('#base-from-codex-cli'),
+        /Claude Code and Codex/.test(await b.run("document.getElementById('base-from-claude-cli')?.title ?? ''"))],
+      ['Replace with CLAUDE.md', false, true]);
+    await b.click('#base-from-claude-cli');
+    await b.click('#base-save');
+    await until(() => read(linkedClaude).startsWith('<!-- Central Knot base instructions: start') && read(linkedClaude).includes('Linked local rule.'));
+    same('replacing via linked multi-tool file keeps one generated block without duplicating local lines',
+      [(read(linkedClaude).match(/<!-- Central Knot base instructions: start/g) ?? []).length, read(linkedClaude) === read(linkedCodex)], [1, true]);
+    await b.click('#outcome-undo-base');
+    await until(() => read(linkedClaude) === linkedBefore);
+    same('Undo restores the linked multi-tool file byte for byte', read(linkedClaude), linkedBefore);
+    same('linked multi-tool instructions raised no page errors', b.pageErrors, []);
+  } finally { await b.quit(); }
 }
 
 async function draftFlow() {
@@ -18685,6 +18958,88 @@ async function pluginTextFlow() {
   same('the four kept in the marketplace are kept as text; nothing of the one Git could not reach', kept().map(entry => entry.plugin).sort(), ['document-tools', 'issue-tracker', 'release-helper', 'starter-skills']);
   check('a skill is kept by its name and description', kept().find(entry => entry.plugin === 'document-tools')?.items.some(item => item.kind === 'skill' && item.name === 'pdf-reader' && item.description), kept().find(entry => entry.plugin === 'document-tools'));
   await pictures('failed', [[860, 600]], ['dark']);
+  check('failed read shows Try again on-page and secondary failure details behind a closed fold', await a.exists('#plugin-text-retry')
+    && await a.run(`document.getElementById('plugin-text-retry')?.disabled`) === false
+    && await a.run(`document.getElementById('setting-plugin-text-failures')?.open`) === false
+    && /^1 source couldn’t be read · next retry /.test((await a.text('#setting-plugin-text-failures-toggle')) ?? ''),
+    [await a.text('#setting-plugin-text-failures-toggle'), await a.exists('#plugin-text-retry')]);
+  await a.click('#setting-plugin-text-failures-toggle');
+  await a.settle();
+  const failDetail = (await a.text('#setting-plugin-text-failures')) ?? '';
+  check('opening failure fold names source, operation, reason and scheduled retry time',
+    /github\/copilot-plugins/.test(failDetail)
+    && /Checking server capabilities:/.test(failDetail)
+    && /Can’t reach the repository/.test(failDetail)
+    && /Next automatic retry /.test(failDetail), failDetail);
+  const until = async (test, ms) => { const end = Date.now() + ms; while (Date.now() < end) { if (await test()) return true; await wait(100); } return false; };
+  const logText = () => readNow(join(data, 'central-knot.log'));
+  const failBeforeRetry = (await a.text('.setting-failure-retry'))?.trim() ?? '';
+  check('first failed read logged retry_min=10 before Try again',
+    /\[ck op=plugin-text status=failed[^\]]*retry_min=10\b/.test(logText())
+    && !/\[ck op=plugin-text status=failed[^\]]*retry_min=20\b/.test(logText()), logText().slice(-600));
+  // Clicking Try again reaches main (plugin-text:retry), runs a real retry pass, doubles backoff to 20 min, and updates the UI retry time.
+  await a.click('#plugin-text-retry');
+  const retriedInLog = await until(async () => /\[ck op=plugin-text status=failed[^\]]*retry_min=20\b/.test(logText())
+    && await a.run(`document.getElementById('plugin-text-retry')?.disabled === false`), 15000);
+  await a.settle();
+  const failAfterRetry = (await a.text('.setting-failure-retry'))?.trim() ?? '';
+  check('Try again actually runs a retry pass through IPC, doubles backoff to retry_min=20, and advances the displayed retry time',
+    retriedInLog && await saying(/^Read 4 of 5 plugins\. 1 couldn’t be read\.$/)
+    && await a.exists('#setting-plugin-text-failures')
+    && failAfterRetry !== '' && failAfterRetry !== failBeforeRetry,
+    { retriedInLog, failBeforeRetry, failAfterRetry, logTail: logText().slice(-600) });
+  if (a.inspect) {
+    const main = await a.main();
+    const push = view => main.run(`(contents => (Object.getPrototypeOf(contents).send.call(contents, 'plugin-text:changed', ${JSON.stringify(view)}), true))(electron.BrowserWindow.getAllWindows()[0].webContents)`);
+    const retryAt = Date.now() + 10 * 60_000;
+    await push({
+      read: 332, of: 334, elsewhere: 262, reading: false, on: true,
+      failures: [
+        {
+          operation: 'Checking server capabilities',
+          sourceLabel: 'SAP/open-ux-tools',
+          source: 'https://github.com/SAP/open-ux-tools.git',
+          at: 'HEAD',
+          plugins: ['open-ux-tools'],
+          marketplaces: ['sap-tools'],
+          reason: 'Git capability-check packet trace (stderr) exceeded the 4 MB output limit and was cut. Automatic retries will keep hitting this limit unless the command outputs less.',
+          truncated: { what: 'Git capability-check packet trace (stderr)', limitBytes: 4 * 1024 * 1024 },
+          retryAt,
+        },
+        {
+          operation: 'Checking server capabilities',
+          sourceLabel: 'sumup/sumup-skills',
+          source: 'https://github.com/sumup/sumup-skills.git',
+          at: 'HEAD',
+          plugins: ['sumup-skills'],
+          marketplaces: ['community'],
+          reason: 'No access, or no repository there: the server doesn’t say which. Check the address and that your account can read it.',
+          retryAt,
+        },
+      ],
+    });
+    await saying(/^Read 332 of 334 plugins\. 2 couldn’t be read\.$/);
+    const twoDetail = (await a.text('#setting-plugin-text-failures')) ?? '';
+    check('multi-source failure fold shows exact 4 MB truncation without repo-size inference and preserves access/missing ambiguity',
+      /SAP\/open-ux-tools/.test(twoDetail)
+      && /Git capability-check packet trace \(stderr\) exceeded the 4 MB output limit and was cut\./.test(twoDetail)
+      && !/repository.*(size|large|big)/i.test(twoDetail)
+      && /sumup\/sumup-skills/.test(twoDetail)
+      && /No access, or no repository there: the server doesn’t say which\./.test(twoDetail), twoDetail);
+    await pictures('failed-open', [[860, 600], [1280, 800], [1316, 819], [1728, 1117]], ['dark', 'light']);
+    if (shots) {
+      await a.send('Emulation.setDeviceMetricsOverride', { width: 1316, height: 819, deviceScaleFactor: 2, mobile: false });
+      await a.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'dark' }] });
+      await a.click('#sidebar-toggle');
+      await a.run(`document.querySelector('#setting-plugin-text')?.scrollIntoView({ block: 'center' })`);
+      await wait(300);
+      await a.shot('plugin-text-failed-open-1316-rail-dark');
+      await a.click('#sidebar-toggle');
+      await a.send('Emulation.clearDeviceMetricsOverride');
+      await a.send('Emulation.setEmulatedMedia', { features: [] });
+    }
+    main.close();
+  } else console.log('pluginTextFlow: skipped in-process multi-source failure view push on packaged run');
   await a.quit();
 
   // GitHub's plugins repository, standing in, served as Git serves a folder (it filters, as GitHub does).
@@ -18694,9 +19049,10 @@ async function pluginTextFlow() {
   for (const args of [['init', '--quiet', '--initial-branch=main'], ['add', '-A'], ['-c', 'user.name=Tester', '-c', 'user.email=tester@example.com', 'commit', '--quiet', '-m', 'spark'], ['config', 'uploadpack.allowFilter', 'true']]) spawnSync('git', ['-C', spark, ...args]);
   a = await launch(data, [], real, { ...onlyHere, CK_PLUGIN_TEXT: 'on', GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: `url.file://${join(hosts, 'github.com')}/.insteadOf`, GIT_CONFIG_VALUE_0: 'https://github.com/' });
   await toSettings();
-  const until = async (test, ms) => { const end = Date.now() + ms; while (Date.now() < end) { if (await test()) return true; await wait(100); } return false; };
   // plugintext.ts updates Settings (show) before run() finishes save() to plugin-text.json; wait for the saved fifth entry too.
-  check('launched again, the fifth is read too', await saying(/^Read 5 of 5 plugins\.$/) && await until(() => kept().some(entry => entry.plugin === 'spark' && entry.items.some(item => item.name === 'spark-app')), 10000), [await said(), kept().map(entry => entry.plugin)]);
+  check('launched again, the fifth is read too, and failure fold and Try again clear', await saying(/^Read 5 of 5 plugins\.$/)
+    && !(await a.exists('#plugin-text-retry')) && !(await a.exists('#setting-plugin-text-failures'))
+    && await until(() => kept().some(entry => entry.plugin === 'spark' && entry.items.some(item => item.name === 'spark-app')), 10000), [await said(), kept().map(entry => entry.plugin)]);
   // This home has nothing of its own: with a marketplace listed, the Library still offers Find, which finds what is read.
   await openKind(a, 'all');
   check('with nothing of any kind, on All, the Library’s own empty words, under Find', await until(() => a.exists('#find'), 10000) && (await a.text('.empty-title')) === 'Nothing in the Library yet', await a.text('.empty-title'));
@@ -18860,6 +19216,9 @@ esac
     await until(async () => { await findText('waybill'); return (await coverage()) === '4 of 5 plugins read: more may show' && (await groupCount()) === '28'; }, 30000), [await coverage(), await groupCount()]);
   same('the group’s heading says its count is of matches and how much is read, with the way to Settings (no go-elsewhere note)',
     [await heading(), await a.exists('[data-section="catalog"] #catalog-settings')], ['In plugins you don’t have28 matches·4 of 5 plugins read: more may show·Settings', true]);
+  check('the coverage note tooltip names the unreadable source and operation on hover',
+    /slow\.example\.test\/acme\/slowpoke — Checking server capabilities:/.test((await a.run(`document.getElementById('catalog-coverage')?.getAttribute('title')`)) ?? ''),
+    await a.run(`document.getElementById('catalog-coverage')?.getAttribute('title')`));
   // His own results are what they would be with no plugin text: "repair" in one skill of his, "pipeline" in another, both in devkit's.
   await findText('repair pipeline');
   same('"repair pipeline": both his skills still, and devkit’s, which holds both words, in the group; heading reads In your Library beside catalog hits and kind tooltip scopes to your Library',
@@ -20145,9 +20504,9 @@ async function overviewFlow() {
   const pluginOpen = await panelHolds('name: one');
   same('there, the most used plugin’s skill opens its SKILL.md in Claude Code’s copy of kit', [pluginOpen.under, pluginOpen.label, pluginOpen.item, pluginOpen.path?.endsWith('/SKILL.md')], ['overview-skills', 'File for one', 'one', true]);
   await a.press('Escape');
-  same('another home whose only item is a plugin’s skill: the card counts it, and first setup’s question, which asks there in the lead’s place, says it is found and none is ready to add',
-    [(await a.text('.kind-card:has(#overview-skills) .kind-card-summary'))?.trim(), await a.exists('.overview-lead'), await a.text('#setup-question-title'), await a.text('#setup-explanation'), await a.text('#setup-breakdown')],
-    ['1 skill · none synced yet · 1 from plugins', false, 'Sync skills, MCP servers and agents', 'None of the items found is ready to add now. You can add items yourself.', '1 item found · 1 only from plugins']);
+  same('another home whose only item is a plugin’s skill: the card counts it, and first setup’s question says 0 of 1 ready now and 1 only from plugins',
+    [(await a.text('.kind-card:has(#overview-skills) .kind-card-summary'))?.trim(), await a.exists('.overview-lead'), await a.text('#setup-question-title'), await a.text('#setup-now'), await a.text('#setup-breakdown'), await a.text('#setup-yes')],
+    ['1 skill · none synced yet · 1 from plugins', false, 'Sync skills, MCP servers and agents', '0 of 1 ready to add; nothing is added now.', '1 only from plugins', 'Automatically add items later']);
   same('there, after Skills was drawn in the first home, a most used plugin’s skill opens its row on the first click', await openTop('skills', 'one'), ['kit@solo/one']);
   same('no page errors, the most used links', a.pageErrors, []);
   await a.quit();
@@ -20403,6 +20762,165 @@ echo '${reply}'
     await a.click('.connection-server:has(.row-part) .connection-name .row-file-btn');
     await see('#file-panel-mcpsignin pre.content', 'https://plugin.example.test/mcp');
     same('No page errors in Connections', a.pageErrors, []);
+  } finally { await a.quit(); }
+}
+
+/**
+ * Codex manifest mcpServers alignment with Pi install, blocked host-bound entries vs portable/explicit-Node siblings,
+ * pre-existing bare Node shown as Incomplete entry (and cleanly removable), and saved Pi status clearing on failure.
+ */
+async function mcpLaunchGuardsFlow() {
+  const home = join(scratch, 'launch-guards-home'), data = join(scratch, 'launch-guards-data'), market = join(scratch, 'launch-guards-market');
+  const piMode = join(scratch, 'launch-guards-pi-mode');
+  const put = (path, content) => { mkdirSync(dirname(path), { recursive: true }); writeFileSync(path, content); };
+  put(join(market, '.agents/plugins/marketplace.json'), JSON.stringify({
+    name: 'sample-codex-market',
+    plugins: [{
+      name: 'runtime-example',
+      description: 'Synthetic Codex plugin with host-bound runtime and portable siblings.',
+      version: '1.0.0',
+      source: { source: 'local', path: './plugins/runtime-example' },
+    }],
+  }, null, 2));
+  put(join(market, 'plugins/runtime-example/.codex-plugin/plugin.json'), JSON.stringify({
+    name: 'runtime-example', version: '1.0.0', mcpServers: './runtime.json',
+  }, null, 2));
+  put(join(market, 'plugins/runtime-example/runtime.json'), JSON.stringify({
+    mcpServers: {
+      cua_repl: { command: '/Applications/Example Host.app/Contents/Resources/node_repl', args: ['--stdio'], env: { RUNTIME_DIR: '${PLUGIN_ROOT}/runtime' } },
+      portable: { command: 'sample-stdio', args: ['--format', 'json'], env: { MODE: 'sample' } },
+      'explicit-node': { command: 'node', args: ['/opt/synthetic/mcp-server.mjs', '--stdio'], env: { NODE_ENV: 'production' } },
+    },
+  }, null, 2));
+  put(join(market, 'plugins/runtime-example/.mcp.json'), JSON.stringify({
+    mcpServers: {
+      cua_repl: { command: 'node', args: [] },
+      stale_fallback: { command: 'stale-fallback-mcp' },
+    },
+  }, null, 2));
+
+  // Pre-existing bare Node entries in Pi (one recorded in Library from an earlier run, one unmanaged) plus one healthy HTTP server.
+  const bare = { transport: 'stdio', command: 'node' }, bareHash = serverHash(bare);
+  const endpoint = 'https://health.example.test/mcp';
+  put(join(home, '.pi/agent/mcp.json'), JSON.stringify({
+    mcpServers: {
+      legacy_bare: { type: 'stdio', command: 'node' },
+      stray_bare: { type: 'stdio', command: 'node' },
+      health_http: { type: 'http', url: endpoint },
+    },
+  }, null, 2));
+  put(join(home, '.central-knot/items/mcp/legacy_bare/versions', `${bareHash}.json`), `${JSON.stringify(bare, null, 2)}\n`);
+  put(join(home, '.central-knot/mcp.json'), JSON.stringify({
+    formatVersion: 2,
+    items: {
+      legacy_bare: {
+        key: 'legacy_bare', name: 'legacy_bare', hash: bareHash, on: true, except: [],
+        applied: { 'pi-cli': bareHash }, own: {},
+        versions: [{ hash: bareHash, at: '2026-12-01T10:00:00Z', from: { how: 'found' } }],
+      },
+    },
+    folders: {},
+  }, null, 2));
+  for (const dir of ['.claude', '.codex', '.pi/agent/skills']) mkdirSync(join(home, dir), { recursive: true });
+  writeFileSync(piMode, 'ok');
+  for (const [bin, ver] of [['claude', '2.1.330 (Claude Code)'], ['codex', 'codex-cli 0.171.0']]) {
+    put(join(home, '.local/bin', bin), `#!/bin/sh\n[ "$1" = "--version" ] && echo "${ver}" && exit 0\nexit 0\n`);
+    chmodSync(join(home, '.local/bin', bin), 0o755);
+  }
+  put(join(home, '.local/bin/pi'), `#!/bin/sh
+[ "$1" = "--version" ] && echo "1.7.0" && exit 0
+mode=$(cat "${piMode}" 2>/dev/null)
+if [ "$mode" = "ok" ]; then
+  echo '{"servers":[{"name":"health_http","enabled":true,"state":"connected"}]}'
+  exit 0
+fi
+echo "SyntaxError: Unexpected identifier" >&2
+exit 1
+`);
+  chmodSync(join(home, '.local/bin/pi'), 0o755);
+  put(join(data, 'marketplaces.json'), JSON.stringify([market]));
+  put(join(data, 'app-settings.json'), JSON.stringify({ home: canWriteRealHome ? { mode: 'actual' } : { mode: 'custom', path: home }, closeExplained: true }));
+  const a = await launch(data, [], home, { CK_TEST_HOME_ONLY: 'claude,codex,pi' });
+  const done = async () => { for (let tries = 0; tries < 100 && await a.run('document.body.dataset.busy') === 'true'; tries++) await wait(100); await a.settle(); };
+  const until = async (fn, label) => { for (let tries = 0; tries < 100; tries++) { if (await fn()) return; await wait(100); } check(`in time: ${label}`, false); };
+  const snap = async name => {
+    for (const [w, h] of [[860, 560], [1316, 819]]) {
+      await sizeTo(a, w, h);
+      same(`${name} fits at ${w}`, await a.run(CUT_OFF), []);
+      if (shots) await a.shot(`mcp-launch-${name}-${w}`);
+    }
+    await fullSize(a);
+  };
+  try {
+    // 1. Plugins page: Codex-only marketplace preview aligns with runtime.json, blocks cua_repl, installs portable + explicit-node cleanly into Pi.
+    await a.click('#nav-plugins');
+    await until(() => a.exists('#popen-0-runtime-example'), 'runtime-example plugin visible');
+    await a.click('#popen-0-runtime-example');
+    await until(() => a.exists('#pitem-0-runtime-example-pi-cli-mcp-portable'), 'portable Pi switch visible');
+    const partKeys = await a.run('[...document.querySelectorAll(".plugin-page [data-key^=\\"mcp:\\"]")].map(e => e.getAttribute("data-key")).sort()');
+    same('plugin detail lists runtime.json MCP servers and omits fallback stale_fallback', partKeys, ['mcp:cua_repl', 'mcp:explicit-node', 'mcp:portable']);
+    same('cua_repl has no Pi placement switch while portable and explicit-node do',
+      [await a.exists('#pitem-0-runtime-example-pi-cli-mcp-cua_repl'), await a.exists('#pitem-0-runtime-example-pi-cli-mcp-portable'), await a.exists('#pitem-0-runtime-example-pi-cli-mcp-explicit-node')],
+      [false, true, true]);
+    const cuaCellText = await a.run('document.querySelector("[data-key=\\"mcp:cua_repl\\"] .skill-switch[data-tool-label=\\"Pi\\"] .info-mark")?.textContent ?? ""');
+    same('cua_repl Pi cell draws a blocked dash', cuaCellText, '–');
+    await snap('plugin-detail');
+    await a.click('#pitem-0-runtime-example-pi-cli-mcp-portable');
+    await done();
+    await a.click('#pitem-0-runtime-example-pi-cli-mcp-explicit-node');
+    await done();
+    const piAfterInstall = JSON.parse(readFileSync(join(home, '.pi/agent/mcp.json'), 'utf8')).mcpServers;
+    same('Pi on-disk config preserves exact portable and explicit-node args/env without cua_repl or stale_fallback',
+      [piAfterInstall.portable, piAfterInstall['explicit-node'], 'cua_repl' in piAfterInstall, 'stale_fallback' in piAfterInstall],
+      [
+        { type: 'stdio', command: 'sample-stdio', args: ['--format', 'json'], env: { MODE: 'sample' } },
+        { type: 'stdio', command: 'node', args: ['/opt/synthetic/mcp-server.mjs', '--stdio'], env: { NODE_ENV: 'production' } },
+        false, false,
+      ]);
+
+    // 2. Connections page: pre-existing bare Node is visible outside Local fold as Incomplete entry, stray bare Node as Not taken in.
+    await a.click('#nav-mcpsignin');
+    await until(() => a.exists('#server-legacy_bare'), 'legacy_bare visible directly on Connections');
+    const legacyText = await a.text('#server-legacy_bare');
+    const strayText = await a.text('#server-stray_bare');
+    check('recorded bare Node shows Incomplete entry with reason and no Check button',
+      legacyText.includes('Incomplete entry') && legacyText.includes('bare node') && !(await a.exists('#connection-check-pi-cli-legacy_bare')));
+    check('unmanaged bare Node shows Not taken in with next-step hint and does not say Can’t read Pi',
+      strayText.includes('Not taken in') && strayText.includes('bare node') && strayText.includes('Fix or remove it in Pi') && !strayText.includes('Can’t read Pi'));
+    check('Check Pi on healthy sibling is disabled while incomplete bare Node entries are active in Pi',
+      await a.run('!!document.querySelector("#connection-check-pi-cli-health_http")?.disabled'));
+    check('Visible paused-checks band explains why Pi check is held back',
+      (await a.text('#signin-launch-blocked'))?.includes('Pi'));
+    await snap('connections-broken');
+
+    // Turning legacy_bare Off via the real switch id removes bare Node from Pi cleanly while keeping portable & explicit-node intact.
+    await a.click(`#${rowPart('switch', 'mcp', 'legacy_bare')}`);
+    await done();
+    const piAfterOff = JSON.parse(readFileSync(join(home, '.pi/agent/mcp.json'), 'utf8')).mcpServers;
+    same('turning legacy_bare Off removes it from Pi without touching healthy siblings',
+      ['legacy_bare' in piAfterOff, 'portable' in piAfterOff, 'explicit-node' in piAfterOff],
+      [false, true, true]);
+
+    // Remove the unmanaged stray_bare entry from Pi's settings file (following the UI hint) and Refresh -> Check Pi unlocks.
+    delete piAfterOff.stray_bare;
+    writeFileSync(join(home, '.pi/agent/mcp.json'), JSON.stringify({ mcpServers: piAfterOff }, null, 2));
+    await a.click('#header-refresh');
+    await done();
+    await until(() => a.run('!document.querySelector("#connection-check-pi-cli-health_http")?.disabled'), 'Check Pi unlocked once broken entries removed');
+
+    // 3. Saved status persists on Connected, then clears when Pi subsequently returns a Node SyntaxError.
+    const piKept = () => {
+      const kept = JSON.parse(readFileSync(join(data, 'app-settings.json'), 'utf8')).signinKept ?? {};
+      return Object.values(kept).flat().filter(rec => rec.tool === 'pi-cli');
+    };
+    await a.click('#connection-check-pi-cli-health_http');
+    await until(async () => (await a.text('#connection-result-pi-cli-health_http'))?.includes('Connected'), 'health_http Connected');
+    await until(() => piKept().some(rec => rec.outcome === 'connected'), 'Connected status persisted to app-settings.json');
+    writeFileSync(piMode, 'syntax-error');
+    await a.click('#connection-check-pi-cli-health_http');
+    await until(async () => (await a.text('#connection-result-pi-cli-health_http'))?.includes('SyntaxError'), 'Pi SyntaxError shown');
+    await until(() => piKept().length === 0, 'failed unreadable Pi check clears persisted Connected record from app-settings.json');
+    same('No page errors in MCP launch guards flow', a.pageErrors, []);
   } finally { await a.quit(); }
 }
 
@@ -28994,6 +29512,49 @@ esac
       'Can’t be run here', '“See what it adds” works only on this computer’s home. This lists session-start and prompt hooks, not URL, MCP, project or organisation. Pi’s packages and OpenCode’s plugins are listed because they can add text too. Copilot CLI ignores what prompt hooks print.',
       false,
       '', 'Codex runs a hook only after you trust it in its /hooks command.', [['release-helper', [['When a session starts or when a session resumes', 'node "${PLUGIN_ROOT}/hooks/remind.mjs" --days 2'], ['When a session starts or when a session resumes', long]], []]]]);
+  same('Instruction hooks explains what it affects and its supported scope visibly on the page with no hover needed',
+    await a.text('#hooks-scope'),
+    'Shows what else can add text to managed tools’ sessions from user settings and enabled plugins: session-start and prompt hooks with commands (Claude Code, Codex); session-start hooks only (Copilot CLI); Pi’s packages and OpenCode’s plugins. Not listed here: project, organisation, URL or MCP hooks, other events or Antigravity. Your own hooks aren’t copied between tools.');
+  for (const [width, height, rail, themes] of [
+    [860, 560, true, ['light', 'dark']],
+    [860, 560, false, ['light', 'dark']],
+    [1280, 800, false, ['light']],
+    [1316, 819, false, ['light', 'dark']],
+    [1316, 819, true, ['light']],
+    [1728, 1117, false, ['light']],
+    [2560, 1440, false, ['light']],
+  ]) {
+    await sizeTo(a, width, height);
+    const railed = await a.run(`document.body.classList.contains('rail') || document.querySelector('#sidebar')?.getBoundingClientRect().width < 100`);
+    if (railed !== rail) await a.click('#sidebar-toggle');
+    for (const theme of themes) {
+      await a.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: theme }] });
+      await a.run(`document.getElementById('hooks-scroll')?.scrollTo(0, 0)`);
+      await steady();
+      const scopeFit = await a.run(`(() => {
+        const sc = document.getElementById('hooks-scroll'), head = document.getElementById('hooks-head'), scope = document.getElementById('hooks-scope');
+        const main = document.getElementById('main'), firstCard = document.querySelector('#hooks-scroll > .session-strip.card');
+        if (!sc || !head || !scope || !main || !firstCard) return null;
+        const parseRgb = s => { const m = s.match(/rgba?\\((\\d+),\\s*(\\d+),\\s*(\\d+)/); return m ? [+m[1], +m[2], +m[3]] : null; };
+        const lum = ([r, g, b]) => { const f = v => { const c = v / 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b); };
+        const ratio = (fg, bg) => { const a = lum(fg), b = lum(bg); return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05); };
+        const st = getComputedStyle(scope);
+        const bg = parseRgb(getComputedStyle(main).backgroundColor), fg = parseRgb(st.color);
+        const sr = sc.getBoundingClientRect(), hr = head.getBoundingClientRect(), br = scope.getBoundingClientRect(), cr = firstCard.getBoundingClientRect();
+        return {
+          visible: br.height > 0 && br.width > 0 && st.display !== 'none' && st.visibility === 'visible' && parseFloat(st.opacity) === 1 && !scope.closest('[role="tooltip"], .info-card'),
+          noX: sc.scrollWidth <= sc.clientWidth + 1 && scope.scrollWidth <= scope.clientWidth + 1,
+          inside: br.left >= sr.left - 1 && br.right <= sr.right + 1 && br.top >= sr.top - 1 && br.bottom <= sr.bottom + 1 && hr.bottom <= cr.top + 1,
+          contrastOk: !!bg && !!fg && ratio(fg, bg) >= 4.5,
+        };
+      })()`);
+      same(`Instruction hooks visible scope at ${width}×${height}${rail ? ' (rail)' : ''} (${theme}): visible without hover, fits cleanly, AA contrast, zero CUT_OFF`,
+        [scopeFit, await a.run(CUT_OFF)], [{ visible: true, noX: true, inside: true, contrastOk: true }, []]);
+      if (shots) await a.shot(`hooks-scope-custom-${width}x${height}${rail ? '-rail' : ''}-${theme}`);
+    }
+  }
+  await a.send('Emulation.setEmulatedMedia', { features: [] });
+  await fullSize(a);
   same('Pi’s and OpenCode’s cards put the settings path once under the head and use View entry on named packages/plugins',
     [await a.text('#session-pi-cli .tool-title'), await names('pi-cli'), await a.text('#session-pi-cli .session-in'),
       await a.run(`document.querySelectorAll('#session-pi-cli .session-in').length`),
@@ -29789,6 +30350,27 @@ async function hookRunFlow() {
   same('Codex card draws its (?) with its trust note, and page (?) ends with Copilot CLI’s prompt-hook note',
     [await a.text('#session-hooks-info-codex-cli-card'), await a.text('#hooks-info-card')],
     [codexRunCard, `${helpCardText} Copilot CLI ignores what prompt hooks print.`]);
+  same('runnable Instruction hooks shows visible #hooks-scope above #hooks-run-warn with no hover needed',
+    await a.text('#hooks-scope'),
+    'Shows what else can add text to managed tools’ sessions from user settings and enabled plugins: session-start and prompt hooks with commands (Claude Code, Codex); session-start hooks only (Copilot CLI); Pi’s packages and OpenCode’s plugins. Not listed here: project, organisation, URL or MCP hooks, other events or Antigravity. Your own hooks aren’t copied between tools.');
+  for (const [width, height] of [[860, 560], [1316, 819]]) {
+    await sizeTo(a, width, height);
+    if (await a.run(`document.body.classList.contains('rail')`)) await a.click('#sidebar-toggle');
+    await a.run(`document.getElementById('hooks-scroll')?.scrollTo(0, 0)`);
+    await steady();
+    same(`runnable Instruction hooks top (visible scope + run warning + (?)) fits at ${width}×${height} with sidebar open and zero CUT_OFF`,
+      [await a.run(`(() => { const sc = document.getElementById('hooks-scroll'), scope = document.getElementById('hooks-scope'), warn = document.getElementById('hooks-run-warn'), info = document.getElementById('hooks-info'); if (!sc || !scope || !warn || !info) return false; const st = getComputedStyle(scope), wst = getComputedStyle(warn), sr = sc.getBoundingClientRect(), br = scope.getBoundingClientRect(), wr = warn.getBoundingClientRect(), ir = info.getBoundingClientRect(); return br.height > 0 && st.visibility === 'visible' && parseFloat(st.opacity) === 1 && wr.height > 0 && wst.visibility === 'visible' && ir.height > 0 && ir.width > 0 && br.top >= sr.top - 1 && br.bottom <= wr.top + 1 && wr.right <= sr.right + 1 && ir.right <= sr.right + 1 && sc.scrollWidth <= sc.clientWidth + 1; })()`),
+        await a.run(CUT_OFF)], [true, []]);
+    if (shots) {
+      for (const scheme of ['light', 'dark']) {
+        await a.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: scheme }] });
+        await steady();
+        await a.shot(`hooks-scope-runnable-${width}x${height}-${scheme}`);
+      }
+      await a.send('Emulation.setEmulatedMedia', { features: [] });
+    }
+  }
+  await fullSize(a);
   const helpInfo = await a.run(`(() => {
     const perCard = [...document.querySelectorAll('.session-strip')].map(s => s.querySelectorAll('.info-mark').length);
     const ids = [...document.querySelectorAll('#hooks-scroll .info-mark')].map(m => m.id);
@@ -29818,6 +30400,7 @@ async function hookRunFlow() {
   if (shots) {
     await sizeTo(a, 1316, 820);
     if (await a.run(`document.body.classList.contains('rail')`)) await a.click('#sidebar-toggle');
+    await a.run(`document.getElementById('hooks-scroll')?.scrollTo(0, 0)`);
     await steady();
     await a.click('#hooks-info');
     await steady();
@@ -30266,6 +30849,17 @@ async function hookRunFlow() {
   await wait(3300);
   same('Practice copy has no Run it and drops late result from previous home',
     [await a.run(`document.querySelectorAll('button[data-hook-run]').length`), await a.run(`document.querySelectorAll('.hook-run').length`)], [0, 0]);
+  for (const [width, height] of [[860, 560], [1316, 819]]) {
+    await sizeTo(a, width, height);
+    if (await a.run(`document.body.classList.contains('rail')`)) await a.click('#sidebar-toggle');
+    await a.run(`document.getElementById('hooks-scroll')?.scrollTo(0, 0)`);
+    await steady();
+    same(`no-hooks Practice copy keeps visible #hooks-scope above the empty line and secondary (?) at ${width}×${height} with zero CUT_OFF`,
+      [await a.run(`(() => { const sc = document.getElementById('hooks-scroll'), scope = document.getElementById('hooks-scope'), empty = document.querySelector('#hooks-head .empty'), info = document.getElementById('hooks-info'); if (!sc || !scope || !empty || !info) return false; const st = getComputedStyle(scope), sr = sc.getBoundingClientRect(), br = scope.getBoundingClientRect(), er = empty.getBoundingClientRect(), ir = info.getBoundingClientRect(); return br.height > 0 && st.visibility === 'visible' && parseFloat(st.opacity) === 1 && ir.height > 0 && ir.width > 0 && br.top >= sr.top - 1 && br.bottom <= er.top + 1 && ir.right <= sr.right + 1 && sc.scrollWidth <= sc.clientWidth + 1; })()`),
+        await a.run(CUT_OFF)], [true, []]);
+    if (shots) await a.shot(`hooks-scope-empty-${width}x${height}-light`);
+  }
+  await fullSize(a);
 
   // Switch back to actual home: two-lines.sh and prompt hook dup.sh kept results are in the card on first draw; editing on disk refuses Collect again.
   await a.click('#home-actual');
@@ -44235,9 +44829,9 @@ async function destinationsFlow() {
   };
   try {
     await a.click('#nav-overview');
-    same('first setup names its tools and offers automatic and manual placement',
-      [await a.text('#setup-yes'), await a.text('#setup-no'), await a.text('#setup-destinations')],
-      ['Start syncing all', 'I’ll add items myself', 'All compatible tools · Claude Code, Copilot CLI and Codex Manage tools']);
+    same('first setup names its tools and offers unambiguous automatic and manual placement',
+      [await a.text('#setup-yes'), await a.text('#setup-no'), await a.text('#setup-destinations'), await a.text('#setup-shared')],
+      ['Add 3 now and items later', 'I’ll add items myself', 'All compatible tools · Claude Code, Copilot CLI and Codex Manage tools', 'Shared instructions and plugins you turn on also default to all compatible managed tools, keeping existing exceptions. Tools you add later join automatically unless left out.']);
     await pictures('setup');
     await a.click('#setup-no');
     await openKind(a, 'skills');
@@ -44435,12 +45029,646 @@ async function skillResolveFlow() {
   } finally { await a.quit(); }
 }
 
+/** Settings -> Log: root-cause grouping, partial/full recovery, recurrence, truncation, >200-line discoverability, search, filtering, keyboard and Raw log. */
+async function settingsLogFlow() {
+  const { home, data, real } = homeWith('settings-log');
+  toolClis(home);
+  const logFile = join(data, 'central-knot.log');
+  const seedLines = [
+    '2026-12-15T09:00:00.000Z plugin text: https://github.com/legacy/xcode-a.git at main: You have not agreed to the Xcode license agreements. Tried again in 10 minutes.',
+    '2026-12-15T09:00:05.000Z plugin text: https://github.com/legacy/xcode-b.git at main: You have not agreed to the Xcode license agreements. Tried again in 20 minutes.',
+    '2026-12-15T10:00:01.000Z plugin text: https://github.com/acme/alpha.git at main: Git is blocked until you accept the Xcode license agreement. [Checking server capabilities] Tried again in 10 minutes. [ck op=plugin-text status=failed severity=error cause=xcode-license repo=https://github.com/acme/alpha.git ref=main step=probe retry_min=10 plugins=alpha-skill]',
+    '2026-12-15T10:00:02.000Z plugin text: https://github.com/acme/beta.git at main: Git is blocked until you accept the Xcode license agreement. [Checking server capabilities] Tried again in 10 minutes. [ck op=plugin-text status=failed severity=error cause=xcode-license repo=https://github.com/acme/beta.git ref=main step=probe retry_min=10 plugins=beta-skill]',
+    '2026-12-15T10:00:03.000Z plugin text: https://github.com/acme/gamma.git at v2: Git is blocked until you accept the Xcode license agreement. [Fetching commit tree] Tried again in 10 minutes. [ck op=plugin-text status=failed severity=error cause=xcode-license repo=https://github.com/acme/gamma.git ref=v2 step=tree retry_min=10 plugins=gamma-skill]',
+    '2026-12-15T10:00:10.000Z plugin text: https://github.com/sumup/sumup-skills.git at main: No access, or no repository there: the server doesn’t say which. Check the address and that your account can read it. [Checking server capabilities] Tried again in 10 minutes. [ck op=plugin-text status=failed severity=error cause=no-access repo=https://github.com/sumup/sumup-skills.git ref=main step=probe retry_min=10]',
+    '2026-12-15T10:10:11.000Z plugin text: https://github.com/sumup/sumup-skills.git at main: No access, or no repository there: the server doesn’t say which. Check the address and that your account can read it. [Checking server capabilities] Tried again in 20 minutes. [ck op=plugin-text status=failed severity=error cause=no-access repo=https://github.com/sumup/sumup-skills.git ref=main step=probe retry_min=20]',
+    '2026-12-15T10:00:20.000Z plugin text: https://github.com/SAP/open-ux-tools.git at main: Git capability-check packet trace (stderr) exceeded the 4 MB output limit and was cut. [Checking server capabilities] Tried again in 10 minutes. [ck op=plugin-text status=failed severity=error cause=output-limit repo=https://github.com/SAP/open-ux-tools.git ref=main step=probe truncated=1 limit_bytes=4194304 stream=stderr retry_min=10]',
+    '2026-12-15T10:00:25.000Z plugin text: https://github.com/big/monorepo.git at main: Git plugin-file content output (stdout) exceeded the 32 MB output limit and was cut. [Reading plugin files] Tried again in 10 minutes. [ck op=plugin-text status=failed severity=error cause=output-limit repo=https://github.com/big/monorepo.git ref=main step=read-files truncated=1 limit_bytes=33554432 stream=stdout retry_min=10]',
+    '2026-12-15T10:00:30.000Z plugin text: https://github.com/acme/suite.git at main: beta: its folder is not in the repository at that commit. [Listing plugin files] Tried again in 10 minutes. [ck op=plugin-text status=failed severity=error cause=missing-folder repo=https://github.com/acme/suite.git ref=main step=list-folder plugin=beta retry_min=10]',
+    '2026-12-15T10:00:35.000Z plugin text: https://github.com/acme/flaky.git at main: Can’t reach the repository. Check your connection. [Checking server capabilities] Tried again in 10 minutes. [ck op=plugin-text status=failed severity=error cause=network repo=https://github.com/acme/flaky.git ref=main step=probe retry_min=10]',
+    '2026-12-15T10:01:00.000Z plugin updates: stopped: Automatic sync is off.',
+    '2026-12-15T10:05:00.000Z window closed',
+    '2026-12-15T10:05:02.000Z window created',
+    '2026-12-15T10:05:03.000Z page loaded',
+    '2026-12-15T10:12:00.000Z plugin text: recovered 2 repositories (2 plugins). [ck op=plugin-text status=recovered repos=https://github.com/acme/alpha.git|main,https://github.com/acme/beta.git|main]',
+    '2026-12-15T10:12:05.000Z plugin text: https://github.com/legacy/xcode-a.git at main: read 1 of 1 plugin. [ck op=plugin-text status=ok repo=https://github.com/legacy/xcode-a.git ref=main read=1 of=1 plugins=legacy-a]',
+    '2026-12-15T10:12:10.000Z plugin text: https://github.com/acme/suite.git at main: read 1 of 2 plugins. [ck op=plugin-text status=ok repo=https://github.com/acme/suite.git ref=main read=1 of=2 partial=1 plugins=alpha]',
+    '2026-12-15T10:12:15.000Z plugin text: recovered https://github.com/acme/flaky.git at main: read 1 of 1 plugin. [ck op=plugin-text status=recovered repo=https://github.com/acme/flaky.git ref=main read=1 of=1 plugins=flaky]',
+    '2026-12-15T10:14:00.000Z plugin text: https://github.com/acme/flaky.git at main: Can’t reach the repository. Check your connection. [Checking server capabilities] Tried again in 10 minutes. [ck op=plugin-text status=failed severity=error cause=network repo=https://github.com/acme/flaky.git ref=main step=probe retry_min=10]',
+    '2026-12-15T10:14:10.000Z plugin text: read 332 of 334 plugins (2 couldn’t be read). [ck op=plugin-text status=summary read=332 of=334 failed=2]',
+    ...Array.from({ length: 220 }, (_, i) => `2026-12-15T10:15:${String(i % 60).padStart(2, '0')}.000Z plugin text: https://github.com/healthy/ok-${i}.git at main: read 1 of 1 plugin. [ck op=plugin-text status=ok repo=https://github.com/healthy/ok-${i}.git ref=main read=1 of=1 plugins=p]`),
+  ];
+  const a = await launch(data, [], real, { CK_TEST_HOME_ONLY: 'claude,copilot,codex,pi,opencode,agy' });
+  try {
+    await a.click('#nav-settings');
+    writeFileSync(logFile, `${seedLines.join('\n')}\n`);
+    await a.click('#show-log');
+
+    const summary = await a.run(`(() => ({
+      summaryPressed: document.getElementById('log-view-summary')?.getAttribute('aria-pressed'),
+      windowNote: document.getElementById('log-window-note')?.textContent ?? '',
+      groups: [...document.querySelectorAll('#log-groups .log-group')].map(el => ({
+        id: el.id,
+        text: el.textContent ?? '',
+        opText: el.querySelector('.log-op')?.textContent ?? '',
+        toggleId: el.querySelector('.log-group-toggle')?.id ?? '',
+      })),
+    }))()`);
+    same('Summary opens by default, coalesces legacy+new Xcode lines, and analyzes all lines past the 200-line raw boundary',
+      [summary.summaryPressed, /Analyzed all \d+ lines \(from 2026-12-15 09:00:00 UTC\)/.test(summary.windowNote), summary.groups.length >= 7],
+      ['true', true, true]);
+    const xcodeGroups = summary.groups.filter(g => g.text.includes('Xcode license'));
+    const xcodeGroup = xcodeGroups[0];
+    const noAccessGroup = summary.groups.find(g => g.text.includes('No access, or no repository there'));
+    const networkGroup = summary.groups.find(g => g.text.includes('Can’t reach the repository'));
+    const cut4Group = summary.groups.find(g => g.text.includes('4 MB output limit'));
+    const cut32Group = summary.groups.find(g => g.text.includes('32 MB output limit'));
+    const missingGroup = summary.groups.find(g => g.text.includes('Its folder is not in the repository'));
+    const warnGroup = summary.groups.find(g => g.text.includes('Automatic sync is off'));
+    check('Single coalesced Xcode group (3 of 5 recovered), neutral card pill on ambiguous access, network recurred, 4 MB and 32 MB separate, missing-folder active, warning Logged',
+      xcodeGroups.length === 1 && xcodeGroup.text.includes('Partially resolved') && xcodeGroup.text.includes('3 recovered, 2 active of 5 repositories')
+      && !!noAccessGroup && noAccessGroup.opText === 'plugin text' && noAccessGroup.text.includes('2 occurrences') && noAccessGroup.text.includes('Active')
+      && !!networkGroup && networkGroup.text.includes('Active · recurred')
+      && !!cut4Group && cut4Group.text.includes('Active')
+      && !!cut32Group && cut32Group.text.includes('Active')
+      && !!missingGroup && missingGroup.text.includes('Active')
+      && !!warnGroup && warnGroup.text.includes('Logged'),
+      summary.groups.map(g => `${g.opText} | ${g.text}`));
+
+    // Keyboard Space activates the coalesced Xcode group toggle and expands affected repositories with active targets first.
+    await a.run(`document.getElementById(${JSON.stringify(xcodeGroup.toggleId)}).focus()`);
+    await a.press(' ', 'Space');
+    const repos = await a.run(`[...document.querySelectorAll('#${xcodeGroup.id} .log-repo-row')].map(el => el.textContent)`);
+    same('keyboard Space expands coalesced Xcode repos with 2 active ahead of 3 recovered',
+      [repos.length, repos.slice(0, 2).every(r => r.includes('Active')), repos.slice(2).every(r => r.includes('Resolved'))],
+      [5, true, true]);
+    await shotAt(a, 'settings-log-summary-1316-dark', [1316, 819], 'dark');
+    await shotAt(a, 'settings-log-summary-1316-light', [1316, 819], 'light');
+
+    // Inspect 1316x819 with sidebar collapsed to rail, and 860x560 on the full unnarrowed Summary view (including sidebar open).
+    await sizeTo(a, 1316, 819);
+    await a.click('#sidebar-toggle');
+    same('no cut-off at 1316x819 with rail sidebar', await a.run(CUT_OFF), []);
+    await a.shot('settings-log-summary-1316-rail-light');
+    await a.click('#sidebar-toggle');
+
+    await sizeTo(a, ...SMALLEST);
+    same('no cut-off or horizontal overflow at 860x560 on full unnarrowed Summary view',
+      [await a.run(CUT_OFF), await a.run(`(() => { const p = document.getElementById('settings-scroll'); return p.scrollWidth > p.clientWidth; })()`)],
+      [[], false]);
+    await a.click('#sidebar-toggle');
+    same('no cut-off at 860x560 with sidebar open on Summary view', await a.run(CUT_OFF), []);
+    await a.click('#sidebar-toggle');
+
+    // Search narrows to one repository inside the coalesced Xcode group and auto-expands it.
+    await a.run(`(() => { const el = document.getElementById('log-find'); el.focus(); el.value = 'gamma'; el.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+    const found = await a.run(`({
+      groups: document.querySelectorAll('#log-groups .log-group').length,
+      countText: document.getElementById('log-find-count')?.textContent ?? '',
+      repos: [...document.querySelectorAll('#log-groups .log-repo-name')].map(el => el.textContent),
+      toggle: document.querySelector('#log-groups .log-group-toggle')?.textContent ?? '',
+      allBtnId: document.querySelector('#log-groups [id^="log-group-all-"]')?.id ?? '',
+    })`);
+    same('search finds one repo inside a group, shows status count, and narrows its visible list',
+      [found.groups, /^1 of \d+$/.test(found.countText), found.repos, found.toggle.includes('1 of 5 repositories matching search')],
+      [1, true, ['acme/gamma'], true]);
+
+    // Check cut-off and capture 860x560 dark & light with the narrowed Log card scrolled cleanly into view for each capture.
+    await sizeTo(a, ...SMALLEST);
+    await a.run(`document.getElementById('setting-log')?.scrollIntoView({ block: 'start' })`);
+    same('no cut-off or horizontal overflow at 860x560 with search narrowed',
+      [await a.run(CUT_OFF), await a.run(`(() => { const p = document.getElementById('settings-scroll'); return p.scrollWidth > p.clientWidth; })()`)],
+      [[], false]);
+    await shotAt(a, 'settings-log-search-860-dark', SMALLEST, 'dark', () => a.run(`document.getElementById('setting-log')?.scrollIntoView({ block: 'start' })`));
+    await shotAt(a, 'settings-log-search-860-light', SMALLEST, 'light', () => a.run(`document.getElementById('setting-log')?.scrollIntoView({ block: 'start' })`));
+
+    // Clicking "Show all 5" restores all 5 repos and moves focus to the group toggle button.
+    await a.click(`#${found.allBtnId}`);
+    same('Show all restores all 5 repos and moves focus to the group toggle',
+      [await a.run(`document.querySelectorAll('#log-groups .log-repo-name').length`), await a.run(`document.activeElement?.id`)],
+      [5, xcodeGroup.toggleId]);
+
+    // Escape clears search and keeps focus in #log-find.
+    await a.run(`document.getElementById('log-find').focus()`);
+    await a.press('Escape');
+    same('Escape clears search text and keeps focus in #log-find',
+      [await a.run(`document.getElementById('log-find')?.value`), await a.run(`document.activeElement?.id`), await a.run(`document.querySelectorAll('#log-groups .log-group').length >= 7`)],
+      ['', 'log-find', true]);
+
+    // Severity & status filters, then append full recovery for acme/gamma and legacy/xcode-b and Refresh log.
+    await a.run(`(() => { const s = document.getElementById('log-filter-severity'); s.value = 'warning'; s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+    same('Warning severity filter shows the warning group', await a.run(`document.querySelectorAll('#log-groups .log-group').length >= 1 && [...document.querySelectorAll('#log-groups .log-group')].every(el => el.classList.contains('log-group-warning'))`), true);
+    await a.run(`(() => {
+      const sev = document.getElementById('log-filter-severity'); sev.value = 'error'; sev.dispatchEvent(new Event('change', { bubbles: true }));
+      const st = document.getElementById('log-filter-status'); st.value = 'resolved'; st.dispatchEvent(new Event('change', { bubbles: true }));
+    })()`);
+    same('Resolved status filter shows 0 groups before full recovery', await a.run(`document.querySelectorAll('#log-groups .log-group').length`), 0);
+
+    writeFileSync(logFile, `${[
+      ...seedLines,
+      '2026-12-15T10:20:00.000Z plugin text: https://github.com/acme/gamma.git at v2: read 1 of 1 plugin. [ck op=plugin-text status=ok repo=https://github.com/acme/gamma.git ref=v2 read=1 of=1 plugins=gamma-skill]',
+      '2026-12-15T10:20:05.000Z plugin text: https://github.com/legacy/xcode-b.git at main: read 1 of 1 plugin. [ck op=plugin-text status=ok repo=https://github.com/legacy/xcode-b.git ref=main read=1 of=1 plugins=legacy-b]',
+    ].join('\n')}\n`);
+    await a.click('#log-refresh');
+    const afterFull = await a.run(`[...document.querySelectorAll('#log-groups .log-group')].map(el => el.textContent)`);
+    same('Refresh preserves filters and transitions coalesced Xcode group to Resolved once all 5 repos recover',
+      [afterFull.length, afterFull[0]?.includes('Xcode license') && afterFull[0]?.includes('All 5 repositories recovered')],
+      [1, true]);
+
+    // Switch to Raw log keeps focus on button, shows 200-line raw tail and Show earlier lines.
+    await a.click('#log-view-raw');
+    same('Raw log toggle keeps focus, shows 200 raw lines and earlier-lines button',
+      [await a.run(`document.activeElement?.id`), await a.run(`document.getElementById('log-text')?.textContent.split('\\n').length`), await a.exists('#log-earlier')],
+      ['log-view-raw', 200, true]);
+    await shotAt(a, 'settings-log-raw-1280-dark', [1280, 800], 'dark');
+    await a.click('#log-view-summary');
+    await a.run(`(() => {
+      const sev = document.getElementById('log-filter-severity'); sev.value = 'all'; sev.dispatchEvent(new Event('change', { bubbles: true }));
+      const st = document.getElementById('log-filter-status'); st.value = 'all'; st.dispatchEvent(new Event('change', { bubbles: true }));
+    })()`);
+    await shotAt(a, 'settings-log-summary-1728-dark', [1728, 1117], 'dark');
+    await sizeTo(a, 2560, 1440);
+    same('no cut-off at 2560x1440 in Summary view', await a.run(CUT_OFF), []);
+    same('no renderer errors in settingsLogFlow', a.pageErrors, []);
+  } finally { await a.quit(); }
+}
+
+/**
+ * Retest item 2 (plugin alignment & batch standalone UI): synthetic Codex-only marketplace with skills, a personal
+ * copy conflict in Claude Code, a Copilot-incompatible >1024-char skill, a blocked ${CLAUDE_PLUGIN_ROOT} MCP server,
+ * and a hook. Exercises before/after native vs individual-item coverage, Only in…, Sync to all, grouped problem band +
+ * inline batch recovery, Plugin page batch bar + Details toggle, single-click batch placement, repeated click safety,
+ * batch removal, Undo, zero overflow across 860×560 light & 1316×822 dark, and zero page errors.
+ */
+async function pluginAlignmentFlow() {
+  const home = join(scratch, 'align-home'), data = join(scratch, 'align-data'), tools = join(scratch, 'align-tools');
+  const market = join(scratch, 'align-market');
+  const plugDir = join(market, 'plugins/synth-skills');
+  for (const dir of [
+    data, join(tools, '.local/bin'),
+    join(home, '.claude/skills'), join(home, '.copilot/skills'), join(home, '.codex/skills'),
+    join(home, '.pi/agent/skills'), join(home, '.config/opencode/skills'), join(home, '.gemini/config/skills'),
+    join(market, '.agents/plugins'), join(plugDir, '.codex-plugin'), join(plugDir, 'hooks'),
+  ]) mkdirSync(dir, { recursive: true });
+
+  writeFileSync(join(market, '.agents/plugins/marketplace.json'), JSON.stringify({
+    name: 'synth-codex-market',
+    plugins: [{
+      name: 'synth-skills',
+      description: 'Synthetic skill bundle with Codex manifest only.',
+      version: '1.0.0',
+      source: { source: 'local', path: './plugins/synth-skills' },
+    }],
+  }, null, 2));
+  writeFileSync(join(plugDir, '.codex-plugin/plugin.json'), JSON.stringify({ name: 'synth-skills', version: '1.0.0' }, null, 2));
+  skill(join(plugDir, 'skills'), 'alpha', text('alpha', 'Alpha synthetic skill.'));
+  skill(join(plugDir, 'skills'), 'beta', text('beta', 'Beta synthetic skill.'));
+  skill(join(plugDir, 'skills'), 'gamma', text('gamma', 'Gamma synthetic skill.'));
+  skill(join(plugDir, 'skills'), 'mine', text('mine', 'Plugin version of mine.'));
+  skill(join(plugDir, 'skills'), 'long-desc', `---\nname: long-desc\ndescription: ${'Synthetic long skill description exceeding Copilot CLI’s 1024-character limit. '.repeat(15).trim()}\n---\n\nLong description body.\n`);
+  writeFileSync(join(plugDir, '.mcp.json'), JSON.stringify({
+    mcpServers: { 'root-mcp': { command: 'node', args: ['${CLAUDE_PLUGIN_ROOT}/server.js'] } },
+  }, null, 2));
+  writeFileSync(join(plugDir, 'hooks/hooks.json'), JSON.stringify({
+    hooks: { PreToolUse: [{ hooks: [{ type: 'command', command: 'echo synth-check' }] }] },
+  }, null, 2));
+
+  // Pre-existing personal copy of `mine` in Claude Code that must NEVER be overwritten.
+  const personalMine = text('mine', 'Personal mine skill body.');
+  skill(join(home, '.claude/skills'), 'mine', personalMine);
+
+  // Stand-in CLIs in isolated tools folder (no real system CLIs touched).
+  const writeCli = (name, body) => { const p = join(tools, '.local/bin', name); writeFileSync(p, body, { mode: 0o755 }); };
+  writeCli('claude', '#!/bin/sh\n[ "$1" = "--version" ] && echo "2.1.330 (Claude Code)" && exit 0\nexit 9\n');
+  writeCli('copilot', '#!/bin/sh\n[ "$1" = "--version" ] && echo "GitHub Copilot CLI 1.0.114." && exit 0\nexit 9\n');
+  writeCli('pi', '#!/bin/sh\n[ "$1" = "--version" ] && echo "pi 1.6.0" && exit 0\nexit 9\n');
+  writeCli('opencode', '#!/bin/sh\n[ "$1" = "--version" ] && echo "1.19.6" && exit 0\nexit 9\n');
+  writeCli('agy', '#!/bin/sh\n[ "$1" = "--version" ] && echo "1.5.14" && exit 0\nexit 9\n');
+  // Stand-in Codex CLI supporting `plugin marketplace add` and `plugin add` / `plugin remove` into isolated $HOME/.codex.
+  writeCli('codex', `#!/bin/sh
+[ "$1" = "--version" ] && echo "codex-cli 0.171.0" && exit 0
+exec ${JSON.stringify(process.execPath)} -e '
+const fs = require("fs"), p = require("path"), args = process.argv.slice(1);
+const cfg = p.join(process.env.HOME, ".codex/config.toml");
+fs.mkdirSync(p.dirname(cfg), { recursive: true });
+const cur = fs.existsSync(cfg) ? fs.readFileSync(cfg, "utf8") : "";
+if (args[0] === "plugin" && args[1] === "marketplace" && args[2] === "add") {
+  const src = args[3];
+  if (!cur.includes("[marketplaces.synth-codex-market]")) fs.writeFileSync(cfg, cur + "\\n[marketplaces.synth-codex-market]\\nsource = " + JSON.stringify(src) + "\\n");
+  process.exit(0);
+}
+if (args[0] === "plugin" && args[1] === "add") {
+  const dst = p.join(process.env.HOME, ".codex/plugins/cache/synth-codex-market/synth-skills/local");
+  fs.cpSync(${JSON.stringify(plugDir)}, dst, { recursive: true });
+  if (!cur.includes("[plugins.\\"synth-skills@synth-codex-market\\"]")) fs.writeFileSync(cfg, cur + "\\n[plugins.\\"synth-skills@synth-codex-market\\"]\\nenabled = true\\n");
+  process.exit(0);
+}
+if (args[0] === "plugin" && args[1] === "remove") {
+  fs.rmSync(p.join(process.env.HOME, ".codex/plugins/cache/synth-codex-market/synth-skills"), { recursive: true, force: true });
+  fs.writeFileSync(cfg, cur.replace(/\\n?\\[plugins\\."synth-skills@synth-codex-market"\\]\\nenabled = (true|false)\\n?/g, "\\n"));
+  process.exit(0);
+}
+process.exit(9);
+' "$@"
+`);
+  writeFileSync(join(data, 'app-settings.json'), JSON.stringify({ home: { mode: 'custom', path: home }, pluginUpdates: false }));
+
+  const a = await launch(data, [], tools);
+  try {
+    const waitFor = async selector => {
+      for (let tries = 0; tries < 120 && !(await a.exists(selector)); tries++) await wait(100);
+      check('available ' + selector, await a.exists(selector), [await a.text('.page'), a.pageErrors]);
+    };
+    const settleBusy = async () => {
+      for (let tries = 0; tries < 150 && (await a.run(`document.body.dataset.busy === 'true' || !!document.querySelector('.cell-working, .cell-waiting')`)); tries++) await wait(100);
+      await a.settle();
+    };
+    const checkNoOverflow = async label => {
+      const over = await a.run(`(() => {
+        const scroller = document.getElementById('plugins-scroll');
+        const page = document.querySelector('.page');
+        return {
+          doc: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+          scroll: scroller ? scroller.scrollWidth - scroller.clientWidth : 0,
+          page: page ? page.scrollWidth - page.clientWidth : 0,
+        };
+      })()`);
+      check(`${label}: no horizontal overflow`, over.doc <= 1 && over.scroll <= 1 && over.page <= 1, over);
+    };
+
+    const checkResponsive = async label => {
+      for (const [width, height] of [[860, 560], [1316, 822]]) {
+        await sizeTo(a, width, height);
+        await checkNoOverflow(`${label} (${width}x${height})`);
+      }
+      await fullSize(a);
+    };
+
+    const addRes = await a.run(`window.centralKnot.addMarketplace(${JSON.stringify(market)}).then(result => result.problem ?? 'added')`);
+    same('synthetic Codex-only marketplace added', addRes, 'added');
+    await a.click('#nav-plugins');
+    await waitFor('.market-hint');
+    const hintText = (await a.text('.market-hint')) ?? '';
+    check('market hint explains Codex-only once and points to compatible individual items',
+      hintText.includes('Only Codex reads this marketplace') && /compatible individual items/i.test(hintText), hintText);
+    await shotPair(a, 'align-market-before');
+    await checkResponsive('marketplace before');
+
+    // Open Only in… before syncing: Claude Code & Copilot CLI explain Individual items only + direct batch button.
+    const scopeId = '#scope-0-synth-skills';
+    await waitFor(scopeId);
+    await a.click(scopeId);
+    await waitFor(scopeId + '-choices');
+    const choicesText = (await a.text(scopeId + '-choices')) ?? '';
+    const hasOnlyInBatch = await a.exists(scopeId + '-compat-place');
+    check('Only in panel clearly distinguishes Whole plugin, Supported items, and Individual items only with why',
+      choicesText.includes('Individual items only') && choicesText.includes('Codex manifest only') && hasOnlyInBatch, choicesText);
+    await shotPair(a, 'align-only-in');
+    await checkResponsive('Only in panel');
+    await a.click(scopeId + '-all');
+    await settleBusy();
+    await waitFor('#plugins-undo');
+
+    // Sync to all puts items in Pi, OpenCode, Antigravity, whole in Codex, holds Claude Code & Copilot CLI grouped once with inline batch recovery.
+    const probText = (await a.text('.plugin-problems')) ?? '';
+    const hasInlineCompat = await a.exists('#plugins-compat-place-result');
+    same('Sync to all groups shared Codex-only held reason once across Claude Code and Copilot CLI',
+      probText.split('Only Codex reads this marketplace').length - 1, 1);
+    check('problem band names Claude Code and Copilot CLI and offers inline Put compatible items',
+      /Claude Code and Copilot CLI/.test(probText) && hasInlineCompat, probText);
+    same('Sync to all placed Pi/OpenCode/Antigravity skills and kept personal mine untouched in Claude Code',
+      [existsSync(join(home, '.pi/agent/skills/alpha/SKILL.md')), existsSync(join(home, '.config/opencode/skills/alpha/SKILL.md')),
+        existsSync(join(home, '.gemini/config/skills/alpha/SKILL.md')), existsSync(join(home, '.claude/skills/alpha/SKILL.md')),
+        readFileSync(join(home, '.claude/skills/mine/SKILL.md'), 'utf8') === personalMine],
+      [true, true, true, false, true]);
+    await shotPair(a, 'align-sync-all');
+    await checkResponsive('Sync to all problem band');
+
+    // Click inline #plugins-compat-place-result recovery right from the Plugins page, verify landing + Undo back to before state!
+    await a.click('#plugins-compat-place-result');
+    await settleBusy();
+    await waitFor('#plugins-undo');
+    same('inline problem-band Put compatible items places Claude Code & Copilot CLI skills while keeping personal mine',
+      [existsSync(join(home, '.claude/skills/alpha/SKILL.md')), existsSync(join(home, '.copilot/skills/alpha/SKILL.md')),
+        readFileSync(join(home, '.claude/skills/mine/SKILL.md'), 'utf8') === personalMine],
+      [true, true, true]);
+    await a.click('#plugins-undo');
+    await settleBusy();
+    same('Undo after inline batch placement takes individual items back out cleanly',
+      [existsSync(join(home, '.claude/skills/alpha/SKILL.md')), existsSync(join(home, '.copilot/skills/alpha/SKILL.md')),
+        readFileSync(join(home, '.claude/skills/mine/SKILL.md'), 'utf8') === personalMine],
+      [false, false, true]);
+
+    // Open synth-skills plugin page: check before counts + Details behind a click.
+    await a.click('#popen-0-synth-skills');
+    await waitFor('#plugin-compat-bar');
+    const barBefore = (await a.text('#plugin-compat-bar')) ?? '';
+    check('plugin page batch bar shows grouped why and honest before counts',
+      /Claude Code and Copilot CLI/.test(barBefore) && /0 of 4 compatible items on/.test(barBefore) && /1 conflict kept/.test(barBefore), barBefore);
+    await a.click('#plugin-compat-details-toggle');
+    await waitFor('#plugin-compat-details');
+    const detailsText = (await a.text('#plugin-compat-details')) ?? '';
+    check('Details behind a click names conflict mine, incompatible long-desc & root-mcp, and 1 hook',
+      detailsText.includes('mine') && detailsText.includes('long-desc') && detailsText.includes('root-mcp') && /1 hook/.test(detailsText), detailsText);
+    await shotPair(a, 'align-page-before');
+    await checkResponsive('plugin page before batch place');
+
+    // Click Put compatible items in Claude Code and Copilot CLI in ONE batch click!
+    await a.click('#plugin-compat-place-all');
+    await settleBusy();
+    await waitFor('#plugin-compat-remove-all');
+    const barAfter = (await a.text('#plugin-compat-bar')) ?? '';
+    const hasUndo = await a.exists('#plugins-undo');
+    const hasRemoveClaude = await a.exists('#plugin-compat-remove-claude-cli');
+    check('after batch placement, coverage updates to 4 of 4 compatible items on with Remove controls and Undo',
+      /4 of 4 compatible items on/.test(barAfter) && hasUndo && hasRemoveClaude, barAfter);
+    same('batch placement landed only compatible skills, preserved personal mine, and skipped long-desc and blocked MCP',
+      [existsSync(join(home, '.claude/skills/alpha/SKILL.md')), existsSync(join(home, '.claude/skills/long-desc/SKILL.md')),
+        readFileSync(join(home, '.claude/skills/mine/SKILL.md'), 'utf8') === personalMine,
+        existsSync(join(home, '.copilot/skills/alpha/SKILL.md')), existsSync(join(home, '.copilot/skills/mine/SKILL.md')),
+        existsSync(join(home, '.copilot/skills/long-desc/SKILL.md')),
+        existsSync(join(home, '.claude.json')), existsSync(join(home, '.copilot/mcp-config.json'))],
+      [true, true, true, true, true, false, false, false]);
+    const resAfter = (await a.text('#plugins-result')) ?? '';
+    check('result wording says compatible items were put (never whole plugin installed)',
+      /compatible items were put in Claude Code and Copilot CLI/i.test(resAfter), resAfter);
+    await shotPair(a, 'align-page-after');
+    await checkResponsive('plugin page after batch place');
+
+    // Batch remove from Claude Code alone, verify Copilot CLI, Pi, OpenCode & personal mine stay intact, then Undo restores Claude Code!
+    await a.click('#plugin-compat-remove-claude-cli');
+    await settleBusy();
+    await waitFor('#plugin-compat-place-claude-cli');
+    same('batch remove takes out Claude Code standalone items while preserving personal mine, Copilot CLI, Pi and OpenCode',
+      [existsSync(join(home, '.claude/skills/alpha/SKILL.md')), readFileSync(join(home, '.claude/skills/mine/SKILL.md'), 'utf8') === personalMine,
+        existsSync(join(home, '.copilot/skills/alpha/SKILL.md')), existsSync(join(home, '.pi/agent/skills/alpha/SKILL.md')),
+        existsSync(join(home, '.config/opencode/skills/alpha/SKILL.md'))],
+      [false, true, true, true, true]);
+    await a.click('#plugins-undo');
+    await settleBusy();
+    await waitFor('#plugin-compat-remove-claude-cli');
+    same('Undo restores Claude Code standalone items cleanly without disturbing Pi or personal mine',
+      [existsSync(join(home, '.claude/skills/alpha/SKILL.md')), readFileSync(join(home, '.claude/skills/mine/SKILL.md'), 'utf8') === personalMine,
+        existsSync(join(home, '.pi/agent/skills/alpha/SKILL.md'))],
+      [true, true, true]);
+
+    same('no renderer page errors in pluginAlignmentFlow', a.pageErrors, []);
+  } finally { await a.quit(); }
+}
+
+/**
+ * Retest item 4: simulated macOS Xcode-license-blocked git shim across Library sources preview, Plugin marketplaces
+ * read/add/remote detail, Harnesses Plugins tab, and Git repo connect, followed by simulated license acceptance and
+ * immediate in-place retry without restarting Central Knot.
+ */
+async function gitXcodeFlow() {
+  if (process.platform === 'win32') { console.log('gitXcode: skipped on win32'); return; }
+  const whichGit = spawnSync('which', ['git'], { encoding: 'utf8' });
+  const realGit = whichGit.status === 0 ? whichGit.stdout.trim() : '';
+  if (!realGit) { console.log('gitXcode: skipped, no git on this machine'); return; }
+  const git = (cwd, ...rest) => spawnSync(realGit, ['-C', cwd, '-c', 'user.name=Tester', '-c', 'user.email=tester@example.com', '-c', 'commit.gpgsign=false', ...rest], { encoding: 'utf8' });
+  const commit = (dir, files) => {
+    for (const [path, text] of Object.entries(files)) {
+      mkdirSync(join(dir, path, '..'), { recursive: true });
+      writeFileSync(join(dir, path), text);
+    }
+    git(dir, 'add', '--all');
+    git(dir, 'commit', '--quiet', '-m', 'init');
+  };
+  const base = join(scratch, 'git-xcode');
+  const hosts = join(base, 'hosts');
+  const helloRepo = join(hosts, 'github.com/team/hello.git');
+  const remoteKitRepo = join(hosts, 'github.com/team/remote-kit.git');
+  const marketRepo = join(hosts, 'github.com/team/market.git');
+  const extraMarketRepo = join(hosts, 'github.com/team/extra-market.git');
+  for (const dir of [helloRepo, remoteKitRepo, marketRepo, extraMarketRepo]) {
+    mkdirSync(dir, { recursive: true });
+    spawnSync(realGit, ['init', '--quiet', '--initial-branch=main', dir]);
+  }
+  commit(helloRepo, { 'skills/hello/SKILL.md': '---\nname: hello\ndescription: Say hello.\n---\n# Hello\n' });
+  commit(remoteKitRepo, { 'skills/remote-skill/SKILL.md': '---\nname: remote-skill\ndescription: Remote plugin skill.\n---\n# Remote\n' });
+  commit(marketRepo, {
+    '.claude-plugin/marketplace.json': JSON.stringify({
+      name: 'team-tools',
+      plugins: [
+        { name: 'kit', description: 'Inline team kit.', source: './plugins/kit' },
+        { name: 'remote-kit', description: 'Remote kit plugin.', source: { source: 'url', url: 'https://github.com/team/remote-kit.git' } },
+      ],
+    }),
+    'plugins/kit/.claude-plugin/plugin.json': '{"name":"kit"}',
+    'plugins/kit/skills/notes/SKILL.md': '---\nname: notes\ndescription: Notes.\n---\n# Notes\n',
+  });
+  commit(extraMarketRepo, {
+    '.claude-plugin/marketplace.json': JSON.stringify({
+      name: 'extra-tools',
+      plugins: [{ name: 'bonus', description: 'Extra kit.', source: './plugins/bonus' }],
+    }),
+    'plugins/bonus/.claude-plugin/plugin.json': '{"name":"bonus"}',
+    'plugins/bonus/skills/extra/SKILL.md': '---\nname: extra\ndescription: Extra.\n---\n# Extra\n',
+  });
+
+  // Toggleable fake git shim: exits 69 with Apple's real Xcode license stderr until `marker` exists;
+  // `remote-kit` is gated separately by `markerRemote` so REMOTE_READ_AHEAD cannot prematurely cache it before step 5c.
+  const shimDir = join(base, 'bin'), marker = join(base, 'accepted'), markerRemote = join(base, 'accepted-remote');
+  mkdirSync(shimDir, { recursive: true });
+  const appleMsg = "You have not agreed to the Xcode license agreements. Please run 'sudo xcodebuild -license' from within a Terminal window to review and agree to the Xcode and Apple SDKs license.";
+  writeFileSync(join(shimDir, 'git'), `#!/bin/sh
+case "$*" in
+  *remote-kit*)
+    if [ ! -f '${markerRemote}' ]; then
+      printf '%s\\n' '${appleMsg.replace(/'/g, "'\\''")}' >&2
+      exit 69
+    fi
+    ;;
+esac
+if [ ! -f '${marker}' ]; then
+  printf '%s\\n' '${appleMsg.replace(/'/g, "'\\''")}' >&2
+  exit 69
+fi
+exec '${realGit}' "$@"
+`, { mode: 0o755 });
+
+  const home = join(base, 'home'), realHome = join(base, 'real'), data = join(base, 'data');
+  for (const root of ['.claude/skills', '.copilot/skills', '.codex/skills']) mkdirSync(join(home, root), { recursive: true });
+  toolClis(realHome);
+  mkdirSync(data, { recursive: true });
+  writeFileSync(join(data, 'app-settings.json'), JSON.stringify({ home: { mode: 'custom', path: home } }));
+  writeFileSync(join(data, 'marketplaces.json'), JSON.stringify(['https://github.com/team/market.git']));
+
+  const a = await launch(data, [], realHome, {
+    PATH: `${shimDir}:${join(scratch, 'bin')}:/usr/bin:/bin`,
+    GIT_CONFIG_COUNT: '1',
+    GIT_CONFIG_KEY_0: `url.file://${join(hosts, 'github.com')}/.insteadOf`,
+    GIT_CONFIG_VALUE_0: 'https://github.com/',
+  });
+  const must = async (label, test, ms = 15000) => {
+    const end = Date.now() + ms;
+    while (Date.now() < end) { if (await test()) return; await wait(100); }
+    check(`timed out waiting for ${label}`, false);
+    throw new Error(`Timed out waiting for ${label}`);
+  };
+  const setInput = async (selector, value) => a.run(`(() => { const el = document.querySelector(${JSON.stringify(selector)}); if (!el) return false; el.value = ${JSON.stringify(value)}; el.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
+  const controlFits = async (selector) => a.run(`(() => {
+    const el = document.querySelector(${JSON.stringify(selector)});
+    if (!el) return { ok: false, why: 'missing' };
+    const r = el.getBoundingClientRect();
+    const ok = r.width > 20 && r.height >= 16 && r.left >= 0 && r.right <= window.innerWidth + 1 && el.scrollWidth <= el.clientWidth + 1;
+    return { ok, w: Math.round(r.width), h: Math.round(r.height), right: Math.round(r.right), vw: window.innerWidth };
+  })()`);
+  const captureMatrix = async (prefix, controlSelector) => {
+    for (const [size, label] of [[SMALLEST, '860'], [[1280, 800], '1280'], [[1316, 819], '1316']]) {
+      for (const theme of ['dark', 'light']) {
+        await sizeTo(a, ...size);
+        await a.run(`window.centralKnot.setAppearance(${JSON.stringify(theme)})`);
+        await wait(90);
+        if (controlSelector) {
+          const fit = await controlFits(controlSelector);
+          check(`${prefix}: ${controlSelector} fits at ${label} ${theme}`, fit.ok, JSON.stringify(fit));
+        }
+        if (shots) await a.shot(`${prefix}-${label}-${theme}`);
+      }
+    }
+    await a.run(`window.centralKnot.setAppearance('system')`);
+    await wait(80);
+    await fullSize(a);
+  };
+
+  try {
+    // 1. Library sources: blocked preview shows actionable Xcode license guidance + Try again beside Cancel.
+    await a.click('#nav-sources');
+    await must('#source-link', () => a.exists('#source-link'));
+    await setInput('#source-link', 'https://github.com/team/hello');
+    await a.click('#source-look');
+    await must('#source-preview-retry', () => a.exists('#source-preview-retry'));
+    const srcBlocked = await a.text('#source-preview') ?? '';
+    check('blocked Library sources preview shows concise Xcode license guidance without system-wide switch advice',
+      srcBlocked.includes('sudo xcodebuild -license') && srcBlocked.includes('Full Xcode isn’t universally required') && !srcBlocked.includes('xcode-select --switch'), srcBlocked);
+    await captureMatrix('git-xcode-sources-blocked', '#source-preview-retry');
+
+    // 2. Plugins: pre-listed marketplace failure shows guidance + #market-retry-0 ("Read again"); failed Add shows #plugins-problem-retry ("Try adding again").
+    await a.click('#nav-plugins');
+    await must('#market-retry-0', () => a.exists('#market-retry-0'));
+    const mktBlocked = await a.text('.market-page .band') ?? '';
+    check('blocked Plugin marketplace read shows Xcode license guidance beside #market-retry-0 (Read again)',
+      mktBlocked.includes('sudo xcodebuild -license') && mktBlocked.includes('Full Xcode isn’t universally required')
+      && ((await a.text('#market-retry-0')) ?? '').trim() === 'Read again', mktBlocked);
+    await captureMatrix('git-xcode-plugins-blocked', '#market-retry-0');
+
+    await a.click('#open-add-marketplace');
+    await must('#marketplace-source', () => a.exists('#marketplace-source'));
+    await setInput('#marketplace-source', 'team/extra-market');
+    await a.click('#add-marketplace');
+    await must('#plugins-problem-retry', () => a.exists('#plugins-problem-retry'));
+    const addBlocked = await a.text('.header-result') ?? '';
+    const addRetryTitle = await a.run(`document.getElementById('plugins-problem-retry')?.title ?? ''`);
+    check('blocked Add marketplace shows Xcode license guidance and named #plugins-problem-retry (Try adding again)',
+      addBlocked.includes('sudo xcodebuild -license') && ((await a.text('#plugins-problem-retry')) ?? '').trim() === 'Try adding again'
+      && addRetryTitle.includes('team/extra-market'), `${addRetryTitle} | ${addBlocked}`);
+    if (shots) {
+      await shotAt(a, 'git-xcode-plugins-add-blocked-1280-dark', [1280, 800], 'dark');
+      await shotAt(a, 'git-xcode-plugins-add-blocked-860-light', SMALLEST, 'light');
+    }
+
+    // 3. Harnesses -> Claude Code -> Plugins tab includes the Xcode license reason before Try again.
+    await a.click('#nav-harnesses');
+    await must('#harness-tab-plugins', () => a.exists('#harness-tab-plugins'));
+    await a.click('#harness-tab-plugins');
+    await must('#harness-plugins-unsure-retry', () => a.exists('#harness-plugins-unsure-retry'));
+    const harnessBlocked = await a.text('#harness-body') ?? '';
+    check('Harnesses Plugins tab surfaces Xcode license reason beside #harness-plugins-unsure-retry',
+      harnessBlocked.includes('could not be read.') && harnessBlocked.includes('sudo xcodebuild -license'), harnessBlocked);
+    if (shots) {
+      await shotAt(a, 'git-xcode-harness-blocked-1280-dark', [1280, 800], 'dark');
+      await shotAt(a, 'git-xcode-harness-blocked-860-light', SMALLEST, 'light');
+    }
+
+    // 4. Git repo connect with explicit branch reports Xcode license in visible .band-danger without marking URL or Branch invalid.
+    await a.click('#nav-repo');
+    await must('#repo-url', () => a.exists('#repo-url'));
+    await setInput('#repo-url', 'https://github.com/team/hello.git');
+    await setInput('#repo-branch', 'main');
+    await a.click('#repo-connect');
+    await must('repo .band-danger', () => a.exists('.repo-page .band-danger'));
+    const repoAlert = await a.text('.repo-page .band-danger') ?? '';
+    const invalidFields = await a.run(`[document.getElementById('repo-url')?.getAttribute('aria-invalid'), document.getElementById('repo-branch')?.getAttribute('aria-invalid')]`);
+    check('blocked Git repo connect shows visible Xcode license alert without marking URL or branch invalid',
+      repoAlert.includes('sudo xcodebuild -license') && !repoAlert.includes('isn’t a branch name git accepts')
+      && invalidFields[0] !== 'true' && invalidFields[1] !== 'true', `${JSON.stringify(invalidFields)} ${repoAlert}`);
+
+    // 5. Simulate Xcode license acceptance WITHOUT restarting Central Knot (keeping remote-kit independently blocked for 5c).
+    writeFileSync(marker, 'accepted\n');
+
+    // 5a. Library sources Try again recovers immediately without restart.
+    await a.click('#nav-sources');
+    await must('#source-preview-retry', () => a.exists('#source-preview-retry'));
+    await a.click('#source-preview-retry');
+    await must('#source-add', () => a.exists('#source-add'));
+    const srcRecovered = await a.text('#source-preview') ?? '';
+    check('Library sources Try again recovers immediately after simulated acceptance without restart',
+      srcRecovered.includes('hello') && !(await a.exists('#source-preview-retry')), srcRecovered);
+    if (shots) {
+      await shotAt(a, 'git-xcode-sources-recovered-1280-dark', [1280, 800], 'dark');
+      await shotAt(a, 'git-xcode-sources-recovered-860-light', SMALLEST, 'light');
+    }
+
+    // 5b. Plugins #market-retry-0 recovers immediately without restart AND clears the obsolete Git-blocked header band.
+    await a.click('#nav-plugins');
+    await must('#market-retry-0', () => a.exists('#market-retry-0'));
+    await a.click('#market-retry-0');
+    await must('#popen-0-kit', () => a.exists('#popen-0-kit'));
+    check('Plugins #market-retry-0 recovers immediately and clears obsolete Git-blocked add band',
+      !(await a.exists('#market-retry-0')) && (await a.exists('#popen-0-remote-kit')) && !(await a.exists('#plugins-problem-retry')));
+    if (shots) {
+      await shotAt(a, 'git-xcode-plugins-recovered-1280-dark', [1280, 800], 'dark');
+      await shotAt(a, 'git-xcode-plugins-recovered-860-light', SMALLEST, 'light');
+    }
+
+    // 5c. Remote plugin detail failure (independently gated by markerRemote) + #plugin-detail-retry recovery without restart.
+    await a.click('#popen-0-remote-kit');
+    await must('#plugin-detail-retry', () => a.exists('#plugin-detail-retry'));
+    const detailBlocked = await a.text('.plugin-page') ?? '';
+    check('remote plugin page shows Xcode license guidance and #plugin-detail-retry when blocked',
+      detailBlocked.includes('sudo xcodebuild -license') && !detailBlocked.includes('remote-skill'), detailBlocked);
+    if (shots) {
+      await shotAt(a, 'git-xcode-detail-blocked-1280-dark', [1280, 800], 'dark');
+      await shotAt(a, 'git-xcode-detail-blocked-860-light', SMALLEST, 'light');
+    }
+    writeFileSync(markerRemote, 'accepted\n');
+    await a.click('#plugin-detail-retry');
+    await must('remote-skill after #plugin-detail-retry', async () => ((await a.text('.plugin-page')) ?? '').includes('remote-skill'));
+    check('remote plugin #plugin-detail-retry loads remote skill immediately after acceptance without restart',
+      !(await a.exists('#plugin-detail-retry')) && ((await a.text('.plugin-page')) ?? '').includes('remote-skill'));
+    if (shots) {
+      await shotAt(a, 'git-xcode-detail-recovered-1280-dark', [1280, 800], 'dark');
+    }
+
+    // 5d. Failed Add retry (#plugins-problem-retry) recovers extra-market after simulated acceptance without restart.
+    await a.click('#plugin-back');
+    await must('#open-add-marketplace', () => a.exists('#open-add-marketplace'));
+    rmSync(marker, { force: true });
+    await a.click('#open-add-marketplace');
+    await must('#marketplace-source', () => a.exists('#marketplace-source'));
+    await setInput('#marketplace-source', 'team/extra-market');
+    await a.click('#add-marketplace');
+    await must('#plugins-problem-retry (5d)', () => a.exists('#plugins-problem-retry'));
+    writeFileSync(marker, 'accepted\n');
+    await a.click('#plugins-problem-retry');
+    await must('extra-tools after #plugins-problem-retry', async () => ((await a.text('#market-list')) ?? '').includes('extra-tools'));
+    check('Plugins #plugins-problem-retry adds extra-tools immediately without restart',
+      !(await a.exists('#plugins-problem-retry')) && ((await a.text('#market-list')) ?? '').includes('extra-tools'));
+
+    same('no renderer errors in gitXcodeFlow', a.pageErrors, []);
+  } finally {
+    await a.quit();
+  }
+}
+
 const groups = [
-  [recentEventsFlow, practiceFlow, destinationsFlow, suggestedFlow, pluginRowsFitFlow, dockedListFlow, realHomeFlow, libraryFlow, libraryToolbarFlow, selectFlow,
+  [recentEventsFlow, practiceFlow, settingsLogFlow, destinationsFlow, suggestedFlow, pluginRowsFitFlow, dockedListFlow, realHomeFlow, libraryFlow, libraryToolbarFlow, selectFlow,
     sessionStripFlow, hookRunFlow, toolPageOffFlow, fromFlow, claudeWholeFlow],
   [releasedStartupFlow, updateFlow, otherAppsFlow, rowsKeepTheirPlacesFlow, headerResultFlow, pluginUpdatesFlow, pluginTextFlow, ownPartsFlow, overviewFlow, searchFlow, sessionsFlow, keepSessionCostsFlow, sessionsWeekFlow],
-  [fewToolsFlow, openCodeFlow, antigravityFlow, freedOtherWaysFlow, thisMacTakeOverFlow, pluginJourneyFlow, pluginSwitchFlow, pluginBulkResultFlow, pluginPageSaysLessFlow, pluginItemSwitchesFlow, pluginRecordHoldsFlow, renamedSkillFlow, profilePluginsFlow, stillLoadsFlow, sameNamePluginFlow, sourcesFlow, draftFlow, sharedInstructionsFlow, sharedCopiesFlow, skillResolveFlow, syncEverythingFlow, staleFlow, clickReadsFlow],
-  [shellFlow, backFlow, backPlaceFlow, libraryLinesFlow, pluginAloneFlow, tabWholeTurnFlow, takeApartFlow, harnessFlow, manageFlow, arrivalFlow, otherBuildFlow, listDiffersFlow, repoBaseFlow, usageFlow, mcpConnectionsFlow, mcpSigninFlow, mcpSigninPiOpenCodeFlow, firstSetupFlow, skillFileFlow, crashFlow],
+  [fewToolsFlow, openCodeFlow, antigravityFlow, freedOtherWaysFlow, thisMacTakeOverFlow, pluginJourneyFlow, pluginAlignmentFlow, pluginSwitchFlow, pluginBulkResultFlow, pluginPageSaysLessFlow, pluginItemSwitchesFlow, pluginRecordHoldsFlow, renamedSkillFlow, profilePluginsFlow, stillLoadsFlow, sameNamePluginFlow, sourcesFlow, gitXcodeFlow, draftFlow, sharedInstructionsFlow, sharedCopiesFlow, skillResolveFlow, syncEverythingFlow, staleFlow, clickReadsFlow],
+  [shellFlow, backFlow, backPlaceFlow, libraryLinesFlow, pluginAloneFlow, tabWholeTurnFlow, takeApartFlow, harnessFlow, manageFlow, arrivalFlow, otherBuildFlow, listDiffersFlow, repoBaseFlow, usageFlow, mcpConnectionsFlow, mcpLaunchGuardsFlow, mcpSigninFlow, mcpSigninPiOpenCodeFlow, firstSetupFlow, skillFileFlow, crashFlow],
 ];
 // crashFlow needs a home the app writes, and a round to kill in.
 const runs = flow => flow !== crashFlow || (canWriteRealHome && crashRounds > 0);

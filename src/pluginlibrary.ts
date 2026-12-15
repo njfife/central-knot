@@ -30,7 +30,7 @@ import { keptBack } from './clickplan.ts';
 import { aloneId, aloneIn, earlierRootName, fromLinkSinceTakeIn, itemKey, linkedTo, sourceAnswers, takenBack, wantedIn, type ItemKind, type LibraryItem } from './library.ts';
 import { copiesOf, dropFreshItems, firstPlacedOut, lookFor, restoreAll, takeHeld, unseenIn, type KindLibrary, type Look, type Seen, type SourceRead } from './librarypass.ts';
 import type { PluginDone, PluginOp } from './pluginplan.ts';
-import type { PluginEntry } from './pluginrecord.ts';
+import { withAlone, type PluginEntry } from './pluginrecord.ts';
 import { pluginItemId, pluginItemKey } from './profileplan.ts';
 import { profilesNaming } from './profiles.ts';
 import { holds, takesPlugins } from './presence.ts';
@@ -38,11 +38,11 @@ import { errorCode, storeDirectory, type ShareContext } from './share.ts';
 import { pluginLink } from './sourcelink.ts';
 import { sourceKinds, type SourceKind } from './sources.ts';
 import { recordedIds } from './sourcestore.ts';
-import type { Change, HarnessId, HistoryEvent, PassResult, PluginItemClash, PluginItemLine, PluginItemsView, SyncNotice, YourName } from './types.ts';
+import type { Change, HarnessId, HistoryEvent, OfferedPart, PassResult, PluginItemClash, PluginItemLine, PluginItemsView, SyncNotice, YourName } from './types.ts';
 import { harnessIds } from './harnesses.ts';
-import { notInWhy, pageOfPart, type ItemOut } from './pluginstatus.ts';
+import { notInWhy, pageOfPart, partWords, type ItemOut } from './pluginstatus.ts';
 import { andList, kindNouns, toolNames } from './words.ts';
-import { plural } from './model.ts';
+import { plural, groupBy } from './model.ts';
 
 /** The managed tools a plugin's items go to as library items: those with no plugin installer (Pi, OpenCode, Antigravity). */
 export const itemTools = (tools: readonly HarnessId[]) => tools.filter(tool => !takesPlugins(tool));
@@ -69,6 +69,8 @@ export interface FreshCandidate {
   phase: 'pending' | 'eligible' | 'disqualified' | 'removed';
   expectedExcept?: HarnessId[];
   intermediateExcept?: HarnessId[];
+  /** Intermediate reversed states produced by earlier ops in a multi-tool batch Undo chain (accepted on "Undo the rest" retry). */
+  intermediateStates?: { on: boolean; unplaced?: true; except: HarnessId[]; withPlaced: HarnessId[] }[];
   allowedHistoryIds?: string[];
 }
 
@@ -78,6 +80,9 @@ const snapshotFresh = (kind: ItemKind, pluginId: string, item: LibraryItem, hist
   applied: item.applied, own: item.own, ...(writtenOwn && Object.keys(writtenOwn).length ? { writtenOwn } : {}), throughShared: item.throughShared, historyIds,
 });
 const sameJson = (first: unknown, second: unknown) => JSON.stringify(first ?? null) === JSON.stringify(second ?? null);
+/** Order-independent set equality for `except` tool lists so multi-tool Undo retries never depend on array append order. */
+const sameTools = (first?: readonly HarnessId[], second?: readonly HarnessId[]) =>
+  !!first && !!second && first.length === second.length && [...first].sort().join('\0') === [...second].sort().join('\0');
 const ownAfterUndo = (now: LibraryItem['own'], initial: FreshItem) => {
   for (const [tool, hash] of Object.entries(initial.own)) if (now[tool as HarnessId] !== hash) return false;
   for (const [tool, hash] of Object.entries(now)) {
@@ -645,12 +650,21 @@ export async function itemsBack(context: ShareContext, tools: HarnessId[], id: s
     || Object.keys(item.throughShared ?? {}).some(t => !revTools.includes(t as HarnessId))
     || kind.kind.harnesses(itemTools(tools)).some(t => !revTools.includes(t) && wantedIn(item, t))
     || aloneIn(context.extraPlugin?.alone, kind.kind.kind, item.key).some(t => !revTools.includes(t) && wantedIn(item, t));
+  const restorePre = new Map<string, { on: boolean; except: HarnessId[] }>();
   for (const kind of sourceKinds()) {
     const mine = states.filter(state => state.kind === kind.kind.kind), taken = mine.flatMap(state => (state.entry ? [state.entry] : []));
     if (taken.length) results.push({ kind: kind.kind.kind, result: await restoreAll(kind.kind, context, tools, taken) });
     const except = (state: ItemState) => (state.placedIn ? [...new Set([...state.except, state.placedIn])] : state.except);
     const clicks: Change[] = [];
-    for (const state of mine.filter(each => !each.entry)) {
+    const plainStates = mine.filter(each => !each.entry);
+    // When restoring items back into a tool (e.g. Undo of remove-items), re-check live disk first so a newly created personal copy is never silently overwritten.
+    const needsOwnCheck = plainStates.some(state => {
+      if (state.placedIn || !state.on) return false;
+      const live = before.find(each => each.kind === kind.kind.kind && each.item.key === state.key)?.item;
+      return revTools.some(t => !state.except.includes(t) && (!live || live.applied[t] === undefined));
+    });
+    const restoreLook = needsOwnCheck ? (await lookFor(kind.kind, context, tools)).look : undefined;
+    for (const state of plainStates) {
       const live = before.find(each => each.kind === kind.kind.kind && each.item.key === state.key)?.item;
       const cand = candidates?.find(each => each.initial.kind === kind.kind.kind && each.initial.key === state.key);
       if (live && cand?.phase === 'disqualified') {
@@ -672,7 +686,32 @@ export async function itemsBack(context: ShareContext, tools: HarnessId[], id: s
           continue;
         }
       }
-      if (live && !state.on && live.on && (writeIn || cand?.phase === 'disqualified') && otherHold(kind, live)) {
+      if (restoreLook && !state.placedIn && state.on) {
+        const blockedTools = revTools.filter(t => !state.except.includes(t) && (!live || live.applied[t] === undefined)
+          && (hasPersonalCopy(restoreLook, state.key, t, id) || !!restoreLook.disk.outside?.get(state.key)?.[t]));
+        if (blockedTools.length) {
+          for (const t of blockedTools) {
+            heldNotes.push(`${live?.name ?? state.key}: ${toolNames[t]} now has its own copy, so it stays as it is.`);
+          }
+          if (blockedTools.length === revTools.length) {
+            skipped.add(aloneId(kind.kind.kind, state.key));
+            continue;
+          }
+          clicks.push({ key: state.key, on: state.on, except: [...new Set([...except(state), ...blockedTools])], forPlugin: id, ...(state.unplaced ? { unplaced: true as const } : {}), ...(writeIn ? { writeIn, keepOwn: true as const } : {}) });
+          continue;
+        }
+      }
+      if (writeIn && !state.placedIn && state.on && live) {
+        // Per-tool restoration (e.g. Undo of multi-tool remove-items): for native tools, only change `writeIn`'s own exclusion
+        // so another tool skipped for a new personal copy (or still Off) is NEVER cleared from `except` and overwritten on later sync;
+        // for items-only `tool-off` Undo turning On from Off, preserve `state.except` as before `tool-off`.
+        restorePre.set(aloneId(kind.kind.kind, state.key), { on: live.on, except: [...live.except] });
+        const baseExcept = live.on ? live.except : takesPlugins(writeIn) ? [...new Set([...live.except, ...harnessIds])] : state.except;
+        const scopedExcept = state.except.includes(writeIn)
+          ? [...new Set([...baseExcept, writeIn])]
+          : baseExcept.filter(t => t !== writeIn);
+        clicks.push({ key: state.key, on: true, except: scopedExcept, forPlugin: id, writeIn, keepOwn: true });
+      } else if (live && !state.on && live.on && (writeIn || cand?.phase === 'disqualified') && otherHold(kind, live)) {
         clicks.push({ key: state.key, on: true, except: [...new Set([...live.except, ...revTools])], forPlugin: id, ...(writeIn ? { writeIn } : {}) });
       } else if (live && !state.on && !live.on && cand?.phase === 'disqualified') {
         if (revTools.some(t => live.applied[t] !== undefined || live.throughShared?.[t] !== undefined)) {
@@ -705,15 +744,64 @@ export async function itemsBack(context: ShareContext, tools: HarnessId[], id: s
       }
     }
   }
+  // Positive landing verification for per-tool restorations (Undo of remove-items): unreadable or unwritable destinations
+  // must report `failed` (so "Undo the rest" retries) and revert Library intent rather than settling from intent alone.
+  const restoreFailed: string[] = [];
+  const restoreFailedItems = new Set<string>();
+  const restoreHeldNotes: string[] = [];
+  if (writeIn && tools.includes(writeIn)) {
+    const restored = activeStates.filter(st => !st.entry && !st.placedIn && st.on && !st.except.includes(writeIn));
+    for (const kind of sourceKinds()) {
+      const mine = restored.filter(st => st.kind === kind.kind.kind);
+      if (!mine.length || !kind.kind.harnesses(tools).includes(writeIn)) continue;
+      const { look } = await lookFor(kind.kind, context, tools);
+      const toRevert: { key: string; pre: { on: boolean; except: HarnessId[] } }[] = [];
+      for (const st of mine) {
+        const item = look.library.items[st.key];
+        if (!item || item.deleted || item.source !== id) continue;
+        const copy = copiesOf(look, item)[writeIn];
+        const unseenWhy = unseenIn(look.disk, writeIn, st.key);
+        if (item.applied[writeIn] === undefined || copy?.is !== 'present') {
+          if (hasPersonalCopy(look, st.key, writeIn, id) || !!look.disk.outside?.get(st.key)?.[writeIn] || (copy?.is === 'held' && !!copy.anotherWay)) {
+            restoreHeldNotes.push(`${item.name}: ${toolNames[writeIn]} now has its own copy, so it stays as it is.`);
+          } else {
+            const failMsg = unseenWhy ?? (copy?.is === 'unseen' || copy?.is === 'held' ? copy.why : undefined) ?? `couldn’t be restored in ${toolNames[writeIn]}.`;
+            restoreFailed.push(`${item.name}: ${failMsg}`);
+            restoreFailedItems.add(item.name);
+            const pre = restorePre.get(aloneId(st.kind, st.key));
+            if (pre) toRevert.push({ key: st.key, pre });
+          }
+        }
+      }
+      if (toRevert.length) {
+        const { library, problem } = await kind.kind.open(context, true);
+        if (!problem) {
+          let touched = false;
+          for (const { key, pre } of toRevert) {
+            const item = library.items[key];
+            if (!item || item.deleted || item.source !== id) continue;
+            if (item.on !== pre.on || !sameTools(item.except, pre.except)) {
+              item.on = pre.on;
+              item.except = [...pre.except];
+              touched = true;
+            }
+          }
+          if (touched) await kind.kind.save(context.home, library);
+        }
+      }
+    }
+  }
   const done = named.map((tool): PluginDone => {
     const has = onIn(after, tool, alone) > 0, changed = has !== onIn(before, tool, alone) > 0 || wroteIn(results, tool), reloads = reloadsIn(results, tool);
     // A write or removal there that failed leaves its step for Undo the rest (`failed`); one held back is said as held.
     const said = (outcome: 'held' | 'failed') => results.flatMap(({ result }) => result.results)
-      .filter(each => each.harness === tool && each.outcome === outcome).map(each => `${each.item}: ${each.message}`);
+      .filter(each => each.harness === tool && each.outcome === outcome && (outcome === 'failed' || tool !== writeIn || !restoreFailedItems.has(each.item)))
+      .map(each => `${each.item}: ${each.message}`);
     const mine = tool === writeIn ? left : undefined, failedHere = said('failed');
-    const failed = failedHere.length ? failedHere : [...(mine?.stuck ?? []), ...(unseenByTool.get(tool) ?? [])];
-    const kept = [...said('held'), ...(mine?.kept ?? []), ...(revTools.includes(tool) ? heldNotes : [])];
-    const outcome = failed.length ? 'failed' : kept.length ? 'held' : has ? 'installed' : 'uninstalled';
+    const failed = [...new Set(failedHere.length ? [...failedHere, ...(tool === writeIn ? restoreFailed : [])] : [...(mine?.stuck ?? []), ...(unseenByTool.get(tool) ?? []), ...(tool === writeIn ? restoreFailed : [])])];
+    const kept = [...new Set([...said('held'), ...(mine?.kept ?? []), ...(revTools.includes(tool) ? heldNotes : []), ...(tool === writeIn ? restoreHeldNotes : [])])];
+    const removingPlaced = states.some(st => st.placedIn === tool);
+    const outcome = failed.length ? 'failed' : kept.length ? 'held' : removingPlaced ? 'uninstalled' : has ? 'installed' : 'uninstalled';
     const message = [...failed, ...kept].join(' ') || `Its items are as they were in ${toolNames[tool]}.`;
     return { ...op, ...(states.length ? { items: states } : {}), ...(writeIn ? { writeIn } : {}), tool, report: { tool, outcome, message, runs: [], changed, ...(reloads.length ? { reloads } : {}) } };
   });
@@ -721,18 +809,22 @@ export async function itemsBack(context: ShareContext, tools: HarnessId[], id: s
 }
 
 /**
- * Phase 1 of guarded catalog-Install Undo cleanup, run BEFORE itemsBack mutates flags: verifies every pending candidate
- * still matches its exact post-install fingerprint and History continuity anchor (and main's issued items-back state),
- * and on retry checks each already-eligible candidate is still in its initial or expected reversed state with no extra History.
+ * Phase 1 of guarded catalog-Install / batch-place Undo cleanup, run BEFORE itemsBack mutates flags: verifies every pending
+ * candidate still matches its exact post-install fingerprint and History continuity anchor (and main's issued items-back op(s)),
+ * and on retry checks each already-eligible candidate is still in its initial, intermediate, or expected reversed state with no extra History.
  */
-export async function verifyFreshBeforeUndo(context: ShareContext, candidates: FreshCandidate[], itemsOp?: Pick<PluginOp, 'items' | 'alone' | 'tool' | 'writeIn'>): Promise<{ problem?: string }> {
+export async function verifyFreshBeforeUndo(
+  context: ShareContext,
+  candidates: FreshCandidate[],
+  itemsOps?: Pick<PluginOp, 'items' | 'alone' | 'tool' | 'writeIn'> | readonly Pick<PluginOp, 'items' | 'alone' | 'tool' | 'writeIn'>[],
+): Promise<{ problem?: string }> {
   const history = await readUndoHistory(context);
   if ('unreadable' in history) return { problem: history.unreadable };
   if ('invalid' in history) {
     for (const candidate of candidates) if (candidate.phase === 'pending' || candidate.phase === 'eligible') candidate.phase = 'disqualified';
     return {};
   }
-  const states = itemsOp?.items;
+  const ops: readonly Pick<PluginOp, 'items' | 'alone' | 'tool' | 'writeIn'>[] = !itemsOps ? [] : Array.isArray(itemsOps) ? itemsOps : [itemsOps];
   for (const kind of sourceKinds()) {
     const mine = candidates.filter(each => each.initial.kind === kind.kind.kind && (each.phase === 'pending' || each.phase === 'eligible'));
     if (!mine.length) continue;
@@ -742,26 +834,43 @@ export async function verifyFreshBeforeUndo(context: ShareContext, candidates: F
       const now = library.items[candidate.initial.key];
       const nowHistoryIds = historyIdsFor(history.events, kind, candidate.initial.key);
       if (candidate.phase === 'pending') {
-        const state = states?.find(each => each.kind === candidate.initial.kind && each.key === candidate.initial.key);
-        const placedOk = !state?.placedIn || (!!itemsOp?.alone && state.placedIn === itemsOp.tool && itemsOp.writeIn === itemsOp.tool);
-        if (state && !state.entry && placedOk && !state.on && state.unplaced && exactFresh(now, candidate.initial) && sameJson(nowHistoryIds, candidate.initial.historyIds)) {
+        const matching = ops.flatMap(op => {
+          const st = op.items?.find(each => each.kind === candidate.initial.kind && each.key === candidate.initial.key);
+          return st ? [{ op, state: st }] : [];
+        });
+        const chainOk = matching.length > 0 && matching.every(({ op, state }) =>
+          !state.entry && (!state.placedIn || (!!op.alone && state.placedIn === op.tool && op.writeIn === op.tool)));
+        const final = matching.at(-1)?.state;
+        if (chainOk && final && !final.on && final.unplaced && exactFresh(now, candidate.initial) && sameJson(nowHistoryIds, candidate.initial.historyIds)) {
           candidate.phase = 'eligible';
-          candidate.expectedExcept = [...state.except];
-          candidate.intermediateExcept = state.placedIn ? [...new Set([...state.except, state.placedIn])] : [...state.except];
+          candidate.expectedExcept = [...final.except];
+          candidate.intermediateExcept = final.placedIn ? [...new Set([...final.except, final.placedIn])] : [...final.except];
+          if (matching.length > 1) {
+            candidate.intermediateStates = matching.slice(0, -1).map(({ state }) => ({
+              on: state.on,
+              ...(state.unplaced ? { unplaced: true as const } : {}),
+              except: [...state.except],
+              withPlaced: state.placedIn ? [...new Set([...state.except, state.placedIn])] : [...state.except],
+            }));
+          }
           candidate.allowedHistoryIds = [...candidate.initial.historyIds];
         } else candidate.phase = 'disqualified';
       } else {
-        const exceptOk = sameJson(now?.except, candidate.expectedExcept) || sameJson(now?.except, candidate.intermediateExcept);
+        const exceptOk = sameTools(now?.except, candidate.expectedExcept) || sameTools(now?.except, candidate.intermediateExcept);
         const reversed = sameIdentity(now, candidate.initial) && !now.on && now.unplaced === true
           && exceptOk && subsetMap(now.applied, candidate.initial.applied) && subsetMap(now.throughShared, candidate.initial.throughShared);
+        const intermediate = !!candidate.intermediateStates?.some(mid =>
+          sameIdentity(now, candidate.initial) && now.on === mid.on && now.unplaced === mid.unplaced
+          && (sameTools(now.except, mid.except) || sameTools(now.except, mid.withPlaced))
+          && subsetMap(now.applied, candidate.initial.applied) && subsetMap(now.throughShared, candidate.initial.throughShared));
         const allowed = candidate.allowedHistoryIds ?? [];
         const nowEvents = historyEventsFor(history.events, kind, candidate.initial.key);
         const added = nowEvents.length >= allowed.length && allowed.every((id, idx) => nowEvents[idx]!.id === id) ? nowEvents.slice(allowed.length) : undefined;
         const syncRemoval = (ev: HistoryEvent) => ev.kind === 'off' && ev.cause === 'in-line' && !ev.undoneBy && !ev.only
           && Array.isArray(ev.losers) && ev.losers.length > 0
           && ev.losers.every(loser => candidate.initial.applied[loser.tool] !== undefined || candidate.initial.throughShared?.[loser.tool] !== undefined);
-        const historyOk = !!added && (added.length === 0 || (reversed && added.every(syncRemoval)));
-        if ((!exactFresh(now, candidate.initial) && !reversed) || !historyOk) candidate.phase = 'disqualified';
+        const historyOk = !!added && (added.length === 0 || ((reversed || intermediate) && added.every(syncRemoval)));
+        if ((!exactFresh(now, candidate.initial) && !reversed && !intermediate) || !historyOk) candidate.phase = 'disqualified';
         else if (added!.length) candidate.allowedHistoryIds = [...allowed, ...added!.map(ev => ev.id)];
       }
     }
@@ -813,7 +922,7 @@ export async function cleanupFreshItems(context: ShareContext, tools: HarnessId[
       const candidate = item ? byKey.get(item.key) : undefined;
       if (!candidate || !sameIdentity(item, candidate.initial)) return 'preserve';
       if (!sameJson(historyIdsFor(history.events, kind, item.key), candidate.allowedHistoryIds)) return 'preserve';
-      if (item.on || item.unplaced !== true || !sameJson(item.except, candidate.expectedExcept)) return 'preserve';
+      if (item.on || item.unplaced !== true || !sameTools(item.except, candidate.expectedExcept)) return 'preserve';
       if (Object.keys(item.applied).length > 0 || Object.keys(item.throughShared ?? {}).length > 0) return 'preserve';
       const copies = copiesOf(look, item);
       if (managed.some(tool => unseenIn(look.disk, tool, item.key) || copies[tool]?.is === 'unseen' || (copies[tool]?.is === 'held' && !look.disk.byKey.get(item.key)?.[tool]))) return 'retry';
@@ -895,6 +1004,704 @@ export async function settleAlone(context: ShareContext, tools: HarnessId[], ent
   return why.length ? why.join(' ') : undefined;
 }
 
+// ---------- Batch standalone individual items in whole-plugin-blocked native tools ----------
+
+/** One offered item skipped during batch standalone placement, with why it was left untouched. */
+export interface BatchSkipped { part: OfferedPart; why: string; tag?: 'yours' | 'other-source' | 'another-way' }
+/** Per-tool classification of offered plugin parts before batch standalone placement. */
+export interface BatchToolPlan {
+  tool: HarnessId;
+  eligible: OfferedPart[];
+  already: OfferedPart[];
+  conflicts: BatchSkipped[];
+  incompatible: BatchSkipped[];
+  unseen: BatchSkipped[];
+}
+
+/**
+ * Classifies every offered item from `offeredFrom(files, parsed)` per target native tool against the live Library/disk look:
+ * never trusts raw manifest counts, rejects invalid record keys, checks `linkedTo` (so unplaced orphans from this plugin
+ * remain re-adoptable rather than falsely blocking future placement), checks `disk.held` (catching other installed plugins,
+ * symlinks, and shared-folder copies), never overwrites personal/other-source copies, and recognizes already-placed items.
+ */
+export function classifyBatchParts(
+  offered: readonly OfferedPart[],
+  targets: readonly HarnessId[],
+  looks: KindLooks,
+  entry?: PluginEntry,
+  recorded: ReadonlySet<string> = new Set(),
+): Map<HarnessId, BatchToolPlan> {
+  const counts = new Map<string, number>();
+  for (const part of offered) {
+    const id = aloneId(part.kind, part.key);
+    counts.set(id, (counts.get(id) ?? 0) + 1);
+  }
+  const link = entry ? pluginLink(entry.plugin, entry.marketName) : '';
+  const byTool = new Map<HarnessId, BatchToolPlan>();
+  for (const tool of targets) {
+    const plan: BatchToolPlan = { tool, eligible: [], already: [], conflicts: [], incompatible: [], unseen: [] };
+    for (const part of offered) {
+      const id = aloneId(part.kind, part.key);
+      if (!part.key.trim() || part.key.length > 300 || itemKey(part.key) !== part.key) {
+        plan.incompatible.push({ part, why: 'invalid item key' }); continue;
+      }
+      if ((counts.get(id) ?? 0) > 1) { plan.incompatible.push({ part, why: 'duplicate item name' }); continue; }
+      if (!holds(tool, part.kind)) { plan.incompatible.push({ part, why: `${toolNames[tool]} takes no ${partWords[part.kind][1]}` }); continue; }
+      if (part.unreadable || part.leftOut) { plan.incompatible.push({ part, why: part.unreadable ?? 'left out' }); continue; }
+      if (part.cannot?.[tool]) { plan.incompatible.push({ part, why: part.cannot[tool]! }); continue; }
+      const kindLook = looks.find(each => each.kind.kind.kind === part.kind);
+      if (!kindLook) { plan.incompatible.push({ part, why: 'unsupported item kind' }); continue; }
+      if (kindLook.problem) { plan.unseen.push({ part, why: kindLook.problem }); continue; }
+      const look = kindLook.look;
+      const unseenWhy = unseenIn(look.disk, tool, part.key);
+      if (unseenWhy) { plan.unseen.push({ part, why: unseenWhy }); continue; }
+      const item = look.library.items[part.key];
+      if (item?.deleted) { plan.incompatible.push({ part, why: 'deleted in Library' }); continue; }
+      const inLib = item && !item.deleted ? item : undefined;
+      const ownership = inLib && entry ? linkedTo(inLib, { id: entry.id, link }, recorded) : inLib?.source ? 'another' : 'none';
+      if (inLib && ownership === 'another') {
+        plan.conflicts.push({ part, why: 'another source owns it', tag: 'other-source' }); continue;
+      }
+      if (inLib && ownership === 'none') {
+        plan.conflicts.push({ part, why: 'your own copy stays untouched', tag: 'yours' }); continue;
+      }
+      if (hasPersonalCopy(look, part.key, tool, ownership === 'this' ? entry?.id : undefined)) {
+        plan.conflicts.push({ part, why: `${toolNames[tool]} already has its own copy`, tag: 'yours' }); continue;
+      }
+      if (look.disk.outside?.get(part.key)?.[tool]) {
+        plan.conflicts.push({ part, why: `${toolNames[tool]} already has it via another folder or link`, tag: 'another-way' }); continue;
+      }
+      if (look.disk.switchedOff?.get(part.key)?.includes(tool)) {
+        plan.incompatible.push({ part, why: `${toolNames[tool]}’s own settings keep it off` }); continue;
+      }
+      const probe = {
+        key: part.key, name: part.name, on: true,
+        except: harnessIds.filter(each => each !== tool),
+        applied: inLib?.applied ?? {},
+        ...(entry ? { source: entry.id } : {}),
+      };
+      const heldNow = look.disk.held(probe, tool);
+      if (heldNow) {
+        if (heldNow.anotherWay) {
+          plan.conflicts.push({ part, why: heldNow.why, tag: heldNow.throughShared ? 'yours' : 'another-way' });
+        } else {
+          plan.incompatible.push({ part, why: heldNow.why });
+        }
+        continue;
+      }
+      if (inLib && ownership === 'this' && entry?.id) {
+        const copy = copiesOf(look, inLib)[tool];
+        if (copy?.is === 'held' && copy.throughShared) {
+          plan.conflicts.push({ part, why: 'your copy in the shared skills folder stays untouched', tag: 'yours' }); continue;
+        }
+        const isAlone = aloneIn(entry.alone, part.kind, part.key).includes(tool);
+        if (isAlone && wantedIn(inLib, tool) && copy?.is === 'present' && inLib.applied[tool] !== undefined) {
+          plan.already.push(part); continue;
+        }
+      }
+      plan.eligible.push(part);
+    }
+    byTool.set(tool, plan);
+  }
+  return byTool;
+}
+
+const shortSkipList = (items: readonly BatchSkipped[], label: string): string | undefined => {
+  if (!items.length) return undefined;
+  const namesList = items.map(each => each.part.name);
+  const shown = namesList.length > 3 ? [...namesList.slice(0, 2), `${namesList.length - 2} more`] : namesList;
+  return `${andList(shown)} (${label})`;
+};
+
+const CONFLICT_TAG_LABELS: Record<NonNullable<BatchSkipped['tag']>, string> = {
+  yours: 'your copy kept',
+  'other-source': 'owned by another source',
+  'another-way': 'already provided another way',
+};
+
+/** Concise skip summary note for one tool's batch placement report (conflicts labeled accurately by cause). */
+function batchSkipNote(tool: HarnessId, plan: BatchToolPlan): string | undefined {
+  const conflictParts = [...groupBy(plan.conflicts, c => c.tag ?? 'yours').entries()].map(([tag, group]) =>
+    shortSkipList(group, CONFLICT_TAG_LABELS[tag]));
+  const parts = [
+    ...conflictParts,
+    shortSkipList(plan.incompatible, 'incompatible'),
+    shortSkipList(plan.unseen, 'folder unreadable'),
+  ].filter(Boolean);
+  return parts.length ? `${toolNames[tool]} skipped ${parts.join(', ')}` : undefined;
+}
+
+/**
+ * Batch standalone placement (`place-items`) for one or more native plugin tools in a single turn:
+ * stages unlinked/orphan eligible items once per kind per tool (`on: false, except: all`), runs one click pass per kind per tool,
+ * verifies per-item landing on disk before marking `alone`, rolls back unlanded freshly-created items immediately, and emits
+ * reverse-ordered per-tool `items-back` ops plus post-run `FreshItem[]` snapshots for byte-for-byte Undo & fresh cleanup.
+ */
+export async function runBatchAlone(
+  context: ShareContext,
+  tools: HarnessId[],
+  baseEntry: PluginEntry,
+  targets: HarnessId[],
+  offered: readonly OfferedPart[],
+  files: ItemFiles,
+  op: Op,
+): Promise<Ran & { entry?: PluginEntry; backOps: PluginOp[]; created: FreshItem[]; anyLanded: boolean }> {
+  const openedBefore = await openLibraries(context);
+  const preItemsByKind = new Map(openedBefore.filter(({ problem }) => !problem).map(({ kind, library }) => [kind, structuredClone(library.items)]));
+  const preKeys = new Map([...preItemsByKind].map(([kind, items]) => [kind, new Set(Object.keys(items))]));
+  const recorded = (await recordedIds(context.home)).ids;
+  // Probe disk holds with an in-flight entry allowing our own offered keys so `pluginHolds` permits our plugin while still detecting other installed plugins/links/shared copies.
+  let probeEntry = structuredClone(baseEntry);
+  for (const tool of targets) {
+    for (const part of offered) {
+      if (part.key.trim() && part.key.length <= 300 && itemKey(part.key) === part.key) {
+        probeEntry = withAlone(probeEntry, tool, { kind: part.kind, key: part.key });
+      }
+    }
+  }
+  const looksBefore = await lookAtKinds({ ...context, extraPlugin: probeEntry, kept: undefined }, tools);
+  const plans = classifyBatchParts(offered, targets, looksBefore, baseEntry, recorded);
+
+  // Fast idempotent no-op when zero eligible items exist across every requested tool: write nothing.
+  if (targets.every(t => (plans.get(t)?.eligible.length ?? 0) === 0)) {
+    const done = targets.map((tool): PluginDone => {
+      const plan = plans.get(tool)!, where = toolNames[tool], note = batchSkipNote(tool, plan);
+      if (plan.already.length) {
+        const kinds = plan.already.map(p => p.kind);
+        const msg = `${kindsSaid(kinds, true)} ${plan.already.length === 1 ? 'is' : 'are'} already in ${where}.${note ? ` ${note}.` : ''}`;
+        return { ...op, tool, report: { tool, outcome: 'installed', message: msg, runs: [], changed: false, ...(note ? { notes: [note] } : {}) } };
+      }
+      if (plan.unseen.length) {
+        const msg = plan.unseen.map(u => `${u.part.name}: ${u.why}`).join(' ');
+        return { ...op, tool, report: { tool, outcome: 'failed', message: msg, runs: [], changed: false } };
+      }
+      const msg = note ? `${note}.` : `No compatible individual items of ${baseEntry.plugin} can be placed in ${where}.`;
+      return { ...op, tool, report: { tool, outcome: 'held', message: msg, runs: [], changed: false } };
+    });
+    return { done, notices: [], backOps: [], created: [], anyLanded: false };
+  }
+
+  const plain = files.files ? await readPlugin(files.files, baseEntry, files.commitAt, recorded, [...harnessIds], [], files.parsed) : [];
+  const results: Passed[] = [];
+  const passed = (kind: ItemKind, result: PassResult) => { results.push({ kind, result }); return !result.stopped; };
+
+  let committedEntry = structuredClone(baseEntry);
+  const landedByTool = new Map<HarnessId, OfferedPart[]>();
+  const backOpsForward: PluginOp[] = [];
+  const done: PluginDone[] = [];
+  const madeByKey = new Map<string, string>();
+  const allWrittenOwn = new Map<string, Partial<Record<HarnessId, string>>>();
+  let anyLanded = false;
+  let stoppedMsg: string | undefined;
+
+  // Track items that have already landed in an earlier target tool during this turn so failure cleanup never harms them.
+  const landedAnyTool = new Set<string>();
+  const allTouchedFresh = new Set<string>();
+  // Track (itemTool -> kind:key) newly excluded solely because `!item.on` during batch placement (fresh OR previously Off),
+  // so a subsequent master On / Sync to all restores Pi, OpenCode, and Antigravity cleanly.
+  const newlyKeptOut = new Map<HarnessId, Set<string>>();
+
+  for (const tool of targets) {
+    if (stoppedMsg) break;
+    const plan = plans.get(tool)!, where = toolNames[tool];
+    if (!plan.eligible.length) {
+      const note = batchSkipNote(tool, plan);
+      if (plan.already.length) {
+        const kinds = plan.already.map(p => p.kind);
+        done.push({ ...op, tool, report: { tool, outcome: 'installed', message: `${kindsSaid(kinds, true)} ${plan.already.length === 1 ? 'is' : 'are'} already in ${where}.${note ? ` ${note}.` : ''}`, runs: [], changed: false, ...(note ? { notes: [note] } : {}) } });
+      } else if (plan.unseen.length) {
+        done.push({ ...op, tool, report: { tool, outcome: 'failed', message: plan.unseen.map(u => `${u.part.name}: ${u.why}`).join(' '), runs: [], changed: false } });
+      } else {
+        done.push({ ...op, tool, report: { tool, outcome: 'held', message: note ? `${note}.` : `No compatible individual items of ${baseEntry.plugin} can be placed in ${where}.`, runs: [], changed: false } });
+      }
+      continue;
+    }
+
+    // Snapshot Library state immediately before this tool's writes so multi-tool Undo restores each step cleanly in reverse order.
+    const openedToolBefore = await openLibraries(context);
+    const toolBeforeByKind = new Map(openedToolBefore.filter(({ problem }) => !problem).map(({ kind, library }) => [kind, structuredClone(library.items)]));
+
+    // Build an in-flight entry authorizing `alone` for this tool's eligible parts so `pluginHolds` permits writing them.
+    let inFlight = structuredClone(committedEntry);
+    for (const part of plan.eligible) inFlight = withAlone(inFlight, tool, { kind: part.kind, key: part.key });
+    const ctx: ShareContext = { ...context, extraPlugin: inFlight, kept: undefined };
+
+    const toolResults: Passed[] = [];
+    const recordPass = (kind: ItemKind, result: PassResult) => {
+      toolResults.push({ kind, result });
+      for (const said of result.sourced ?? []) {
+        if (said.answer === 'make' && said.key && said.history) {
+          const id = aloneId(kind, said.key);
+          if (!madeByKey.has(id)) madeByKey.set(id, said.history);
+          allTouchedFresh.add(id);
+        }
+      }
+      for (const [key, emitted] of Object.entries(result.writtenOwn ?? {})) {
+        const id = aloneId(kind, key);
+        allWrittenOwn.set(id, { ...(allWrittenOwn.get(id) ?? {}), ...emitted });
+      }
+      return passed(kind, result);
+    };
+
+    const lateSkipped = new Set<string>();
+    let toolStopped: string | undefined;
+    for (const kind of sourceKinds()) {
+      const kindEligibleRaw = plan.eligible.filter(p => p.kind === kind.kind.kind);
+      if (!kindEligibleRaw.length) continue;
+      const beforeKindItems = toolBeforeByKind.get(kind.kind.kind);
+      if (!beforeKindItems) {
+        toolStopped = openedToolBefore.find(each => each.kind === kind.kind.kind)?.problem ?? 'The Library record couldn’t be read.';
+        break;
+      }
+      try {
+        // Per-tool live disk recheck immediately before writing so a copy created while an earlier tool ran is never overwritten.
+        const { look: liveLook, problem: liveProb } = await lookFor(kind.kind, ctx, tools);
+        if (liveProb) { toolStopped = liveProb; break; }
+        const kindEligible: OfferedPart[] = [];
+        for (const part of kindEligibleRaw) {
+          const id = aloneId(part.kind, part.key);
+          const unseenWhy = unseenIn(liveLook.disk, tool, part.key);
+          if (unseenWhy) { plan.unseen.push({ part, why: unseenWhy }); lateSkipped.add(id); continue; }
+          if (hasPersonalCopy(liveLook, part.key, tool, baseEntry.id)) {
+            plan.conflicts.push({ part, why: `${where} already has its own copy`, tag: 'yours' }); lateSkipped.add(id); continue;
+          }
+          if (liveLook.disk.outside?.get(part.key)?.[tool]) {
+            plan.conflicts.push({ part, why: `${where} already has it via another folder or link`, tag: 'another-way' }); lateSkipped.add(id); continue;
+          }
+          if (liveLook.disk.switchedOff?.get(part.key)?.includes(tool)) {
+            plan.incompatible.push({ part, why: `${where}’s own settings keep it off` }); lateSkipped.add(id); continue;
+          }
+          const liveItem = liveLook.library.items[part.key];
+          const probe = { key: part.key, name: part.name, on: true, except: harnessIds.filter(each => each !== tool), applied: liveItem?.applied ?? {}, source: baseEntry.id };
+          const heldNow = liveLook.disk.held(probe, tool);
+          if (heldNow) {
+            if (heldNow.anotherWay) plan.conflicts.push({ part, why: heldNow.why, tag: heldNow.throughShared ? 'yours' : 'another-way' });
+            else plan.incompatible.push({ part, why: heldNow.why });
+            lateSkipped.add(id); continue;
+          }
+          kindEligible.push(part);
+        }
+        if (!kindEligible.length) continue;
+
+        const keys = new Set(kindEligible.map(p => p.key));
+        const read = plain.find(each => each.kind === kind.kind.kind);
+        // Stage items not yet linked to this entry id (new items OR unplaced orphans from this plugin whose old entry was undone).
+        const toStage = new Set(kindEligible.filter(p => {
+          const cur = beforeKindItems[p.key];
+          return !(cur && !cur.deleted && cur.source === baseEntry.id);
+        }).map(p => p.key));
+        if (toStage.size && read) {
+          const stageRead: SourceRead<unknown> = {
+            ...read,
+            whole: false,
+            names: new Map([...read.names].filter(([key]) => toStage.has(key))),
+            plugin: { ...read.plugin!, on: false, outOf: [...harnessIds] },
+          };
+          const res = await kind.apply(ctx, tools, [], { source: stageRead, only: toStage, writeIn: tool });
+          if (!recordPass(kind.kind.kind, res)) { toolStopped = res.stopped; break; }
+        }
+        // Re-open linked items for this kind and click every eligible key into `tool` alone with write-time personal-copy guard (`keepOwn`).
+        const { library: afterStage, problem: stageProb } = await kind.kind.open(ctx);
+        if (stageProb) { toolStopped = stageProb; break; }
+        const clicks: Change[] = [];
+        for (const part of kindEligible) {
+          const item = afterStage.items[part.key];
+          if (!item || item.deleted || item.source !== baseEntry.id) continue;
+          if (!item.on) {
+            const preItem = preItemsByKind.get(part.kind)?.[part.key];
+            const id = aloneId(part.kind, part.key);
+            for (const itemTool of itemTools(harnessIds)) {
+              if (!baseEntry.except.includes(itemTool) && (!preItem || preItem.deleted || preItem.source !== baseEntry.id || !preItem.except.includes(itemTool))) {
+                const set = newlyKeptOut.get(itemTool) ?? new Set<string>();
+                set.add(id);
+                newlyKeptOut.set(itemTool, set);
+              }
+            }
+          }
+          const reach = item.on ? item.except : [...new Set([...item.except, ...itemTools(harnessIds), ...aloneIn(inFlight.alone, kind.kind.kind, item.key)])];
+          const except = reach.filter(each => each !== tool);
+          clicks.push({ key: item.key, on: true, except, forPlugin: baseEntry.id, putOnly: true, writeIn: tool, keepOwn: true });
+        }
+        if (clicks.length) {
+          const res = await kind.apply(ctx, tools, clicks, { only: keys, writeIn: tool });
+          if (!recordPass(kind.kind.kind, res)) { toolStopped = res.stopped; break; }
+        }
+      } catch (error) {
+        toolStopped = `It stopped unexpectedly: ${error instanceof Error ? error.message : String(error)}`;
+        break;
+      }
+    }
+
+    // Verify per-item landing on disk before marking `alone` or claiming success (catching late conflicts & tool-disabled copies too).
+    let verifyLooks: KindLooks = [];
+    try { verifyLooks = await lookAtKinds(ctx, tools); }
+    catch (error) { toolStopped ??= `It stopped unexpectedly: ${error instanceof Error ? error.message : String(error)}`; }
+    const landed: OfferedPart[] = [];
+    const activeLanded: OfferedPart[] = [];
+    const disabledLanded: OfferedPart[] = [];
+    const failedParts: { part: OfferedPart; why: string }[] = [];
+    for (const part of plan.eligible) {
+      const id = aloneId(part.kind, part.key);
+      if (lateSkipped.has(id)) continue;
+      const look = verifyLooks.find(each => each.kind.kind.kind === part.kind)?.look;
+      const item = look?.library.items[part.key];
+      const present = !!look && !!item && !item.deleted && item.source === baseEntry.id
+        && wantedIn(item, tool) && copiesOf(look, item)[tool]?.is === 'present' && item.applied[tool] !== undefined;
+      if (present) {
+        landed.push(part);
+        landedAnyTool.add(id);
+        committedEntry = withAlone(committedEntry, tool, { kind: part.kind, key: part.key });
+        if (look.disk.switchedOff?.get(part.key)?.includes(tool)) disabledLanded.push(part);
+        else activeLanded.push(part);
+      } else {
+        const ownHeld = toolResults.filter(r => r.kind === part.kind).flatMap(r => r.result.results)
+          .find(r => r.harness === tool && r.item === part.name && r.outcome === 'held' && /own copy/i.test(r.message));
+        if (ownHeld) {
+          plan.conflicts.push({ part, why: ownHeld.message, tag: 'yours' });
+          continue;
+        }
+        const failRes = toolResults.filter(r => r.kind === part.kind).flatMap(r => r.result.results)
+          .find(r => r.harness === tool && r.item === part.name && (r.outcome === 'failed' || r.outcome === 'held'));
+        failedParts.push({ part, why: failRes?.message ?? toolStopped ?? `${part.name} didn’t land in ${where}.` });
+      }
+    }
+
+    // Restore prior Library flags for any item that failed to land in this tool without introducing extra `except` drift.
+    if (failedParts.length) {
+      for (const kind of sourceKinds()) {
+        const mineFailed = failedParts.filter(f => f.part.kind === kind.kind.kind);
+        if (!mineFailed.length) continue;
+        try {
+          const { library: curLib } = await kind.kind.open(ctx);
+          const beforeKindItems = toolBeforeByKind.get(kind.kind.kind);
+          const revertClicks: Change[] = [];
+          for (const { part } of mineFailed) {
+            const item = curLib.items[part.key];
+            if (!item || item.deleted || item.source !== baseEntry.id) continue;
+            const hadBefore = beforeKindItems?.[part.key];
+            const existedEarlier = !!(hadBefore && !hadBefore.deleted && (preKeys.get(part.kind)?.has(part.key) || landedAnyTool.has(aloneId(part.kind, part.key))));
+            if (existedEarlier && hadBefore) {
+              revertClicks.push({ key: part.key, on: hadBefore.on, except: [...hadBefore.except], forPlugin: baseEntry.id, writeIn: tool });
+            } else {
+              revertClicks.push({ key: part.key, on: false, except: [...harnessIds], unplaced: true, forPlugin: baseEntry.id, writeIn: tool });
+            }
+          }
+          if (revertClicks.length) {
+            await kind.apply(ctx, tools, revertClicks, { only: new Set(revertClicks.map(c => c.key)), writeIn: tool });
+          }
+        } catch {
+          // Preserve partial successes & Undo even if revert encounters an unexpected store error.
+        }
+      }
+    }
+
+    if (landed.length) {
+      anyLanded = true;
+      landedByTool.set(tool, landed);
+      const states: ItemState[] = [];
+      for (const part of landed) {
+        const wasBefore = toolBeforeByKind.get(part.kind)?.[part.key];
+        const preExisted = preKeys.get(part.kind)?.has(part.key) ?? false;
+        const hadEarlier = !!wasBefore && !wasBefore.deleted && (preExisted || backOpsForward.some(prevOp => prevOp.items?.some(s => s.kind === part.kind && s.key === part.key)));
+        if (hadEarlier && wasBefore) {
+          states.push({ kind: part.kind, key: part.key, on: wasBefore.on, except: [...wasBefore.except], ...(wasBefore.unplaced ? { unplaced: true as const } : {}), placedIn: tool });
+        } else {
+          states.push({ kind: part.kind, key: part.key, on: false, except: [...harnessIds], unplaced: true, placedIn: tool });
+        }
+      }
+      backOpsForward.push({
+        source: op.source, marketName: op.marketName, plugin: op.plugin, tool,
+        action: 'items-back', items: states, tools: [tool], alone: true, writeIn: tool,
+      });
+    }
+
+    const note = batchSkipNote(tool, plan);
+    const disabledNote = disabledLanded.length
+      ? `${andList(disabledLanded.map(p => p.name))} ${disabledLanded.length === 1 ? 'was' : 'were'} placed, kept off by ${where}’s own settings`
+      : undefined;
+    const reloads = reloadsIn(toolResults, tool);
+    const settingsNotes = toolResults.flatMap(({ result }) => result.results.flatMap(each => (each.harness === tool && each.settingsChanged ? [each.settingsChanged] : [])));
+    const allNotes = [...settingsNotes, ...(disabledNote ? [disabledNote] : []), ...(note ? [note] : [])];
+    if (failedParts.length) {
+      const failText = [...new Set(failedParts.map(f => `${f.part.name}: ${f.why}`))].join(' ');
+      const lead = landed.length ? `Put ${kindsSaid(landed.map(p => p.kind), true)} in ${where}; ${failedParts.length} failed: ` : '';
+      done.push({
+        ...op, tool,
+        report: { tool, outcome: 'failed', message: `${lead}${failText}`, runs: [], changed: landed.length > 0, ...(allNotes.length ? { notes: allNotes } : {}), ...(reloads.length ? { reloads } : {}) },
+      });
+    } else if (!landed.length && !plan.already.length) {
+      const msg = note ? `${note}.` : `No compatible individual items of ${baseEntry.plugin} can be placed in ${where}.`;
+      done.push({ ...op, tool, report: { tool, outcome: 'held', message: msg, runs: [], changed: false, ...(allNotes.length ? { notes: allNotes } : {}) } });
+    } else {
+      const totalActive = activeLanded.length + plan.already.length;
+      const tail = [disabledNote, note].filter(Boolean).join('. ');
+      let msg: string;
+      if (totalActive > 0) {
+        const kinds = [...activeLanded, ...plan.already].map(p => p.kind);
+        msg = `${kindsSaid(kinds, true)} ${totalActive === 1 ? 'is' : 'are'} on in ${where}.${tail ? ` ${tail}.` : ''}`;
+      } else {
+        msg = `Placed ${kindsSaid(disabledLanded.map(p => p.kind), true)} in ${where} (kept off by ${where}’s own settings).${note ? ` ${note}.` : ''}`;
+      }
+      done.push({
+        ...op, tool,
+        report: { tool, outcome: 'installed', message: msg, runs: [], changed: landed.length > 0, ...(allNotes.length ? { notes: allNotes } : {}), ...(reloads.length ? { reloads } : {}) },
+      });
+    }
+    if (toolStopped && !stoppedMsg) stoppedMsg = toolStopped;
+  }
+
+  // Record every (itemTool, kind:key) newly excluded solely because `!item.on` during batch placement (fresh OR previously Off),
+  // so turning the whole plugin On later (master switch / Sync to all / bulk Turn on) automatically lets Pi/OpenCode/Antigravity back in.
+  if (anyLanded && newlyKeptOut.size) {
+    const nextKept: Partial<Record<HarnessId, string[]>> = { ...committedEntry.keptOut };
+    let addedAny = false;
+    for (const [itemTool, ids] of newlyKeptOut) {
+      const landedIds = [...ids].filter(id => landedAnyTool.has(id));
+      if (!landedIds.length) continue;
+      nextKept[itemTool] = [...new Set([...(nextKept[itemTool] ?? []), ...landedIds])];
+      addedAny = true;
+    }
+    if (addedAny) committedEntry = { ...committedEntry, keptOut: nextKept };
+  }
+
+  // Immediately drop any freshly created Library item that landed in ZERO target tools so partial failures leave no orphans.
+  const orphanFresh = [...allTouchedFresh].filter(id => !landedAnyTool.has(id));
+  if (orphanFresh.length) {
+    const cleanCtx: ShareContext = { ...context, extraPlugin: committedEntry, kept: undefined };
+    for (const kind of sourceKinds()) {
+      const keys = orphanFresh.filter(id => id.startsWith(`${kind.kind.kind}:`)).map(id => id.slice(kind.kind.kind.length + 1));
+      if (!keys.length) continue;
+      await dropFreshItems(kind.kind, cleanCtx, tools, keys, (item, look) => {
+        if (!item || item.source !== baseEntry.id || item.on || !item.unplaced || preKeys.get(kind.kind.kind)?.has(item.key)) return 'preserve';
+        if (Object.keys(item.applied).length > 0 || Object.keys(item.throughShared ?? {}).length > 0) return 'preserve';
+        const attempted = targets.filter(t => plans.get(t)?.eligible.some(p => p.kind === kind.kind.kind && p.key === item.key));
+        if (attempted.some(t => copiesOf(look, item)[t]?.is === 'present')) return 'preserve';
+        return 'remove';
+      });
+    }
+  }
+
+  // Reverse per-tool Undo ops so Undo unwinds target tools in exact reverse execution order.
+  const backOps = [...backOpsForward].reverse();
+
+  // Snapshot FreshItem candidates AFTER all target tools finished so `applied` and `historyIds` capture every tool written.
+  const openedAfter = await openLibraries(context);
+  const afterLinked = linkedIn(openedAfter, baseEntry.id);
+  const postHistory = anyLanded ? await readUndoHistory(context) : undefined;
+  const created: FreshItem[] = postHistory && 'events' in postHistory ? afterLinked.flatMap(({ kind, item }) => {
+    const id = aloneId(kind, item.key);
+    const beforeKind = preKeys.get(kind), afterKind = openedAfter.find(each => each.kind === kind);
+    const makeHistory = madeByKey.get(id);
+    if (!beforeKind || beforeKind.has(item.key) || afterKind?.problem || !makeHistory || !landedAnyTool.has(id)) return [];
+    const matchingOps = backOps.filter(b => b.items?.some(s => s.kind === kind && s.key === item.key));
+    const finalState = matchingOps.at(-1)?.items?.find(s => s.kind === kind && s.key === item.key);
+    if (!finalState || finalState.entry || finalState.on || !finalState.unplaced) return [];
+    const kindDef = sourceKinds().find(each => each.kind.kind === kind)!;
+    const historyIds = historyIdsFor(postHistory.events, kindDef, item.key);
+    if (!historyIds.includes(makeHistory)) return [];
+    const emitted = allWrittenOwn.get(id);
+    const writtenOwn: Partial<Record<HarnessId, string>> = {};
+    if (emitted) {
+      for (const [t, hash] of Object.entries(emitted)) {
+        const harness = t as HarnessId;
+        if (item.own[harness] !== undefined && item.own[harness] !== hash) return [];
+        if (item.applied[harness] !== undefined && item.own[harness] === undefined) writtenOwn[harness] = hash;
+      }
+    }
+    return [snapshotFresh(kind, baseEntry.id, item, historyIds, writtenOwn)];
+  }) : [];
+
+  return {
+    ...ran(done, results),
+    ...(stoppedMsg ? { stopped: stoppedMsg } : {}),
+    ...(anyLanded ? { entry: committedEntry } : {}),
+    backOps,
+    created,
+    anyLanded,
+  };
+}
+
+/**
+ * Batch standalone removal (`remove-items`) for one or more native plugin tools in a single turn:
+ * removes only active plugin-owned standalone (`alone`) items in the requested tools (matching UI parity on tool-disabled
+ * `switchedOff` items), reverts Library `on`/`except` for any item whose removal failed so no pending removal survives
+ * outside Undo, preserves personal copies and other tools, and returns reverse-ordered Undo ops.
+ */
+export async function removeBatchAlone(
+  context: ShareContext,
+  tools: HarnessId[],
+  entry: PluginEntry,
+  targets: HarnessId[],
+  op: Op,
+): Promise<Ran & { backOps: PluginOp[]; anyRemoved: boolean }> {
+  const ctx: ShareContext = { ...context, extraPlugin: entry, kept: undefined };
+  const looksBefore = await lookAtKinds(ctx, tools);
+  const results: Passed[] = [];
+  const passed = (kind: ItemKind, result: PassResult) => { results.push({ kind, result }); return !result.stopped; };
+  const backOpsForward: PluginOp[] = [];
+  const done: PluginDone[] = [];
+  let anyRemoved = false;
+  let stoppedMsg: string | undefined;
+
+  for (const tool of targets) {
+    if (stoppedMsg) break;
+    const where = toolNames[tool];
+    const marked = entry.alone?.[tool] ?? [];
+    const activeByKind = new Map<ItemKind, LibraryItem[]>();
+    const unseenErrors: string[] = [];
+
+    for (const kind of sourceKinds()) {
+      const kindLook = looksBefore.find(each => each.kind.kind.kind === kind.kind.kind);
+      const keys = marked.flatMap(id => (id.startsWith(`${kind.kind.kind}:`) ? [id.slice(kind.kind.kind.length + 1)] : []));
+      if (!keys.length) continue;
+      if (!kindLook || kindLook.problem) {
+        unseenErrors.push(kindLook?.problem ?? `${where}’s ${partWords[kind.kind.kind][1]} couldn’t be read.`);
+        continue;
+      }
+      const { library } = await kind.kind.open(ctx);
+      const active: LibraryItem[] = [];
+      for (const key of keys) {
+        const item = library.items[key];
+        if (!item || item.deleted || item.source !== entry.id) continue;
+        const unseenWhy = unseenIn(kindLook.look.disk, tool, key);
+        if (unseenWhy) { unseenErrors.push(`${item.name}: ${unseenWhy}`); continue; }
+        // Match plugin page active-item count: require an applied copy owned by Central Knot and skip items kept off by tool settings (`switchedOff`).
+        if (kindLook.look.disk.switchedOff?.get(key)?.includes(tool)) continue;
+        if (item.on && wantedIn(item, tool) && item.applied[tool] !== undefined) active.push(item);
+      }
+      if (active.length) activeByKind.set(kind.kind.kind, active);
+    }
+
+    const totalActive = [...activeByKind.values()].reduce((sum, list) => sum + list.length, 0);
+    if (!totalActive) {
+      if (unseenErrors.length) {
+        done.push({ ...op, tool, report: { tool, outcome: 'failed', message: unseenErrors.join(' '), runs: [], changed: false } });
+      } else {
+        done.push({ ...op, tool, report: { tool, outcome: 'uninstalled', message: `No standalone items of ${entry.plugin} are in ${where}.`, runs: [], changed: false } });
+      }
+      continue;
+    }
+
+    const toolResults: Passed[] = [];
+    const beforeStates: ItemState[] = [];
+    const stoppedKinds = new Set<ItemKind>();
+    let toolStopped: string | undefined;
+
+    for (const kind of sourceKinds()) {
+      const active = activeByKind.get(kind.kind.kind);
+      if (!active?.length) continue;
+      if (toolStopped) {
+        stoppedKinds.add(kind.kind.kind);
+        for (const item of active) beforeStates.push({ kind: kind.kind.kind, key: item.key, on: item.on, except: [...item.except] });
+        continue;
+      }
+      const holders = kind.kind.harnesses(harnessIds);
+      const clicks: Change[] = [];
+      for (const item of active) {
+        beforeStates.push({ kind: kind.kind.kind, key: item.key, on: item.on, except: [...item.except] });
+        const elsewhere = holders.some(other => other !== tool && wantedIn(item, other)
+          && (item.applied[other] !== undefined || !takesPlugins(other) || aloneIn(entry.alone, kind.kind.kind, item.key).includes(other)));
+        clicks.push({
+          key: item.key,
+          on: elsewhere,
+          except: [...new Set([...item.except, tool])],
+          forPlugin: entry.id,
+          putOnly: true,
+          writeIn: tool,
+        });
+      }
+      try {
+        const res = await kind.apply(ctx, tools, clicks, { only: new Set(active.map(item => item.key)), writeIn: tool });
+        toolResults.push({ kind: kind.kind.kind, result: res });
+        if (!passed(kind.kind.kind, res)) {
+          toolStopped = res.stopped;
+          stoppedKinds.add(kind.kind.kind);
+        }
+      } catch (error) {
+        toolStopped = `It stopped unexpectedly: ${error instanceof Error ? error.message : String(error)}`;
+        stoppedKinds.add(kind.kind.kind);
+      }
+    }
+
+    // Verify per-item removal on disk and immediately restore Library flags for any failed/stopped item so no pending removal survives outside Undo.
+    let verifyLooks: KindLooks = [];
+    try { verifyLooks = await lookAtKinds(ctx, tools); }
+    catch (error) { toolStopped ??= `It stopped unexpectedly: ${error instanceof Error ? error.message : String(error)}`; }
+    const removedKinds: ItemKind[] = [];
+    const confirmedStates: ItemState[] = [];
+    const failedStates: ItemState[] = [];
+    const failedMsgs: string[] = [...unseenErrors];
+
+    for (const st of beforeStates) {
+      const look = verifyLooks.find(each => each.kind.kind.kind === st.kind)?.look;
+      const item = look?.library.items[st.key];
+      const failRes = toolResults.filter(r => r.kind === st.kind).flatMap(r => r.result.results)
+        .find(r => r.harness === tool && r.outcome === 'failed' && item && r.item === item.name);
+      const stillThere = !!look && !!item && !item.deleted && (item.applied[tool] !== undefined || (wantedIn(item, tool) && copiesOf(look, item)[tool]?.is === 'present'));
+      if (stoppedKinds.has(st.kind) || failRes || stillThere) {
+        failedStates.push(st);
+        failedMsgs.push(failRes ? `${failRes.item}: ${failRes.message}` : stoppedKinds.has(st.kind) && toolStopped ? toolStopped : `${item?.name ?? st.key}: couldn’t be taken out of ${where}.`);
+      } else {
+        removedKinds.push(st.kind);
+        confirmedStates.push(st);
+      }
+    }
+
+    // Revert mutated `on`/`except` on any item whose removal failed so a future sync never finishes an un-undone removal after folder unlock.
+    if (failedStates.length) {
+      for (const kind of sourceKinds()) {
+        const mineFailed = failedStates.filter(st => st.kind === kind.kind.kind);
+        if (!mineFailed.length) continue;
+        const { library, problem } = await kind.kind.open(ctx, true);
+        if (problem) continue;
+        let touched = false;
+        for (const st of mineFailed) {
+          const item = library.items[st.key];
+          if (!item || item.deleted || item.source !== entry.id) continue;
+          if (item.on !== st.on || !sameTools(item.except, st.except)) {
+            item.on = st.on;
+            item.except = [...st.except];
+            touched = true;
+          }
+        }
+        if (touched) await kind.kind.save(ctx.home, library);
+      }
+    }
+
+    if (confirmedStates.length) {
+      anyRemoved = true;
+      backOpsForward.push({
+        source: op.source, marketName: op.marketName, plugin: op.plugin, tool,
+        action: 'items-back', items: confirmedStates, tools: [tool], writeIn: tool,
+      });
+    }
+
+    const reloads = reloadsIn(toolResults, tool);
+    const settingsNotes = toolResults.flatMap(({ result }) => result.results.flatMap(each => (each.harness === tool && each.settingsChanged ? [each.settingsChanged] : [])));
+    if (failedMsgs.length) {
+      const uniqueFails = [...new Set(failedMsgs)];
+      const lead = removedKinds.length ? `Took ${kindsSaid(removedKinds, true)} out of ${where}; ` : '';
+      done.push({
+        ...op, tool,
+        report: { tool, outcome: 'failed', message: `${lead}${uniqueFails.join(' ')}`, runs: [], changed: removedKinds.length > 0, ...(settingsNotes.length ? { notes: settingsNotes } : {}), ...(reloads.length ? { reloads } : {}) },
+      });
+    } else {
+      done.push({
+        ...op, tool,
+        report: { tool, outcome: 'uninstalled', message: `${kindsSaid(removedKinds, true)} ${removedKinds.length === 1 ? 'was' : 'were'} taken out of ${where}.`, runs: [], changed: removedKinds.length > 0, ...(settingsNotes.length ? { notes: settingsNotes } : {}), ...(reloads.length ? { reloads } : {}) },
+      });
+    }
+    if (toolStopped && !stoppedMsg) stoppedMsg = toolStopped;
+  }
+
+  return {
+    ...ran(done, results),
+    ...(stoppedMsg ? { stopped: stoppedMsg } : {}),
+    backOps: [...backOpsForward].reverse(),
+    anyRemoved,
+  };
+}
+
 // ---------- The page ----------
 
 /** Each kind's look at the home (librarypass.ts lookFor), made once for a whole Plugins view and read by every plugin's itemsView, preserving any open `problem`. */
@@ -932,12 +1739,18 @@ export async function itemsView(tools: readonly HarnessId[], looks: KindLooks, e
       const line = lineOf(kind, key, name, item, answer, there && 'unreadable' in there ? there.unreadable : undefined, canCreate);
       if (item?.source === entry.id && takenBack(item, read!.link)) line.restored = true;
       if (background === 'let-go') line.localEdit = true;
+      const offTools = item && (line.state === 'linked' || line.state === 'update') ? switchedOff(kind.kind.kind, key) : [];
+      if (offTools.length) line.switchedOff = offTools;
       lines.push(line);
     }
     for (const item of Object.values(items)) {
       if (answers.has(item.key) || item.deleted) continue;
-      if (item.source === entry.id) lines.push(lineOf(kind, item.key, item.name, item, 'nothing'));
-      else if (read?.whole && !item.on && !item.source && fromLinkSinceTakeIn(item, read.link)) lines.push({ kind: kind.kind.kind, key: item.key, name: item.name, state: 'removed', ...(item.stagedByPutOnly ? { stagedByPutOnly: true as const } : {}) });
+      if (item.source === entry.id) {
+        const line = lineOf(kind, item.key, item.name, item, 'nothing');
+        const offTools = switchedOff(kind.kind.kind, item.key);
+        if (offTools.length) line.switchedOff = offTools;
+        lines.push(line);
+      } else if (read?.whole && !item.on && !item.source && fromLinkSinceTakeIn(item, read.link)) lines.push({ kind: kind.kind.kind, key: item.key, name: item.name, state: 'removed', ...(item.stagedByPutOnly ? { stagedByPutOnly: true as const } : {}) });
     }
   }
   // Where a plugin that is On is wanted and none of its items is on: why (outsIn; the page looked at each tool's own copies).

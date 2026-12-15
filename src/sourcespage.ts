@@ -1,7 +1,7 @@
 // Sources: the page where a Git link is given as a source for the library, titled on screen as words.ts pageNames says (in
 // the code it stays `sources`; sources.ts, in main, is the engine; the table it follows is library.ts's A SOURCE).
 // One field takes the link; Look reads it and shows, item by item, what Add would do and what it won't bring in and why,
-// before anything is kept; Add and Sync bring each item into Central Knot, Off, with Turn them on on their band for several,
+// before anything is kept; Add and Sync bring each new item into Central Knot, Off, with Turn them on on their band for several,
 // or Turn <name> on for one in a mixed result, and Turn it on on every In Central Knot, Off (`nothing` / `same`) and removed
 // line, all through `turnItemsOn`, which checks live state at the press and sends the Library's own click (`matrix.ts turnOnRow`),
 // forecasting an ended profile before the press (`matrix.ts endsOnHover`). Each source has a row: its link, what it brought (On or Off),
@@ -31,9 +31,10 @@ import { lineDiff, type Line } from './diff.ts';
 import { diffView, legend } from './editparts.ts';
 import { bandMark, itemFile, keptFile, lookFile, pagePlace, placePanel, setFile, type FileMark } from './filepanel.ts';
 import { dayAndTime, groupBy, plural } from './model.ts';
+import { pagePlatform } from './machine.ts';
 import { turnedWords, turnTail } from './selection.ts';
 import { linkLabel } from './sourcelink.ts';
-import { andList, fewNames, kindNouns, orList, pageNames, rowNames, rowNouns, toolsPhrase, toPluginsLabel, turnIt } from './words.ts';
+import { andList, fewNames, kindNouns, orList, pageNames, rowNames, rowNouns, toolsPhrase, toPluginsLabel, turnIt, withMacGitSetup } from './words.ts';
 import { endsOnHover, openKind, outcomeBand, turnOffRow, turnOnRow } from './matrix.ts';
 import { sourceFrom, sourcesHere } from './origins.ts';
 import { pageOfPart } from './pluginstatus.ts';
@@ -154,8 +155,8 @@ const withLookBusy = (message: string, work: () => Promise<void>, readsOnly = fa
   return busy(message, async () => { try { await work(); } finally { lookBusy = false; } }, { readsOnly });
 };
 
-const look = () => withLookBusy('Reading the link…', async () => {
-  sources.preview = await api().previewSource(sources.draft, state.home!.home);
+const look = (link = sources.draft) => withLookBusy('Reading the link…', async () => {
+  sources.preview = await api().previewSource(link, state.home!.home);
   sources.problem = sources.retryUndo = undefined;
   clearLookFileLists();
   if (!('token' in sources.preview)) announce(sources.preview.refused, true);
@@ -492,14 +493,13 @@ function mergeWords(kind: ItemKind, name: string, merge: MergeDone, into: Harnes
 // ---------- Words ----------
 
 const LINK_INFO = 'Any link to a repository, branch, folder or file; owner/repo or a git clone address works too. Uses this computer’s git sign-in.';
-const ADD_INFO = 'Each comes into Central Knot Off, in no tool, until you turn it on. Nothing is ever written to the source.';
+const ADD_INFO = 'New items come into Central Knot Off, in no tool, until you turn them on. Nothing is ever written to the source.';
 const SYNC_INFO = `Syncs from the link now, and once a day while Automatic sync is on: changed items update unless changed here; removed ones turn off, with ${turnIt(true)} to put them back.`;
 const WAIT_INFO = [
   'Merge: puts the source’s changes into yours and keeps yours as a version (with Undo), or changes nothing and names what clashes.',
   'Replace mine: takes the source’s version and keeps yours as a version (with Undo).',
   'Keep mine: leaves yours current and keeps the source’s as a version (with Undo); waits again only if the source changes further.',
 ] as const;
-const EMPTY_INFO = 'A link that skills, agents and MCP servers are read from. Each arrives Off.';
 const NOT_COMING_INFO = 'A whole plugin installs only from a marketplace that lists it.';
 
 /**
@@ -666,8 +666,15 @@ function previewPanel(preview: SourcePreview) {
     sources.preview = undefined; sources.draft = ''; clearLookFileLists(); closeLookFile(); rerender();
     document.getElementById('source-link')?.focus();
   } });
-  if (!('token' in preview)) return h('div.source-preview', { id: 'source-preview', role: 'region', 'aria-label': 'What the link holds' },
-    sayLine('circle-alert', 'tone-danger', preview.refused), h('div.source-preview-actions', {}, cancel));
+  if (!('token' in preview)) {
+    const retry = preview.retryable ? button({
+      variant: 'outline', size: 'small', icon: 'refresh-cw', label: 'Try again', id: 'source-preview-retry',
+      disabled: !!acting() || !state.home?.sync.access.allowed,
+      onclick: () => { void look(preview.link); },
+    }) : null;
+    return h('div.source-preview', { id: 'source-preview', role: 'region', 'aria-label': 'What the link holds' },
+      sayLine('circle-alert', 'tone-danger', preview.refused), h('div.source-preview-actions', {}, retry, cancel));
+  }
   if (preview.toPlugins) return handOffPanel(preview, preview.toPlugins, cancel);
   const label = linkLabel(preview.link), coming = preview.names.filter(name => name.state === 'make' || name.state === 'link');
   const allowed = !preview.refused && !!state.home?.sync.access.allowed;
@@ -690,12 +697,16 @@ function previewPanel(preview: SourcePreview) {
 function addForm(allowed: boolean) {
   const ready = () => !acting() && allowed && !!sources.draft.trim();
   const go = () => { if (ready()) void look(); };
+  const kinds = broughtNames() || 'items';
   return h('section.source-add', { 'aria-labelledby': 'source-add-title' },
-    h('h2.eyebrow', { id: 'source-add-title' }, 'Add a source'),
+    h('div.source-add-head', {},
+      h('h2.eyebrow', { id: 'source-add-title' }, 'Add a source'),
+      h('p.source-lead', { id: 'source-lead' },
+        `Reads ${kinds} from a Git link without writing to it. New items arrive Off.`)),
     h('div.source-field', { 'data-info-block': true },
       h('div.source-label-row', {},
         h('label.market-add-label', { for: 'source-link' }, 'GitHub or GitLab link'),
-        infoMark('source-link-info', 'GitHub or GitLab link', LINK_INFO)),
+        infoMark('source-link-info', 'GitHub or GitLab link', withMacGitSetup(LINK_INFO, pagePlatform(navigator.userAgent) === 'darwin'))),
       h('div.source-field-row', {},
         h('input.market-add-input', { id: 'source-link', type: 'text', placeholder: 'github.com/owner/repo, or a link to a folder or a file in it', value: sources.draft, spellcheck: 'false', autocomplete: 'off',
           disabled: !!acting() || !allowed, 'aria-describedby': infoCardId('source-link-info'),
@@ -786,5 +797,5 @@ export function sourcesPage(): HTMLElement {
       view.sources.length ? h('section.source-list', { 'aria-labelledby': 'source-list-title' },
         h('h2.eyebrow', { id: 'source-list-title' }, `Sources · ${view.sources.length}`),
         h('ul.source-rows', {}, rows))
-        : h('p.source-empty', { 'data-info-block': true }, h('strong', {}, 'No sources yet'), infoMark('source-empty-info', 'No sources yet', EMPTY_INFO))));
+        : h('p.source-empty', { id: 'source-empty' }, h('strong', {}, 'No sources yet'))));
 }

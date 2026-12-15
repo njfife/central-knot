@@ -190,7 +190,7 @@ export function owedTo(entry: Pick<PluginEntry, 'on' | 'except'> | undefined, to
  * Which way a click on a plugin goes: On, Add and a tool's box ticked (`let-in`) put it in; Off, a box unticked (`keep-out`), Uninstall
  * and Off from a tool's own page (`tool-off`) take it out.
  */
-export const clickGoes = (what: PluginTurn): 'in' | 'out' => (what === 'on' || what === 'add' || what === 'let-in' ? 'in' : 'out');
+export const clickGoes = (what: PluginTurn): 'in' | 'out' => (what === 'on' || what === 'add' || what === 'let-in' || what === 'place-items' ? 'in' : 'out');
 /**
  * What a click runs in one tool: what the table owes there, only where it goes the click's way (On never turns off,
  * Off never turns on or installs). A copy off there is turned on by On and a tick only: Add leaves what he turned off himself.

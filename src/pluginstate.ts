@@ -48,7 +48,7 @@ import type { PluginEntry } from './pluginrecord.ts';
 import { readInTurn, readInto, type Read } from './reads.ts';
 import type { HarnessId, InstalledPlugin, MarketplaceView, PartKind, PartRef, PluginDetail, PluginScope, PluginTurn, PluginTurnResult, PluginView, PluginsView, TakeApartConfirm, YourName } from './types.ts';
 import { sameSource } from './values.ts';
-import { andList, toolNames } from './words.ts';
+import { andList, isGitSetupProblem, toolNames } from './words.ts';
 
 const api = () => window.centralKnot;
 
@@ -74,6 +74,7 @@ const startNav = (): { source?: string; tab: MarketTab; plugin?: string; find: s
 
 const runs = new Map<RunPlace, LastRun>();
 const problems = new Map<RunPlace, string>();
+const retryAdds = new Map<RunPlace, string>();
 
 /** The single open inline parts fold on the marketplaces list (pluginspage.ts), with button ids to restore focus on Escape. */
 export interface PluginFold {
@@ -147,7 +148,7 @@ export function resetMarket(): void {
   viewLocal = false;
   clickedLast = undefined;
   results = [];
-  resetPageData(market.read); runs.clear(); problems.clear(); market.working = undefined; market.addOpen = false; market.asking = undefined; market.fold = undefined; market.select = undefined;
+  resetPageData(market.read); runs.clear(); problems.clear(); retryAdds.clear(); market.working = undefined; market.addOpen = false; market.asking = undefined; market.fold = undefined; market.select = undefined;
   market.readmes.clear(); forgetDetails(); market.opened.clear(); market.nav = startNav();
   market.installed = false; market.installedFind = ''; market.skillResult = undefined; market.scope = undefined; market.review = undefined;
 }
@@ -205,6 +206,7 @@ const showsPluginsResult = (place?: RunPlace) => {
   return place !== undefined ? here === place : !!here;
 };
 const setProblem = (text: string | undefined, place: RunPlace = placeNow()) => {
+  retryAdds.delete(place);
   if (text) problems.set(place, text);
   else problems.delete(place);
 };
@@ -212,6 +214,8 @@ const setRun = (run: LastRun | undefined, place: RunPlace = run?.place ?? placeN
   if (run) runs.set(place, { ...run, place });
   else runs.delete(place);
 };
+/** The marketplace source whose failed Add can be retried in place (e.g. after accepting the Xcode license). */
+export const retryAddSource = (place: RunPlace = placeNow()): string | undefined => retryAdds.get(place);
 
 const outcomeAtPlace = (outcome: Outcome | undefined): boolean => !!outcome && !!pluginsResultPlace() && outcomeOnPage(outcome);
 
@@ -507,7 +511,12 @@ export async function readPlugins(fresh = false, readId?: number, local = false)
     viewLocal = local;
     // Refresh all reads every README and every plugin's files again, and tries again those that couldn't be read (see
     // markDetailsStale); a folder marketplace is read from disk every time, so its README may have changed.
-    if (fresh) { market.readmes.clear(); forgetDetails(); }
+    if (fresh) {
+      market.readmes.clear(); forgetDetails();
+      if (market.view?.marketplaces.some(entry => entry.kind === 'git' && !entry.problem)) {
+        for (const [place, text] of [...problems]) if (isGitSetupProblem(text)) setProblem(undefined, place);
+      }
+    }
     else for (const entry of market.view?.marketplaces ?? []) if (entry.kind === 'folder') market.readmes.delete(entry.source);
     if (!local) settleView();
   }
@@ -548,6 +557,8 @@ export const addMarketplace = (source: string) => {
   return act('adding', async () => {
     const result = await api().addMarketplace(source);
     setProblem(result.problem, place);
+    if (result.problem && result.retryable) retryAdds.set(place, source);
+    else retryAdds.delete(place);
     if (result.problem) { showView(result.view); announce(result.problem); return; }
     const added = result.view?.marketplaces.find(entry => entry.source === result.source);
     market.draftSource = '';
@@ -931,27 +942,41 @@ export function turnPlugin(entry: MarketplaceView, plugin: string, what: PluginT
   const run = runAt(place === 'plugins' ? 'plugins' : `plugins:${place}`), home = app.home!.home;
   if (!clickList.turns.some(turn => turn.run === run)) { setProblem(undefined, place); clearNotice(); }
   const onlyRun: OnlyRun | undefined = only && tool ? { ...only, tool } : undefined;
-  const click: PluginClick = { state: 'waiting', run, place, work: () => runClick(click, home), ended: runEnded, source: entry.source, plugin, what, tool, ...(scope ? { scope } : {}), ...(also ? { also } : {}), ...(onlyRun ? { only: onlyRun } : {}), said: aimWords(what, tool, onlyRun) };
+  const click: PluginClick = { state: 'waiting', run, place, work: () => runClick(click, home), ended: runEnded, source: entry.source, plugin, what, tool, ...(scope ? { scope } : {}), ...(also ? { also } : {}), ...(onlyRun ? { only: onlyRun } : {}), said: aimWords(what, tool, onlyRun, scope) };
   // Its row is pinned where it is on the list (itemrow.ts Pinned), until another list or none is drawn, or Refresh (app.ts pinnedRows).
   if (market.view) pin(pinnedPlugins(entry), plugin, pluginPlace(market.view, entry, plugin));
   // The control clicked waits until it is read back; Add gives way to the switch then. The focus goes back to it at the
   // list's end if nothing else took it; after Uninstall…, whose control goes with the copy, to the result's Undo (pluginspage.ts undoButton).
+  const activeId = document.activeElement?.id;
+  const batchTurn = what === 'place-items' || what === 'remove-items';
   clickedLast = what === 'uninstall' || onBand(place)
     ? { place, id: 'plugins-undo' }
     : isHarnessPlugins(place)
       ? { place, harness: { source: entry.source, plugin } }
-      : { place, id: onlyRun?.switchId ?? document.activeElement?.id?.replace(/^padd/, 'pswitch'), fallbackId: onlyRun?.fallbackId, plugin: onlyRun ? { source: entry.source, plugin } : undefined };
+      : {
+        place,
+        id: onlyRun?.switchId ?? activeId?.replace(/^padd/, 'pswitch'),
+        fallbackId: onlyRun?.fallbackId ?? (batchTurn ? 'plugins-undo' : undefined),
+        plugin: onlyRun || (batchTurn && market.nav.plugin === plugin) ? { source: entry.source, plugin } : undefined,
+      };
   join(click);
   rerender();
 }
 let clickedLast: { place: RunPlace; id?: string; fallbackId?: string; plugin?: { source: string; plugin: string }; harness?: { source: string; plugin: string } } | undefined;
 
 /** What a row says of its click while it waits and while it runs: a tool's box names its tool ("Waiting to install in Codex"). */
-function aimWords(what: PluginTurn, tool?: HarnessId, only?: OnlyRun): PluginClick['said'] {
+function aimWords(what: PluginTurn, tool?: HarnessId, only?: OnlyRun, scope?: PluginScope): PluginClick['said'] {
   if (only) return { waiting: `Waiting to put ${only.name} in ${toolNames[only.tool]}`, running: `Putting ${only.name} in ${toolNames[only.tool]}…` };
-  const name = tool ? ` ${toolNames[tool]}` : '';
-  const [to, doing] = { on: ['turn on', 'Turning on'], off: ['turn off', 'Turning off'], add: ['add', 'Adding'], 'keep-out': ['turn off in', 'Turning off in'], 'let-in': ['turn on in', 'Turning on in'],
-    uninstall: ['uninstall from', 'Uninstalling from'], 'tool-off': ['turn off in', 'Turning off in'], 'take-apart': ['take apart in', 'Taking apart in'] }[what];
+  const targetNames = tool ? toolNames[tool] : Array.isArray(scope) && (what === 'place-items' || what === 'remove-items') ? andList(scope.map(each => toolNames[each])) : '';
+  const name = targetNames ? ` ${targetNames}` : '';
+  const [to, doing] = {
+    on: ['turn on', 'Turning on'], off: ['turn off', 'Turning off'], add: ['add', 'Adding'],
+    'keep-out': ['turn off in', 'Turning off in'], 'let-in': ['turn on in', 'Turning on in'],
+    uninstall: ['uninstall from', 'Uninstalling from'], 'tool-off': ['turn off in', 'Turning off in'],
+    'take-apart': ['take apart in', 'Taking apart in'],
+    'place-items': ['put compatible items in', 'Putting compatible items in'],
+    'remove-items': ['remove individual items from', 'Removing individual items from'],
+  }[what];
   return { waiting: `Waiting to ${to}${name}`, running: `${doing}${name}…` };
 }
 
@@ -1031,7 +1056,8 @@ async function runClick(click: PluginClick, home: string): Promise<void> {
   const before = profilesBefore();
   click.run.before ??= before;
   const view = market.view;
-  market.working = { source: click.source, plugin: click.plugin, tools: click.tool ? [click.tool] : view?.tools ?? [] };
+  const workingTools = click.tool ? [click.tool] : Array.isArray(click.scope) && (click.what === 'place-items' || click.what === 'remove-items') ? click.scope : view?.tools ?? [];
+  market.working = { source: click.source, plugin: click.plugin, tools: workingTools };
   rerender();
   const onlyArg = click.only ? { kind: click.only.kind, key: click.only.key } : undefined;
   const pendingTurn = click.scope ? api().turnPlugin(click.source, click.plugin, click.what, click.tool, home, onlyArg, undefined, click.scope)
@@ -1052,12 +1078,12 @@ async function runClick(click: PluginClick, home: string): Promise<void> {
   const prev = runs.get(click.place);
   // Retire earlier results for this plugin only once this act actually changed something; a refusal leaves other places' Undo intact.
   if (changed || hasBack || recorded) retire(click.plugin, { source: click.source });
-  const keptTurn = !changed && !hasBack && !recorded && (refused || !!only) && prev && !prev.undo && prev.home === home && prev.turn?.back.length ? prev.turn : undefined;
+  const isBatchNoOp = click.what === 'place-items' || click.what === 'remove-items';
+  const keptTurn = !changed && !hasBack && !recorded && (refused || !!only || isBatchNoOp) && prev && !prev.undo && prev.home === home && prev.turn?.back.length ? prev.turn : undefined;
   const madeTurn = !keptTurn && hasTurn ? { source: click.source, plugin: click.plugin, before: result.before ?? null, back: result.back!, ...(only ? { only } : {}) } : undefined;
   if (madeTurn) turnMeta.set(madeTurn, { click, tool: click.tool, libPrep: !only && hasLibPrepOnly(result.done, result.back!), madeDone: result.done });
-  // Save a destinations-only change through the existing record-only Undo path. There may be no
-  // file action when the selection only changes what future tools should receive.
-  const onlyRecord = click.scope && recorded && !hasBack && !changed && madeTurn;
+  // Save a destinations-only change through the existing record-only Undo path (only for Sync to all / Only in `on`).
+  const onlyRecord = click.what === 'on' && click.scope && recorded && !hasBack && !changed && madeTurn;
   const turn = onlyRecord ? { turns: [onlyRecord], recordLines: [{ source: click.source, plugin: click.plugin,
     ok: true, text: 'destinations saved', short: 'destinations saved' }] }
     : keptTurn ? { turn: keptTurn } : madeTurn ? { turn: madeTurn } : {};
@@ -1361,7 +1387,7 @@ export const overRun = (outcome: Outcome | undefined): boolean => outcomeAtPlace
 /** Whether `outcome` renders in the header in place of `market.lastRun` (shared by pluginspage.ts and pluginparts.ts). */
 export const outcomeReplacesRun = (outcome: Outcome | undefined): boolean =>
   overRun(outcome) && (!outcome!.act || !!outcome!.rows?.length || !!outcome!.band);
-const clearRun = (place: RunPlace = placeNow()) => { runs.delete(place); problems.delete(place); };
+const clearRun = (place: RunPlace = placeNow()) => { runs.delete(place); problems.delete(place); retryAdds.delete(place); };
 /** Whether `place`'s run is said in the header with no problem line and no notes: the one that goes when he leaves it or reads again. */
 const cleanInHeader = (place: RunPlace): boolean => {
   const last = runs.get(place);

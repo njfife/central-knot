@@ -110,7 +110,7 @@ export function latestSync(base: BaseView, files: InstructionFile[]) {
 
 let previewing: string | undefined;
 /** The untouched textarea follows live reads. The first keystroke creates a regular BaseEdit. */
-export function sharedEditor(files: InstructionFile[], base: BaseView, locked: boolean, blocked: boolean) {
+export function sharedEditor(files: InstructionFile[], base: BaseView, locked: boolean, blocked: boolean, onDirtyChange?: (dirty: boolean) => void) {
   const targets = files.filter(file => chosen(file, base));
   const available = targets.filter(file => !file.blocked);
   const draft: BaseEdit = state.baseEdit ?? { text: base.text, tools: sharedTargets(files, base), hash: base.hash, revision: base.revision,
@@ -129,11 +129,13 @@ export function sharedEditor(files: InstructionFile[], base: BaseView, locked: b
     placeholder: 'For example, run the relevant tests before finishing.', value: draft.text, disabled: locked, readonly: blocked,
     oninput: (event: Event) => {
       draft.text = keepLineBreaks(base.text, (event.target as HTMLTextAreaElement).value);
-      state.baseEdit = draft.text === base.text ? undefined : draft;
+      const isDirty = draft.text !== base.text;
+      state.baseEdit = isDirty ? draft : undefined;
       reportInstructionDraft();
       if (draft.confirmDiscard) { draft.confirmDiscard = false; rerender(); return; }
       (document.getElementById('shared-save') as HTMLButtonElement).disabled = !canSave();
-      document.getElementById('shared-discard')?.toggleAttribute('hidden', draft.text === base.text);
+      document.getElementById('shared-discard')?.toggleAttribute('hidden', !isDirty);
+      onDirtyChange?.(baseDraftTyped());
       if (!previewBox.hidden) updatePreview();
     },
     onkeydown: (event: KeyboardEvent) => { if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) { event.preventDefault(); save(); } } });

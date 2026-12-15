@@ -1182,18 +1182,33 @@ button.row-tag-opens:focus-visible { outline: 2px solid var(--focus); outline-of
 }
 
 /* ---------- First setup (firstsetup.ts) ---------- */
-/* The question at the top of the Overview, as wide as the cards under it (Overview, below): its title and words at the reading
-   measure, and its two answers under them. */
-.setup-question { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+/* The question at the top of the Overview, as wide as the cards under it (Overview, below): destinations and defaults, current
+   effects vs. future automation, the two answers always in view, and the optional item review fold below them. */
+.setup-question { display: flex; flex-direction: column; align-items: stretch; gap: 10px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
 /* Balanced, so a question that wraps never leaves its (?) alone on the last line. */
 .setup-title { max-width: var(--measure); font-size: 15px; line-height: 20px; font-weight: 600; text-wrap: balance; }
-.setup-explanation, .setup-text { max-width: var(--measure); font-size: 13px; line-height: 1.5; color: var(--ink-soft); text-wrap: pretty; }
-/* Kept close under the heading and explanation it summarizes, clear of the actions below. */
-.setup-explanation { margin-top: -4px; }
-.setup-breakdown { margin-top: -4px; font-size: 12.5px; line-height: 1.5; color: var(--ink-soft); }
-.setup-breakdown .btn { height: auto; padding: 0 2px; margin: 0 -2px; font-size: inherit; line-height: inherit; vertical-align: baseline; }
 .setup-destinations { margin: 0; font-size: 13px; line-height: 1.6; }
 .setup-destinations .btn { margin-left: 4px; }
+.setup-shared { margin: -4px 0 0; max-width: var(--measure); font-size: 12.5px; line-height: 1.45; color: var(--ink-soft); text-wrap: pretty; }
+.setup-effects { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: color-mix(in oklab, var(--ink) 2.5%, var(--surface)); }
+.setup-effect { display: grid; grid-template-columns: 44px minmax(0, 1fr); align-items: baseline; gap: 4px 10px; font-size: 13px; line-height: 1.5; }
+.setup-effect + .setup-effect { padding-top: 8px; border-top: 1px solid var(--line); }
+.setup-effect-label { margin: 0; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--ink-soft); }
+.setup-effect-body { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.setup-now-text { margin: 0; max-width: var(--measure); color: var(--ink); text-wrap: pretty; }
+.setup-future-text { margin: 0; max-width: var(--measure); color: var(--ink-soft); text-wrap: pretty; }
+.setup-breakdown { margin: 0; font-size: 12.5px; line-height: 1.5; color: var(--ink-soft); }
+.setup-breakdown .btn { height: auto; padding: 0 2px; margin: 0 -2px 0 1px; font-size: inherit; line-height: inherit; vertical-align: baseline; }
+.setup-text { margin: 0; max-width: var(--measure); font-size: 12.5px; line-height: 1.5; color: var(--ink-soft); text-wrap: pretty; }
+.setup-items-fold { padding-top: 8px; border-top: 1px solid var(--line); width: 100%; }
+.setup-items-list { display: flex; flex-direction: column; gap: 10px; padding-top: 8px; }
+.setup-items-group { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.setup-items-head { margin: 0 0 2px; font-size: 11.5px; font-weight: 600; color: var(--ink-soft); }
+.setup-item-row { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px; padding: 4px 0; border-top: 1px solid var(--line); font-size: 12.5px; line-height: 1.4; min-width: 0; }
+.setup-item-name { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; }
+.setup-item-name > .row-file-btn { width: 20px; height: 20px; margin-left: 0; }
+.setup-item-name .item-name { min-width: 0; overflow-wrap: anywhere; }
+.setup-item-meta { font-size: 12px; color: var(--ink-soft); overflow-wrap: anywhere; }
 .setup-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .setup-undo { font-size: 13px; color: var(--ink-soft); }
 /* The walkthrough's band, marked as a copy question is: where it is and its actions on one line; while it asks, the item's copy
@@ -2145,6 +2160,23 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 /* Under the row, only what is there: the click's note, the page's hints, each name of his with no row of its own (with Use the
    plugin's where its take can land), Uninstall's question. */
 .plugin-whole-strip { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 6px 4px 8px; border-bottom: 1px solid var(--line); }
+.plugin-compat-bar { align-self: stretch; display: flex; flex-direction: column; gap: 6px; padding: 8px 12px; border: 1px solid var(--control-line); border-radius: 8px; background: var(--hover); font-size: 12px; line-height: 1.4; min-width: 0; }
+.plugin-compat-head { display: flex; align-items: flex-start; gap: 6px; color: var(--ink); font-weight: 500; min-width: 0; }
+.plugin-compat-head > .icon { flex: none; margin-top: 2px; }
+.plugin-compat-why { min-width: 0; overflow-wrap: anywhere; }
+.plugin-compat-coverage { display: flex; flex-wrap: wrap; gap: 4px 16px; color: var(--ink-soft); }
+.plugin-compat-tool { min-width: 0; overflow-wrap: anywhere; }
+.plugin-compat-tool > strong { color: var(--ink); font-weight: 500; }
+.plugin-compat-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+.plugin-compat-actions > .btn { max-width: 100%; height: auto; min-height: 26px; padding: 3px 9px; white-space: normal; overflow-wrap: anywhere; text-align: left; }
+.plugin-compat-actions > .btn.micro { min-height: 22px; padding: 2px 4px; }
+.plugin-compat-details { display: flex; flex-direction: column; gap: 6px; padding-top: 6px; border-top: 1px solid var(--line); color: var(--ink-soft); }
+.plugin-compat-detail-tool { display: flex; flex-direction: column; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.plugin-compat-detail-tool > strong { color: var(--ink); font-weight: 600; }
+.plugin-compat-detail-skip { color: var(--warning); }
+.plugin-compat-detail-note { font-size: 11.5px; color: var(--ink-soft); }
+.plugin-compat-note { font-size: 12px; color: var(--ink-soft); overflow-wrap: anywhere; }
+#plugins-compat-place-result { flex: none; white-space: nowrap; }
 .plugin-whole-yours { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; max-width: 100%; margin: 0; font-size: 12px; color: var(--ink-soft); }
 .plugin-whole-yours > .btn { max-width: 100%; height: auto; min-height: 26px; padding: 2px 8px; white-space: normal; overflow-wrap: anywhere; text-align: left; }
 /* The plugin's parts and What works where sit beside the README from about 1100px of page; below that, one above the other. */
@@ -2194,7 +2226,7 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .plugin-part-body { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; max-width: var(--measure); }
 /* What a hook or server runs is no prose: it takes the row's width. */
 .plugin-part-body:has(> .plugin-part-what.mono) { max-width: none; }
-.plugin-part-what { margin: 0; font-size: 12.5px; color: var(--ink-soft); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.plugin-part-what { margin: 0; max-width: 100%; font-size: 12.5px; color: var(--ink-soft); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
 .plugin-part-what.expanded, .plugin-parts li.open:not(.plugin-file-doc) .plugin-part-what { display: block; -webkit-line-clamp: unset; overflow: visible; }
 .plugin-part-what.mono { font-family: var(--mono); font-size: 12px; overflow-wrap: anywhere; white-space: pre-wrap; }
 .part-more { all: unset; display: none; cursor: pointer; font-size: 12px; color: var(--accent-ink); }
@@ -2419,6 +2451,14 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .plugin-click.failed { color: var(--warning); }
 .plugin-whole-strip > .plugin-click { font-size: 12px; }
 .plugin-muted { margin: 6px 0 0; font-size: 12.5px; color: var(--ink-soft); }
+.market-page > .band { flex-wrap: wrap; align-items: flex-start; gap: 6px 10px; }
+.market-page > .band > svg { margin-top: 1px; }
+.market-page > .band > .band-text { flex: 1 1 260px; }
+.market-page > .band > .btn { margin-left: auto; }
+.plugin-problem-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin-top: 6px; }
+.plugin-problem-row > .plugin-muted { margin: 0; flex: 0 1 auto; }
+.plugin-problem-row > .btn { flex: none; }
+.plugin-problem-row > .btn.link { height: auto; padding: 0 2px; margin: 0 -2px; }
 .plugin-readme .plugin-readme-body { margin-top: 8px; }
 /* Narrow content: the marketplaces become a strip above the page they open. */
 @container content (width < 880px) {
@@ -2570,12 +2610,65 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .setting-fold-act { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
 .setting-fold-act .btn[aria-expanded="true"] { background: color-mix(in oklab, var(--accent) 14%, var(--surface)); border-color: color-mix(in oklab, var(--accent) 42%, transparent); color: var(--accent-ink); box-shadow: none; }
 .setting-fold-list > :not(.setting-fold-row) { grid-column: 1 / -1; min-width: 0; }
+.setting-plugin-text-failures { display: flex; flex-direction: column; gap: 8px; padding-top: 2px; font-size: 12px; line-height: 17px; }
+.setting-failure-item { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: 8px 10px; border: 1px solid var(--line); border-radius: 7px; background: var(--surface); }
+.setting-failure-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; min-width: 0; }
+.setting-failure-source { color: var(--ink); font-weight: 600; overflow-wrap: anywhere; }
+.setting-failure-ref { font-family: var(--mono); font-size: 11px; color: var(--ink-faint); overflow-wrap: anywhere; }
+.setting-failure-meta { color: var(--ink-soft); overflow-wrap: anywhere; }
+.setting-failure-detail { margin: 0; color: var(--ink); overflow-wrap: anywhere; }
+.setting-failure-op { font-weight: 560; }
+.setting-failure-retry { margin: 0; color: var(--ink-soft); overflow-wrap: anywhere; }
 .setting-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-/* The log under its row (Show log): as tall as its lines, so the page scrolls, never the block; a long line wraps; its text can
-   be selected and copied (the body's is not). */
-.setting-log { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 12px 8px; border-bottom: 1px solid var(--line); }
+/* The log under its row (Show log): Summary view (grouped failures, filters, expandable repos) and Raw log view (as tall as its
+   lines, so the page scrolls, never the block; a long line wraps; its text can be selected and copied). */
+.setting-log { display: flex; flex-direction: column; align-items: stretch; gap: 10px; padding: 12px 8px; border-bottom: 1px solid var(--line); min-width: 0; }
 .setting-log-note { font-size: 12px; line-height: 16px; color: var(--ink-soft); }
-.setting-log > .btn.link { height: auto; padding: 0; }
+.setting-log > .btn.link { align-self: flex-start; height: auto; padding: 0; }
+.log-mode-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; min-width: 0; }
+.log-window-note { font-size: 12px; line-height: 16px; color: var(--ink-soft); min-width: 0; overflow-wrap: anywhere; }
+.log-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
+.log-toolbar .result-count { font-size: 12px; color: var(--ink-soft); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.log-toolbar .result-count:empty { display: none; }
+.log-find { flex: 1 1 200px; min-width: 140px; height: 28px; }
+.log-select { flex: 0 1 auto; min-width: 0; max-width: 100%; }
+.log-select select { max-width: 100%; }
+.log-groups { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.log-group { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--chrome); min-width: 0; }
+.log-group-resolved { background: var(--surface); border-style: dashed; }
+.log-group-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 10px; min-width: 0; }
+.log-group-badges { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+.log-group-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; font-size: 12px; color: var(--ink-soft); font-variant-numeric: tabular-nums; }
+.log-badge { display: inline-flex; align-items: center; gap: 4px; padding: 1px 7px; border-radius: 999px; border: 1px solid var(--line); font-size: 11.5px; line-height: 18px; font-weight: 600; white-space: nowrap; }
+.log-sev-error { color: var(--danger); border-color: color-mix(in oklab, var(--danger) 40%, transparent); }
+.log-sev-warning { color: var(--warning); border-color: color-mix(in oklab, var(--warning) 45%, transparent); }
+.log-status-active { color: var(--danger); border-color: color-mix(in oklab, var(--danger) 35%, transparent); }
+.log-status-partial { color: var(--warning); border-color: color-mix(in oklab, var(--warning) 42%, transparent); }
+.log-status-resolved { color: var(--success); border-color: color-mix(in oklab, var(--success) 40%, transparent); }
+.log-status-neutral { color: var(--ink-soft); border-color: var(--control-line); }
+.log-op { font-size: 11.5px; color: var(--ink-soft); min-width: 0; overflow-wrap: anywhere; }
+.log-time { font-size: 11.5px; color: var(--ink-soft); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.log-group-message { font-size: 12.5px; line-height: 18px; font-weight: 500; color: var(--ink); overflow-wrap: anywhere; user-select: text; }
+.log-group-evidence { font-size: 12px; line-height: 17px; color: var(--ink-soft); overflow-wrap: anywhere; }
+.log-group-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-top: 2px; }
+.log-group-toggle { appearance: none; border: 0; background: transparent; padding: 2px 6px; margin-left: -6px; border-radius: 6px; display: inline-flex; align-items: center; gap: 4px; font: 500 12.5px/18px var(--sans); color: var(--accent-ink); cursor: pointer; text-align: left; }
+.log-group-toggle:hover { background: var(--hover); text-decoration: underline; }
+.log-group-toggle:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.log-group-body { display: flex; flex-direction: column; gap: 6px; padding-top: 6px; border-top: 1px solid var(--line); min-width: 0; }
+.log-repo-list { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.log-repo-row { display: flex; flex-direction: column; gap: 2px; padding: 6px 8px; border-radius: 6px; background: var(--surface); border: 1px solid var(--line); min-width: 0; }
+.log-repo-row:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.log-repo-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 8px; min-width: 0; }
+.log-repo-id { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 6px; min-width: 0; }
+.log-repo-name { font-weight: 600; color: var(--ink); overflow-wrap: anywhere; user-select: text; }
+.log-repo-ref { color: var(--ink-soft); font-size: 11.5px; overflow-wrap: anywhere; user-select: text; }
+.log-repo-plugin { font-size: 11.5px; color: var(--ink-soft); overflow-wrap: anywhere; }
+.log-repo-evidence { font-size: 12px; line-height: 16px; color: var(--ink-soft); overflow-wrap: anywhere; }
+.log-repo-message { font-size: 12px; line-height: 16px; color: var(--ink); overflow-wrap: anywhere; user-select: text; }
+.log-repo-more { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+.log-group-detail { margin: 0; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); font-family: var(--mono); font-size: 11.5px; line-height: 17px; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; cursor: text; }
+.log-empty { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--chrome); }
+.log-empty-text { font-size: 12.5px; color: var(--ink-soft); }
 /* The foot of the shown lines, where a read leaves the page: the times' zone, then the same buttons as the row's, Refresh log first. */
 .setting-log-foot { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
 .setting-log-text { align-self: stretch; min-width: 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--chrome);
@@ -2664,9 +2757,11 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
  */
 .session-strip { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; }
 /* Dedicated hooks page (.hooks-page) and instruction card head folds (.hooks-fold): scoped so pluginpage.ts stays unchanged. */
-.hooks-page .hooks-top { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.hooks-page .hooks-head { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; min-width: 0; }
+.hooks-page .hooks-scope { margin: 0; min-width: 0; max-width: min(var(--measure), 100%); font-size: 12.5px; line-height: 1.5; color: var(--ink); overflow-wrap: anywhere; text-wrap: pretty; }
+.hooks-page .hooks-top { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; max-width: 100%; }
 .hooks-page .hooks-top > .empty { flex: 0 1 auto; min-height: 0; display: inline; padding: 0; text-align: left; color: var(--ink-soft); }
-.hooks-page > #hooks-scroll > .empty { min-height: 0; align-items: flex-start; justify-content: flex-start; padding: 0; text-align: left; color: var(--ink-soft); }
+.hooks-page .hooks-head > .empty, .hooks-page > #hooks-scroll > .empty { min-height: 0; align-items: flex-start; justify-content: flex-start; padding: 0; text-align: left; color: var(--ink-soft); }
 .hooks-page > #hooks-scroll > .session-strip.card { padding: 14px 16px; border-radius: 12px; gap: 8px; }
 .hooks-page .hooks-card-head { display: flex; flex-direction: column; gap: 4px; }
 .hooks-page .hooks-card-title { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
@@ -2761,8 +2856,14 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .base-legend-removed { color: var(--danger, #f85149); }
 .base-legend-added { color: var(--success, #3fb950); }
 .base-explain { margin: 0; font-size: 12.5px; color: var(--ink-soft); max-width: 90ch; }
-/* "or start from:" and its file buttons wrap as one group, so a narrow card never leaves one file alone on the next line. */
-.base-starts { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; min-width: 0; }
+/* Prominent Start from / Replace with bar directly above the shared editor (both initially and after a base exists). */
+.base-starts-bar { display: flex; flex-direction: column; gap: 6px; padding: 9px 11px; border-radius: 8px; border: 1px solid var(--line); min-width: 0; }
+.base-starts-initial { border-color: color-mix(in oklab, var(--accent) 32%, var(--line)); background: color-mix(in oklab, var(--accent) 6%, var(--surface)); }
+.base-starts-replace { border-color: color-mix(in oklab, var(--line) 72%, transparent); background: color-mix(in oklab, var(--hover) 55%, transparent); }
+.base-starts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; min-width: 0; }
+.base-from-btn { gap: 6px; max-width: 100%; }
+.base-from-btn > .btn-label { min-width: 0; overflow-wrap: anywhere; }
+.base-starts-effect { max-width: none; }
 .base-pill-warn { color: var(--ink); border-color: color-mix(in oklab, var(--warning, #d29922) 60%, transparent); }
 .base-columns { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px 24px; align-items: start; }
 .base-column { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
@@ -3650,13 +3751,15 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .page.sources-page > .bands > .band { padding-right: 16px; }
 .sources-scroll { display: flex; flex-direction: column; gap: 24px; padding: 16px calc(16px + var(--overlay-gutter, 0px)) 24px 16px; }
 .sources-scroll > * { flex: none; }
-.source-empty { display: inline-flex; align-items: center; gap: 4px; max-width: 80ch; margin: 0; font-size: 13px; line-height: 20px; color: var(--ink-soft); }
+.source-empty { max-width: var(--measure); min-width: 0; margin: 0; font-size: 13px; line-height: 20px; color: var(--ink-soft); }
 .source-empty strong { color: var(--ink); font-weight: 600; }
 .source-add { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.source-add-head { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.source-lead { max-width: var(--measure); min-width: 0; margin: 0; font-size: 13px; line-height: 20px; color: var(--ink-soft); text-wrap: pretty; }
 .source-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .source-label-row { display: inline-flex; align-items: center; gap: 4px; }
-.source-field-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.source-field-row .market-add-input { flex: 1 1 auto; width: auto; min-width: 0; }
+.source-field-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
+.source-field-row .market-add-input { flex: 1 1 220px; width: auto; min-width: 0; }
 .source-field-row .btn { flex: none; }
 .source-preview { display: flex; flex-direction: column; gap: 10px; padding: 12px 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); box-shadow: var(--lift); min-width: 0; }
 .source-preview-head, .source-row-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; min-width: 0; }
@@ -3708,7 +3811,7 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .source-row-head { align-items: center; justify-content: space-between; }
 .source-row-title { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
 .source-row-title > svg { flex: none; }
-.source-actions { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; flex: none; }
+.source-actions { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; flex: none; max-width: 100%; }
 .source-sync-wrap { display: inline-flex; align-items: center; gap: 2px; }
 .source-confirm { border: 1px solid var(--line); border-radius: 8px; flex-wrap: wrap; }
 .source-confirm .btn { flex: none; height: 24px; padding: 0 10px; }
@@ -3738,6 +3841,17 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .shared-latest[open] summary, .shared-file[open] summary, .shared-preview[open] summary { margin-bottom: 8px; }
 .shared-preview .base-file { margin-left: 10px; overflow-wrap: anywhere; }
 .shared-compare pre, .shared-file pre, .shared-preview pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+/* Short windows (e.g. 860×560): keep Start/Replace discoverable while keeping the first tool card's header and hooks fold in view on arrival. */
+@media (max-height: 600px) {
+  .ins-nav-bar { padding-block: 4px; }
+  #instructions-scroll { padding-top: 8px; gap: 10px; }
+  #instructions-scroll .base-card { padding: 10px 14px; gap: 6px; }
+  #instructions-scroll .base-starts-bar { padding: 6px 10px; gap: 3px; }
+  #instructions-scroll .shared-write { gap: 4px; }
+  #instructions-scroll .shared-write > .ins-text { height: 68px; min-height: 68px; padding: 6px 10px; }
+  #instructions-scroll .shared-write > .ins-actions { margin-top: 0; }
+  #instructions-scroll .ins-tool-cards > .ins-card { padding-top: 10px; }
+}
 /* Installed plugins, update review and the supplier of a skill. Keep all of a source readable at narrow widths. */
 .plugin-bar, .plugin-actions, .plugin-auto-control, .plugin-choices, .plugin-choices label {
   display: flex;
@@ -3758,6 +3872,7 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
   color: var(--ink-soft);
 }
 .plugin-actions .btn, .plugin-review .btn { flex-shrink: 0; }
+.plugin-review .btn[id$="-compat-place"] { max-width: 100%; height: auto; min-height: 26px; white-space: normal; overflow-wrap: anywhere; text-align: left; }
 .plugin-placement { display: inline-flex; gap: 2px 10px; overflow-wrap: anywhere; }
 .plugin-placement .btn { padding: 2px 0; }
 .plugin-choices label { cursor: pointer; padding: 5px 0; gap: 6px; }
