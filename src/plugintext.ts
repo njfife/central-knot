@@ -17,7 +17,7 @@ import { existsSync } from 'node:fs';
 import { lstat, mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { dirname, join, posix, relative } from 'node:path';
 import { searchedFile, searchedParts } from './catalogdetail.ts';
-import { catalogFolder, eachLimited, parseCatalog, runGit, sameSource, sourceKey, whyGitFailed, type RunOptions } from './plugins.ts';
+import { catalogFolder, eachLimited, gitSetupFailure, parseCatalog, runGit, sameSource, sourceKey, whyGitFailed, type RunOptions } from './plugins.ts';
 import { errorCode, writeDurably } from './share.ts';
 import { isFolder, record } from './values.ts';
 import type { CatalogPlugin, PluginContents, PluginTextView } from './types.ts';
@@ -163,6 +163,10 @@ async function listFolder(git: InRepo, commit: string, want: Wanted, folder: str
     laid.blobs.set(name.slice(prefix.length), id!);
     if (mode === '120000') laid.links.add(name.slice(prefix.length));
   }
+  if (listed.code !== 0) {
+    const setup = gitSetupFailure(listed.code, listed.output, 'repository');
+    if (setup) throw new Error(setup.message);
+  }
   // Nothing under it (absent, or a file of that name): no folder there.
   return listed.code === 0 && laid.blobs.size ? laid : `${want.plugin}: its folder is not in the repository at that commit.`;
 }
@@ -301,13 +305,15 @@ async function load(file: string, log: (line: string) => void): Promise<Map<stri
 // ---------- The job ----------
 
 export interface PluginTextJob {
-  /** A home was opened (at launch, or switched to) or the switch turned on: what is under way stops, the listing is asked for again, and a run begins. */
-  restart(): void;
+  /** A home was opened (at launch, or switched to) or the switch turned on: what is under way stops, the listing is asked for again, and a run begins. With `fresh`, waiting repositories are tried at once. */
+  restart(fresh?: boolean): void;
   /**
    * The marketplaces were listed again (marketplaces.ts look): what is outstanding follows, even in a run under way. `fresh` (a
    * Refresh, the four-hour read): each Git catalog was fetched just before, and a repository that failed is tried again at once.
    */
   listed(listing: Listed, fresh: boolean): void;
+  /** Clears backoff waits (keeping each repository’s failure count) and runs immediately while enabled; with `onlyWaiting`, does nothing unless a repository is waiting or a run is active. */
+  retry(onlyWaiting?: boolean): void;
   /** Quit, or the switch turned off: git is stopped, with every process it started; what had finished is saved, the count pushed, and then the promise ends. */
   stop(): Promise<void>;
   /** The count: of the plugins listed that can be read (`of`), those whose kept text was read at the pin now listed (`read`). */
@@ -336,7 +342,7 @@ export function pluginTextJob(host: PluginTextHost): PluginTextJob {
   let kept = new Map<string, PluginText>(), loaded = false;
   /** The listing as last told (`said`), or asked for when a home opened: its catalogs as read (`read`), and once they are (`done`). A newer telling replaces it. */
   let told: { said: Listed; read: Promise<Listing>; done?: Listing } | undefined;
-  let running: Promise<void> | undefined, again = false, cancel = new AbortController(), shown: PluginTextView = { read: 0, of: 0, elsewhere: 0, reading: false, on: host.on() };
+  let running: Promise<void> | undefined, again = false, waitGen = 0, cancel = new AbortController(), shown: PluginTextView = { read: 0, of: 0, elsewhere: 0, reading: false, on: host.on() };
   /** Repositories that failed, by fetch key: when each may be tried again. */
   const waits = new Map<string, { tries: number; until: number }>();
   /** The time, as kept in `readAt`. */
@@ -395,14 +401,15 @@ export function pluginTextJob(host: PluginTextHost): PluginTextJob {
     return [...fetches.values()];
   }
 
-  /** A fetch's result, kept for each plugin still listed with the same `from` as when it was fetched; a failure waits, doubling. */
-  async function keep(fetch: Fetch, got: Fetched, signal: AbortSignal) {
+  /** A fetch's result, kept for each plugin still listed with the same `from` as when it was fetched; a failure waits, doubling (or stays immediately due when a newer retry generation superseded this fetch). */
+  async function keep(fetch: Fetch, got: Fetched, signal: AbortSignal, gen: number) {
     if (signal.aborted) return;
     const problems = 'problem' in got ? [got.problem] : got.problems;
     if (problems.length) {
       const tries = (waits.get(fetch.key)?.tries ?? 0) + 1, wait = Math.min(DAY_MS, RETRY_MS * 2 ** (tries - 1));
-      waits.set(fetch.key, { tries, until: clock() + wait });
-      host.log(`plugin text: ${fetch.url} at ${fetch.at}: ${problems.join(' ')} Tried again in ${Math.round(wait / 60_000)} minutes.`);
+      const superseded = gen < waitGen;
+      waits.set(fetch.key, { tries, until: superseded ? 0 : clock() + wait });
+      host.log(`plugin text: ${fetch.url} at ${fetch.at}: ${problems.join(' ')} ${superseded ? 'Retrying now.' : `Tried again in ${Math.round(wait / 60_000)} minutes.`}`);
     } else waits.delete(fetch.key);
     if ('problem' in got) return;
     const now = await listing();
@@ -415,12 +422,12 @@ export function pluginTextJob(host: PluginTextHost): PluginTextJob {
   }
 
   /** The outstanding fetches, AT_ONCE at a time, each begun only while one of its plugins is still wanted at the same `from`; saved after each AT_ONCE. */
-  async function fetchEach(fetches: Fetch[], signal: AbortSignal) {
+  async function fetchEach(fetches: Fetch[], signal: AbortSignal, gen: number) {
     let finished = 0;
     await eachLimited(fetches, AT_ONCE, async fetch => {
       const now = await listing();
       if (signal.aborted || !fetch.plugins.some(want => now?.wanted.get(want.key)?.from === want.from)) return;
-      await keep(fetch, await fetchRepository(fetch, stage, signal), signal);
+      await keep(fetch, await fetchRepository(fetch, stage, signal), signal, gen);
       if (++finished % AT_ONCE === 0) await save();
     });
   }
@@ -430,12 +437,13 @@ export function pluginTextJob(host: PluginTextHost): PluginTextJob {
     try {
       do {
         again = false;
+        const gen = waitGen;
         if (!told) { const asked = await host.listings(); if (signal.aborted || !asked) return; told ??= telling(asked); }
         const now = await listing();
         if (!now || signal.aborted) return;
         const fetches = settle(now);
         show(true);
-        if (host.on()) await fetchEach(fetches, signal);
+        if (host.on()) await fetchEach(fetches, signal, gen);
         await save();
       } while (again && !signal.aborted);
     } finally { await rm(stage, { recursive: true, force: true }).catch(() => undefined); }
@@ -455,7 +463,13 @@ export function pluginTextJob(host: PluginTextHost): PluginTextJob {
     // Never sooner than a second, nor later than a day (a date far ahead, from a clock set back, then counts no further).
     if (host.on() && next < Infinity) later = setTimeout(start, Math.min(DAY_MS, Math.max(1000, next - clock()))).unref();
   }
+  function wakeWaits() {
+    waitGen += 1;
+    for (const wait of waits.values()) wait.until = 0;
+    clearTimeout(later);
+  }
   function start() {
+    clearTimeout(later);
     if (running) { again = true; return; }
     const signal = (cancel = new AbortController()).signal;
     running = run(signal).catch(error => host.log(`plugin text: stopped: ${error instanceof Error ? error.message : String(error)}`))
@@ -463,14 +477,23 @@ export function pluginTextJob(host: PluginTextHost): PluginTextJob {
   }
 
   return {
-    restart() { told = undefined; if (running) { again = true; cancel.abort(); } else start(); },
+    restart(fresh = false) {
+      if (fresh) wakeWaits(); else clearTimeout(later);
+      told = undefined;
+      if (running) { again = true; cancel.abort(); } else start();
+    },
     listed(next, fresh) {
       // Refresh: every wait is due now; how often each repository failed is kept, so the next wait still doubles.
-      if (fresh) for (const wait of waits.values()) wait.until = 0;
+      if (fresh) wakeWaits();
       const was = told?.said, same = was?.complete === next.complete && was.sources.length === next.sources.length && next.sources.every(source => was.sources.some(other => sameSource(source, other)));
       // The same listing, already read, with no catalog arrived since: nothing new. Told while it is still being read, it is read again.
       if (!fresh && same && told?.done && !catalogArrived()) return;
       told = telling(next);
+      start();
+    },
+    retry(onlyWaiting = false) {
+      if (!host.on() || (onlyWaiting && !waits.size && !running)) return;
+      wakeWaits();
       start();
     },
     stop() { again = false; cancel.abort(); clearTimeout(later); return (running ?? Promise.resolve()).then(() => save()).then(() => show(false)); },

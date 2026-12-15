@@ -37,6 +37,7 @@ const groupMatch = groupArg?.match(/^(\d+)\/(\d+)$/);
 const group = groupMatch ? Number(groupMatch[1]) : undefined;
 const crashRounds = Number(option('--crash-rounds', 6));
 const canWriteRealHome = writesRealHome(process.platform);
+const MAC_GIT_SETUP_CARD = '\nFull Xcode isn’t required: Command Line Tools ("xcode-select --install") work with macOS’s /usr/bin/git. If the selected toolchain uses Xcode, install Xcode from the App Store if needed and accept its agreements in Xcode or with "sudo xcodebuild -license" in Terminal.';
 // The packaged app on Linux is the AppImage, which starts at sign-in from its first open (signin.ts): appImageSignIn.
 const appImageRun = !flag('--electron') && process.platform === 'linux';
 const root = resolve(import.meta.dirname, '..');
@@ -8727,7 +8728,7 @@ async function repoBaseFlow() {
   const BRANCH_GONE_CARD = 'That branch is no longer in the repo. Push puts this computer’s saved commit back as the branch.';
   const PULL_ONLY_CARD = 'Pull brings the repo’s changes into your tools, each with Undo in History. Nothing moves until you click Pull.';
   const PUSH_ONLY_CARD = 'Push commits this computer’s ready Library and base changes to the repo; other files stay as they are. Nothing moves until you click Push.';
-  const URL_INFO_CARD = 'The address you’d give git clone. SSH works too: git@gitlab.com:you/agent-config.git';
+  const URL_INFO_CARD = `The address you’d give git clone. SSH works too: git@gitlab.com:you/agent-config.git${process.platform === 'darwin' ? MAC_GIT_SETUP_CARD : ''}`;
   const SIGN_IN_NOTE = 'Uses this computer’s git sign-in (HTTPS or SSH); never asks for a password or token.';
   const CONNECT_SCOPE = 'Connect makes a local copy and changes nothing in the repo or your tools. You choose when to Pull or Push.';
   const LIBRARY_NOTE = 'Only Library skills, MCP servers and agents (On or Off, excluding plugin items) and base instructions go to the repo. Push skips items it can’t read or copy and leaves their repo copies as they are.';
@@ -9103,7 +9104,7 @@ async function sourcesFlow() {
   await fullSize(a);
   await a.click('#nav-plugins');
   same('the Plugins page’s title says Plugins', await a.text('.page-title'), 'Plugins');
-  const LINK_CARD = 'Any link to a repository, branch, folder or file; owner/repo or a git clone address works too. Uses this computer’s git sign-in.';
+  const LINK_CARD = `Any link to a repository, branch, folder or file; owner/repo or a git clone address works too. Uses this computer’s git sign-in.${process.platform === 'darwin' ? MAC_GIT_SETUP_CARD : ''}`;
   const ADD_CARD = 'New items come into Central Knot Off, in no tool, until you turn them on. Nothing is ever written to the source.';
   const SYNC_CARD = 'Syncs from the link now, and once a day while Automatic sync is on: changed items update unless changed here; removed ones turn off, with Turn it on to put them back.';
   const WAIT_CARD = 'Merge: puts the source’s changes into yours and keeps yours as a version (with Undo), or changes nothing and names what clashes.\nReplace mine: takes the source’s version and keeps yours as a version (with Undo).\nKeep mine: leaves yours current and keeps the source’s as a version (with Undo); waits again only if the source changes further.';
@@ -44679,11 +44680,258 @@ async function destinationsFlow() {
   } finally { await a.quit(); }
 }
 
+/**
+ * Retest item 4: simulated macOS Xcode-license-blocked git shim across Library sources preview, Plugin marketplaces
+ * read/add/remote detail, Harnesses Plugins tab, and Git repo connect, followed by simulated license acceptance and
+ * immediate in-place retry without restarting Central Knot.
+ */
+async function gitXcodeFlow() {
+  if (process.platform === 'win32') { console.log('gitXcode: skipped on win32'); return; }
+  const whichGit = spawnSync('which', ['git'], { encoding: 'utf8' });
+  const realGit = whichGit.status === 0 ? whichGit.stdout.trim() : '';
+  if (!realGit) { console.log('gitXcode: skipped, no git on this machine'); return; }
+  const git = (cwd, ...rest) => spawnSync(realGit, ['-C', cwd, '-c', 'user.name=Tester', '-c', 'user.email=tester@example.com', '-c', 'commit.gpgsign=false', ...rest], { encoding: 'utf8' });
+  const commit = (dir, files) => {
+    for (const [path, text] of Object.entries(files)) {
+      mkdirSync(join(dir, path, '..'), { recursive: true });
+      writeFileSync(join(dir, path), text);
+    }
+    git(dir, 'add', '--all');
+    git(dir, 'commit', '--quiet', '-m', 'init');
+  };
+  const base = join(scratch, 'git-xcode');
+  const hosts = join(base, 'hosts');
+  const helloRepo = join(hosts, 'github.com/team/hello.git');
+  const remoteKitRepo = join(hosts, 'github.com/team/remote-kit.git');
+  const marketRepo = join(hosts, 'github.com/team/market.git');
+  const extraMarketRepo = join(hosts, 'github.com/team/extra-market.git');
+  for (const dir of [helloRepo, remoteKitRepo, marketRepo, extraMarketRepo]) {
+    mkdirSync(dir, { recursive: true });
+    spawnSync(realGit, ['init', '--quiet', '--initial-branch=main', dir]);
+  }
+  commit(helloRepo, { 'skills/hello/SKILL.md': '---\nname: hello\ndescription: Say hello.\n---\n# Hello\n' });
+  commit(remoteKitRepo, { 'skills/remote-skill/SKILL.md': '---\nname: remote-skill\ndescription: Remote plugin skill.\n---\n# Remote\n' });
+  commit(marketRepo, {
+    '.claude-plugin/marketplace.json': JSON.stringify({
+      name: 'team-tools',
+      plugins: [
+        { name: 'kit', description: 'Inline team kit.', source: './plugins/kit' },
+        { name: 'remote-kit', description: 'Remote kit plugin.', source: { source: 'url', url: 'https://github.com/team/remote-kit.git' } },
+      ],
+    }),
+    'plugins/kit/.claude-plugin/plugin.json': '{"name":"kit"}',
+    'plugins/kit/skills/notes/SKILL.md': '---\nname: notes\ndescription: Notes.\n---\n# Notes\n',
+  });
+  commit(extraMarketRepo, {
+    '.claude-plugin/marketplace.json': JSON.stringify({
+      name: 'extra-tools',
+      plugins: [{ name: 'bonus', description: 'Extra kit.', source: './plugins/bonus' }],
+    }),
+    'plugins/bonus/.claude-plugin/plugin.json': '{"name":"bonus"}',
+    'plugins/bonus/skills/extra/SKILL.md': '---\nname: extra\ndescription: Extra.\n---\n# Extra\n',
+  });
+
+  // Toggleable fake git shim: exits 69 with Apple's real Xcode license stderr until `marker` exists;
+  // `remote-kit` is gated separately by `markerRemote` so REMOTE_READ_AHEAD cannot prematurely cache it before step 5c.
+  const shimDir = join(base, 'bin'), marker = join(base, 'accepted'), markerRemote = join(base, 'accepted-remote');
+  mkdirSync(shimDir, { recursive: true });
+  const appleMsg = "You have not agreed to the Xcode license agreements. Please run 'sudo xcodebuild -license' from within a Terminal window to review and agree to the Xcode and Apple SDKs license.";
+  writeFileSync(join(shimDir, 'git'), `#!/bin/sh
+case "$*" in
+  *remote-kit*)
+    if [ ! -f '${markerRemote}' ]; then
+      printf '%s\\n' '${appleMsg.replace(/'/g, "'\\''")}' >&2
+      exit 69
+    fi
+    ;;
+esac
+if [ ! -f '${marker}' ]; then
+  printf '%s\\n' '${appleMsg.replace(/'/g, "'\\''")}' >&2
+  exit 69
+fi
+exec '${realGit}' "$@"
+`, { mode: 0o755 });
+
+  const home = join(base, 'home'), realHome = join(base, 'real'), data = join(base, 'data');
+  for (const root of ['.claude/skills', '.copilot/skills', '.codex/skills']) mkdirSync(join(home, root), { recursive: true });
+  toolClis(realHome);
+  mkdirSync(data, { recursive: true });
+  writeFileSync(join(data, 'app-settings.json'), JSON.stringify({ home: { mode: 'custom', path: home } }));
+  writeFileSync(join(data, 'marketplaces.json'), JSON.stringify(['https://github.com/team/market.git']));
+
+  const a = await launch(data, [], realHome, {
+    PATH: `${shimDir}:${join(scratch, 'bin')}:/usr/bin:/bin`,
+    GIT_CONFIG_COUNT: '1',
+    GIT_CONFIG_KEY_0: `url.file://${join(hosts, 'github.com')}/.insteadOf`,
+    GIT_CONFIG_VALUE_0: 'https://github.com/',
+  });
+  const must = async (label, test, ms = 15000) => {
+    const end = Date.now() + ms;
+    while (Date.now() < end) { if (await test()) return; await wait(100); }
+    check(`timed out waiting for ${label}`, false);
+    throw new Error(`Timed out waiting for ${label}`);
+  };
+  const setInput = async (selector, value) => a.run(`(() => { const el = document.querySelector(${JSON.stringify(selector)}); if (!el) return false; el.value = ${JSON.stringify(value)}; el.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
+  const controlFits = async (selector) => a.run(`(() => {
+    const el = document.querySelector(${JSON.stringify(selector)});
+    if (!el) return { ok: false, why: 'missing' };
+    const r = el.getBoundingClientRect();
+    const ok = r.width > 20 && r.height >= 16 && r.left >= 0 && r.right <= window.innerWidth + 1 && el.scrollWidth <= el.clientWidth + 1;
+    return { ok, w: Math.round(r.width), h: Math.round(r.height), right: Math.round(r.right), vw: window.innerWidth };
+  })()`);
+  const captureMatrix = async (prefix, controlSelector) => {
+    for (const [size, label] of [[SMALLEST, '860'], [[1280, 800], '1280'], [[1316, 819], '1316']]) {
+      for (const theme of ['dark', 'light']) {
+        await sizeTo(a, ...size);
+        await a.run(`window.centralKnot.setAppearance(${JSON.stringify(theme)})`);
+        await wait(90);
+        if (controlSelector) {
+          const fit = await controlFits(controlSelector);
+          check(`${prefix}: ${controlSelector} fits at ${label} ${theme}`, fit.ok, JSON.stringify(fit));
+        }
+        if (shots) await a.shot(`${prefix}-${label}-${theme}`);
+      }
+    }
+    await a.run(`window.centralKnot.setAppearance('system')`);
+    await wait(80);
+    await fullSize(a);
+  };
+
+  try {
+    // 1. Library sources: blocked preview shows actionable Xcode license guidance + Try again beside Cancel.
+    await a.click('#nav-sources');
+    await must('#source-link', () => a.exists('#source-link'));
+    await setInput('#source-link', 'https://github.com/team/hello');
+    await a.click('#source-look');
+    await must('#source-preview-retry', () => a.exists('#source-preview-retry'));
+    const srcBlocked = await a.text('#source-preview') ?? '';
+    check('blocked Library sources preview shows concise Xcode license guidance without system-wide switch advice',
+      srcBlocked.includes('sudo xcodebuild -license') && srcBlocked.includes('Full Xcode isn’t universally required') && !srcBlocked.includes('xcode-select --switch'), srcBlocked);
+    await captureMatrix('git-xcode-sources-blocked', '#source-preview-retry');
+
+    // 2. Plugins: pre-listed marketplace failure shows guidance + #market-retry-0 ("Read again"); failed Add shows #plugins-problem-retry ("Try adding again").
+    await a.click('#nav-plugins');
+    await must('#market-retry-0', () => a.exists('#market-retry-0'));
+    const mktBlocked = await a.text('.market-page .band') ?? '';
+    check('blocked Plugin marketplace read shows Xcode license guidance beside #market-retry-0 (Read again)',
+      mktBlocked.includes('sudo xcodebuild -license') && mktBlocked.includes('Full Xcode isn’t universally required')
+      && ((await a.text('#market-retry-0')) ?? '').trim() === 'Read again', mktBlocked);
+    await captureMatrix('git-xcode-plugins-blocked', '#market-retry-0');
+
+    await a.click('#open-add-marketplace');
+    await must('#marketplace-source', () => a.exists('#marketplace-source'));
+    await setInput('#marketplace-source', 'team/extra-market');
+    await a.click('#add-marketplace');
+    await must('#plugins-problem-retry', () => a.exists('#plugins-problem-retry'));
+    const addBlocked = await a.text('.header-result') ?? '';
+    const addRetryTitle = await a.run(`document.getElementById('plugins-problem-retry')?.title ?? ''`);
+    check('blocked Add marketplace shows Xcode license guidance and named #plugins-problem-retry (Try adding again)',
+      addBlocked.includes('sudo xcodebuild -license') && ((await a.text('#plugins-problem-retry')) ?? '').trim() === 'Try adding again'
+      && addRetryTitle.includes('team/extra-market'), `${addRetryTitle} | ${addBlocked}`);
+    if (shots) {
+      await shotAt(a, 'git-xcode-plugins-add-blocked-1280-dark', [1280, 800], 'dark');
+      await shotAt(a, 'git-xcode-plugins-add-blocked-860-light', SMALLEST, 'light');
+    }
+
+    // 3. Harnesses -> Claude Code -> Plugins tab includes the Xcode license reason before Try again.
+    await a.click('#nav-harnesses');
+    await must('#harness-tab-plugins', () => a.exists('#harness-tab-plugins'));
+    await a.click('#harness-tab-plugins');
+    await must('#harness-plugins-unsure-retry', () => a.exists('#harness-plugins-unsure-retry'));
+    const harnessBlocked = await a.text('#harness-body') ?? '';
+    check('Harnesses Plugins tab surfaces Xcode license reason beside #harness-plugins-unsure-retry',
+      harnessBlocked.includes('could not be read.') && harnessBlocked.includes('sudo xcodebuild -license'), harnessBlocked);
+    if (shots) {
+      await shotAt(a, 'git-xcode-harness-blocked-1280-dark', [1280, 800], 'dark');
+      await shotAt(a, 'git-xcode-harness-blocked-860-light', SMALLEST, 'light');
+    }
+
+    // 4. Git repo connect with explicit branch reports Xcode license in visible .band-danger without marking URL or Branch invalid.
+    await a.click('#nav-repo');
+    await must('#repo-url', () => a.exists('#repo-url'));
+    await setInput('#repo-url', 'https://github.com/team/hello.git');
+    await setInput('#repo-branch', 'main');
+    await a.click('#repo-connect');
+    await must('repo .band-danger', () => a.exists('.repo-page .band-danger'));
+    const repoAlert = await a.text('.repo-page .band-danger') ?? '';
+    const invalidFields = await a.run(`[document.getElementById('repo-url')?.getAttribute('aria-invalid'), document.getElementById('repo-branch')?.getAttribute('aria-invalid')]`);
+    check('blocked Git repo connect shows visible Xcode license alert without marking URL or branch invalid',
+      repoAlert.includes('sudo xcodebuild -license') && !repoAlert.includes('isn’t a branch name git accepts')
+      && invalidFields[0] !== 'true' && invalidFields[1] !== 'true', `${JSON.stringify(invalidFields)} ${repoAlert}`);
+
+    // 5. Simulate Xcode license acceptance WITHOUT restarting Central Knot (keeping remote-kit independently blocked for 5c).
+    writeFileSync(marker, 'accepted\n');
+
+    // 5a. Library sources Try again recovers immediately without restart.
+    await a.click('#nav-sources');
+    await must('#source-preview-retry', () => a.exists('#source-preview-retry'));
+    await a.click('#source-preview-retry');
+    await must('#source-add', () => a.exists('#source-add'));
+    const srcRecovered = await a.text('#source-preview') ?? '';
+    check('Library sources Try again recovers immediately after simulated acceptance without restart',
+      srcRecovered.includes('hello') && !(await a.exists('#source-preview-retry')), srcRecovered);
+    if (shots) {
+      await shotAt(a, 'git-xcode-sources-recovered-1280-dark', [1280, 800], 'dark');
+      await shotAt(a, 'git-xcode-sources-recovered-860-light', SMALLEST, 'light');
+    }
+
+    // 5b. Plugins #market-retry-0 recovers immediately without restart AND clears the obsolete Git-blocked header band.
+    await a.click('#nav-plugins');
+    await must('#market-retry-0', () => a.exists('#market-retry-0'));
+    await a.click('#market-retry-0');
+    await must('#popen-0-kit', () => a.exists('#popen-0-kit'));
+    check('Plugins #market-retry-0 recovers immediately and clears obsolete Git-blocked add band',
+      !(await a.exists('#market-retry-0')) && (await a.exists('#popen-0-remote-kit')) && !(await a.exists('#plugins-problem-retry')));
+    if (shots) {
+      await shotAt(a, 'git-xcode-plugins-recovered-1280-dark', [1280, 800], 'dark');
+      await shotAt(a, 'git-xcode-plugins-recovered-860-light', SMALLEST, 'light');
+    }
+
+    // 5c. Remote plugin detail failure (independently gated by markerRemote) + #plugin-detail-retry recovery without restart.
+    await a.click('#popen-0-remote-kit');
+    await must('#plugin-detail-retry', () => a.exists('#plugin-detail-retry'));
+    const detailBlocked = await a.text('.plugin-page') ?? '';
+    check('remote plugin page shows Xcode license guidance and #plugin-detail-retry when blocked',
+      detailBlocked.includes('sudo xcodebuild -license') && !detailBlocked.includes('remote-skill'), detailBlocked);
+    if (shots) {
+      await shotAt(a, 'git-xcode-detail-blocked-1280-dark', [1280, 800], 'dark');
+      await shotAt(a, 'git-xcode-detail-blocked-860-light', SMALLEST, 'light');
+    }
+    writeFileSync(markerRemote, 'accepted\n');
+    await a.click('#plugin-detail-retry');
+    await must('remote-skill after #plugin-detail-retry', async () => ((await a.text('.plugin-page')) ?? '').includes('remote-skill'));
+    check('remote plugin #plugin-detail-retry loads remote skill immediately after acceptance without restart',
+      !(await a.exists('#plugin-detail-retry')) && ((await a.text('.plugin-page')) ?? '').includes('remote-skill'));
+    if (shots) {
+      await shotAt(a, 'git-xcode-detail-recovered-1280-dark', [1280, 800], 'dark');
+    }
+
+    // 5d. Failed Add retry (#plugins-problem-retry) recovers extra-market after simulated acceptance without restart.
+    await a.click('#plugin-back');
+    await must('#open-add-marketplace', () => a.exists('#open-add-marketplace'));
+    rmSync(marker, { force: true });
+    await a.click('#open-add-marketplace');
+    await must('#marketplace-source', () => a.exists('#marketplace-source'));
+    await setInput('#marketplace-source', 'team/extra-market');
+    await a.click('#add-marketplace');
+    await must('#plugins-problem-retry (5d)', () => a.exists('#plugins-problem-retry'));
+    writeFileSync(marker, 'accepted\n');
+    await a.click('#plugins-problem-retry');
+    await must('extra-tools after #plugins-problem-retry', async () => ((await a.text('#market-list')) ?? '').includes('extra-tools'));
+    check('Plugins #plugins-problem-retry adds extra-tools immediately without restart',
+      !(await a.exists('#plugins-problem-retry')) && ((await a.text('#market-list')) ?? '').includes('extra-tools'));
+
+    same('no renderer errors in gitXcodeFlow', a.pageErrors, []);
+  } finally {
+    await a.quit();
+  }
+}
+
 const groups = [
   [recentEventsFlow, practiceFlow, destinationsFlow, suggestedFlow, pluginRowsFitFlow, dockedListFlow, realHomeFlow, libraryFlow, libraryToolbarFlow, selectFlow,
     sessionStripFlow, hookRunFlow, toolPageOffFlow, fromFlow, claudeWholeFlow],
   [releasedStartupFlow, updateFlow, otherAppsFlow, rowsKeepTheirPlacesFlow, headerResultFlow, pluginUpdatesFlow, pluginTextFlow, ownPartsFlow, overviewFlow, searchFlow, sessionsFlow, keepSessionCostsFlow, sessionsWeekFlow],
-  [fewToolsFlow, openCodeFlow, antigravityFlow, freedOtherWaysFlow, thisMacTakeOverFlow, pluginJourneyFlow, pluginSwitchFlow, pluginBulkResultFlow, pluginPageSaysLessFlow, pluginItemSwitchesFlow, pluginRecordHoldsFlow, renamedSkillFlow, profilePluginsFlow, stillLoadsFlow, sameNamePluginFlow, sourcesFlow, draftFlow, sharedInstructionsFlow, sharedCopiesFlow, syncEverythingFlow, staleFlow, clickReadsFlow],
+  [fewToolsFlow, openCodeFlow, antigravityFlow, freedOtherWaysFlow, thisMacTakeOverFlow, pluginJourneyFlow, pluginSwitchFlow, pluginBulkResultFlow, pluginPageSaysLessFlow, pluginItemSwitchesFlow, pluginRecordHoldsFlow, renamedSkillFlow, profilePluginsFlow, stillLoadsFlow, sameNamePluginFlow, sourcesFlow, gitXcodeFlow, draftFlow, sharedInstructionsFlow, sharedCopiesFlow, syncEverythingFlow, staleFlow, clickReadsFlow],
   [shellFlow, backFlow, backPlaceFlow, libraryLinesFlow, pluginAloneFlow, tabWholeTurnFlow, takeApartFlow, harnessFlow, manageFlow, arrivalFlow, otherBuildFlow, listDiffersFlow, repoBaseFlow, usageFlow, mcpConnectionsFlow, mcpSigninFlow, mcpSigninPiOpenCodeFlow, firstSetupFlow, skillFileFlow, crashFlow],
 ];
 // crashFlow needs a home the app writes, and a round to kill in.

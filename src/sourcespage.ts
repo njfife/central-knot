@@ -31,9 +31,10 @@ import { lineDiff, type Line } from './diff.ts';
 import { diffView, legend } from './editparts.ts';
 import { bandMark, itemFile, keptFile, lookFile, pagePlace, placePanel, setFile, type FileMark } from './filepanel.ts';
 import { dayAndTime, groupBy, plural } from './model.ts';
+import { pagePlatform } from './machine.ts';
 import { turnedWords, turnTail } from './selection.ts';
 import { linkLabel } from './sourcelink.ts';
-import { andList, fewNames, kindNouns, orList, pageNames, rowNames, rowNouns, toolsPhrase, toPluginsLabel, turnIt } from './words.ts';
+import { andList, fewNames, kindNouns, orList, pageNames, rowNames, rowNouns, toolsPhrase, toPluginsLabel, turnIt, withMacGitSetup } from './words.ts';
 import { endsOnHover, openKind, outcomeBand, turnOffRow, turnOnRow } from './matrix.ts';
 import { sourceFrom, sourcesHere } from './origins.ts';
 import { pageOfPart } from './pluginstatus.ts';
@@ -154,8 +155,8 @@ const withLookBusy = (message: string, work: () => Promise<void>, readsOnly = fa
   return busy(message, async () => { try { await work(); } finally { lookBusy = false; } }, { readsOnly });
 };
 
-const look = () => withLookBusy('Reading the link…', async () => {
-  sources.preview = await api().previewSource(sources.draft, state.home!.home);
+const look = (link = sources.draft) => withLookBusy('Reading the link…', async () => {
+  sources.preview = await api().previewSource(link, state.home!.home);
   sources.problem = sources.retryUndo = undefined;
   clearLookFileLists();
   if (!('token' in sources.preview)) announce(sources.preview.refused, true);
@@ -665,8 +666,15 @@ function previewPanel(preview: SourcePreview) {
     sources.preview = undefined; sources.draft = ''; clearLookFileLists(); closeLookFile(); rerender();
     document.getElementById('source-link')?.focus();
   } });
-  if (!('token' in preview)) return h('div.source-preview', { id: 'source-preview', role: 'region', 'aria-label': 'What the link holds' },
-    sayLine('circle-alert', 'tone-danger', preview.refused), h('div.source-preview-actions', {}, cancel));
+  if (!('token' in preview)) {
+    const retry = preview.retryable ? button({
+      variant: 'outline', size: 'small', icon: 'refresh-cw', label: 'Try again', id: 'source-preview-retry',
+      disabled: !!acting() || !state.home?.sync.access.allowed,
+      onclick: () => { void look(preview.link); },
+    }) : null;
+    return h('div.source-preview', { id: 'source-preview', role: 'region', 'aria-label': 'What the link holds' },
+      sayLine('circle-alert', 'tone-danger', preview.refused), h('div.source-preview-actions', {}, retry, cancel));
+  }
   if (preview.toPlugins) return handOffPanel(preview, preview.toPlugins, cancel);
   const label = linkLabel(preview.link), coming = preview.names.filter(name => name.state === 'make' || name.state === 'link');
   const allowed = !preview.refused && !!state.home?.sync.access.allowed;
@@ -698,7 +706,7 @@ function addForm(allowed: boolean) {
     h('div.source-field', { 'data-info-block': true },
       h('div.source-label-row', {},
         h('label.market-add-label', { for: 'source-link' }, 'GitHub or GitLab link'),
-        infoMark('source-link-info', 'GitHub or GitLab link', LINK_INFO)),
+        infoMark('source-link-info', 'GitHub or GitLab link', withMacGitSetup(LINK_INFO, pagePlatform(navigator.userAgent) === 'darwin'))),
       h('div.source-field-row', {},
         h('input.market-add-input', { id: 'source-link', type: 'text', placeholder: 'github.com/owner/repo, or a link to a folder or a file in it', value: sources.draft, spellcheck: 'false', autocomplete: 'off',
           disabled: !!acting() || !allowed, 'aria-describedby': infoCardId('source-link-info'),

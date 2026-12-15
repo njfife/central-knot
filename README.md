@@ -6,6 +6,8 @@ Central Knot is a desktop app that shows the skills, MCP servers, agents, instru
 
 Download the Mac disk image (Apple silicon), `Central-Knot-<version>-mac-arm64.dmg`, from the [GitHub releases](https://github.com/njfife/central-knot/releases). Open it, drag **Central Knot** onto the **Applications** folder beside it, then open Central Knot from Applications. It is signed with a Developer ID and notarized. Each release also has the same app as a zip.
 
+**Git on Mac** • Library sources, Git marketplaces and the Git repo page run `git` from your environment (when opened from Finder, macOS’s `/usr/bin/git` shim for your selected developer toolchain; from a terminal, whichever `git` is first on `PATH`). Full Xcode is not required: Apple Command Line Tools (`xcode-select --install`) work too. If your selected developer toolchain uses Xcode (or `/usr/bin/git` asks for the Xcode license), install Xcode from the App Store if needed and accept its agreements once by opening Xcode or running `sudo xcodebuild -license` in Terminal. Central Knot never installs developer tools, changes your Git selection or accepts agreements for you; once Git works, use **Try again** (or **Refresh**) without restarting Central Knot.
+
 **On Linux** (x86_64), download `Central-Knot-<version>-linux-x86_64.AppImage` from the same release. Make the file executable with `chmod +x` and run it. It needs FUSE 3 or the `--appimage-extract-and-run` option. It adds a launcher and checks for future releases. Install each new AppImage yourself.
 
 ### Moving from Central Knot Beta to 1.0

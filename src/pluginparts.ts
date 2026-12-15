@@ -19,7 +19,8 @@ import { pluginUpdates } from './pluginupdateview.ts';
 import { pluginLink } from './sourcelink.ts';
 import type { Components, HarnessId, HomeView, MarketplaceView, NamedPart, OfferedPart, PluginDetail, PluginView, PluginsView, TakeApartConfirm } from './types.ts';
 import { takesPlugins } from './presence.ts';
-import { andList, byToolOrder, pageNames, toolNames as names } from './words.ts';
+import { pagePlatform } from './machine.ts';
+import { andList, byToolOrder, pageNames, toolNames as names, withMacGitSetup } from './words.ts';
 import { pluginFrom, pluginsHere } from './origins.ts';
 import { openKind } from './matrix.ts';
 
@@ -47,7 +48,8 @@ export function addBox(first: boolean, offers: HTMLElement | null = null) {
     oninput: (event: Event) => { market.draftSource = (event.target as HTMLInputElement).value; const go = document.getElementById('add-marketplace') as HTMLButtonElement | null; if (go) go.disabled = !!acting() || !market.draftSource.trim(); },
     onkeydown: (event: KeyboardEvent) => { if (event.key === 'Enter') add(); } });
   const close = first ? null : closeButton(() => closePanel(true), { id: 'close-add-marketplace', label: 'Close' });
-  const sourcesInfo = infoMark('market-add-sources-info', 'Other links', `Any other link, to a folder of skills, agents or MCP servers, or to one plugin, goes on ${pageNames.sources}.`);
+  const isMac = pagePlatform(navigator.userAgent) === 'darwin';
+  const sourcesInfo = infoMark('market-add-sources-info', isMac ? 'Links and Git setup' : 'Other links', withMacGitSetup(`Any other link, to a folder of skills, agents or MCP servers, or to one plugin, goes on ${pageNames.sources}.`, isMac));
   return h(`div.market-add.market-add-open${first ? '.market-add-first' : ''}`, onPanelKey ? { onkeydown: onPanelKey } : {},
     h('div.market-add-head', {}, h('label.market-add-label', { for: 'marketplace-source' }, 'Add a marketplace'), close),
     h('div.market-add-field', { 'data-info-block': true }, input, sourcesInfo),

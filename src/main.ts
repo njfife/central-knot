@@ -1612,7 +1612,7 @@ app.whenReady().then(async () => {
     if (typeof on !== 'boolean') throw new Error('Invalid plugin text setting.');
     await saveAppSettings({ pluginText: on });
     log(`plugin text: turned ${on ? 'on' : 'off'}`);
-    if (on) pluginText?.restart(); else pluginText?.stop();
+    if (on) pluginText?.restart(true); else pluginText?.stop();
     return preferences();
   });
   handleNow('plugin-text:view', async () => pluginText?.view() ?? { read: 0, of: 0, elsewhere: 0, reading: false, on: pluginTextOn() });
@@ -1650,7 +1650,7 @@ app.whenReady().then(async () => {
     return selectHome(mode as HomeMode);
   });
   handle('discovery:start', async () => startHome());
-  handle('discovery:refresh', async asked => { if (asked === true) { forgetVersions(); forgetRefusals(); } return current ? syncThenView() : null; });
+  handle('discovery:refresh', async asked => { if (asked === true) { forgetVersions(); forgetRefusals(); carriedMarket?.forgetFailed(); pluginText?.retry(true); } return current ? syncThenView() : null; });
   // The home looked at again with no pass run, in the queue: a click's check that it still stands as drawn (matrix.ts flipInHarness).
   handle('discovery:look', async () => (current ? (await syncAndView(false, false)).view : null));
   // Writes act only on the home the window says it is showing.

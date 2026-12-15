@@ -9,7 +9,8 @@ import { libraryKey } from './historyactions.ts';
 import type { IconName } from './icons.ts';
 import { outcomeBand } from './matrix.ts';
 import { dayAndTime, plural } from './model.ts';
-import { andList, toolName } from './words.ts';
+import { pagePlatform } from './machine.ts';
+import { andList, isGitSetupProblem, toolName, withMacGitSetup } from './words.ts';
 import type { ConnectedRepoView, RepoChange, RepoCommit, RepoResult, RepoView } from './types.ts';
 
 const api = () => window.centralKnot;
@@ -23,8 +24,8 @@ export const repo = {
   draftBranch: '',
   /** What stopped the last Connect, Pull, Push or Disconnect, in plain words. */
   problem: undefined as string | undefined,
-  /** Which field the last failed Connect points at. */
-  problemField: 'url' as 'url' | 'branch',
+  /** Which field the last failed Connect points at (undefined when Git itself is blocked, not an entered field). */
+  problemField: undefined as 'url' | 'branch' | undefined,
   /** Disconnect asks once, in place. */
   confirmDisconnect: false,
   /** Whether the "What goes where" fold is open on this visit. */
@@ -155,8 +156,11 @@ const connect = () => busy('Connecting to the repo…', async () => {
   const waiting = view.connected ? waitingCounts(view).pull : 0;
   await settle(result, `Connected. Nothing changed in your tools${waiting ? `; Pull brings in ${plural(waiting, 'item')} from the repo` : ''}.`);
   if (!result.stopped) { repo.draftUrl = ''; repo.draftBranch = ''; repo.layoutOpen = false; }
-  // A failed Connect points at what to fix (the branch, when the branch was refused; else the address), marked until edited.
-  else { repo.problemField = result.field ?? 'url'; requestAnimationFrame(() => document.getElementById(`repo-${repo.problemField}`)?.focus()); }
+  // A failed Connect points at what to fix (the branch, when the branch was refused; else the address, unless Git itself is blocked).
+  else {
+    repo.problemField = result.field ?? (isGitSetupProblem(result.stopped) ? undefined : 'url');
+    if (repo.problemField) requestAnimationFrame(() => document.getElementById(`repo-${repo.problemField}`)?.focus());
+  }
 });
 
 const pull = (byKeyboard: boolean) => void pullNow().then(() => { if (byKeyboard) keepFocus('repo-pull'); });
@@ -624,7 +628,7 @@ function connectForm(allowed: boolean) {
     // The address takes the width; the branch, one word, sits beside it when there is room.
     h('div.repo-fields', {},
       field('repo-url', 'Repo address', 'https://github.com/you/agent-config.git', repo.draftUrl, text => { repo.draftUrl = text; }, {
-        info: infoMark('repo-url-info', 'Repo address', 'The address you’d give git clone. SSH works too: git@gitlab.com:you/agent-config.git'),
+        info: infoMark('repo-url-info', 'Repo address', withMacGitSetup('The address you’d give git clone. SSH works too: git@gitlab.com:you/agent-config.git', pagePlatform(navigator.userAgent) === 'darwin')),
         below: 'Uses this computer’s git sign-in (HTTPS or SSH); never asks for a password or token.',
       }),
       field('repo-branch', 'Branch', 'Default branch', repo.draftBranch, text => { repo.draftBranch = text; }, { hint: 'optional' })),
