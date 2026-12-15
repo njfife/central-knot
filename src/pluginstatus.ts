@@ -8,7 +8,8 @@ import { SAFE_NAME, compareVersions, isCommitHash, record } from './values.ts';
 import { andList, orList, toolNames as names } from './words.ts';
 import { holds, takesPlugins } from './presence.ts';
 import type { Owed, PluginEntry, ToolNow } from './pluginrecord.ts';
-import { aloneIn, aloneTools, wantedIn } from './library.ts';
+import { aloneIn, aloneTools, currentIndex, itemKey, wantedIn } from './library.ts';
+import { pluginLink } from './sourcelink.ts';
 
 /**
  * How many plugins a tool has installed, the one count the Overview's tools table and a tool's Plugins tab on Harnesses
@@ -515,9 +516,14 @@ export function itemRecipients(view: PluginsView, entry: MarketplaceView, plugin
   });
 }
 
+/** Active linked items placed alone in a native plugin tool (`PluginEntry.alone`, On, not kept out, and not disabled in tool settings). */
+export const activeAloneLines = (entry: MarketplaceView, plugin: string, tool: HarnessId): PluginItemLine[] =>
+  (entry.items?.[plugin]?.lines ?? []).filter(line => line.on && !line.except?.includes(tool)
+    && !line.switchedOff?.includes(tool)
+    && aloneIn(entry.switches?.[plugin]?.entry?.alone, line.kind, line.key).includes(tool));
+
 export const activeAlone = (entry: MarketplaceView, plugin: string, tool: HarnessId) =>
-  entry.items?.[plugin]?.lines?.some(line => line.on && !line.except?.includes(tool) &&
-    aloneIn(entry.switches?.[plugin]?.entry?.alone, line.kind, line.key).includes(tool)) ?? false;
+  activeAloneLines(entry, plugin, tool).length > 0;
 
 /** A single Library read reaches every linked placement. Report all its recipients, including native
  * tools with individual items, on both automatic and manual runs. A stored-only change needs one
@@ -861,6 +867,147 @@ export function catalogInstallPlan(view: PluginsView, entry: MarketplaceView, pl
   }
   if (already === wanted.length) return { canRun: false, reason: 'Already installed in every tool here.' };
   return { canRun: false, reason: whyNotCarried(entry, plugin.name) ?? reasons[0] ?? 'No tool here can take this plugin.' };
+}
+
+/** Short plain-English reason why a native plugin tool cannot install this marketplace whole (suitable for grouping across tools). */
+export function shortBlockReason(view: PluginsView, entry: MarketplaceView, tool: HarnessId): string | undefined {
+  if (!takesPlugins(tool)) return undefined;
+  if (!view.clis[tool]) return `No ${names[tool]} command-line tool found`;
+  if (entry.codexOnly && tool !== 'codex-cli') return 'Codex manifest only — no Claude plugin manifest';
+  if (tool === 'copilot-cli' && entry.copilotRefuses) return 'Copilot CLI does not support this marketplace format';
+  if (entry.refusedBy?.[tool]) return `${names[tool]} refused this marketplace`;
+  return undefined;
+}
+
+/** Per-tool native vs individual-item coverage mode for one plugin across managed tools. */
+export type ToolCoverageMode = 'whole-installed' | 'whole-off' | 'whole-eligible' | 'items-tool' | 'individual-only' | 'unavailable';
+export interface ToolCoverage {
+  tool: HarnessId;
+  mode: ToolCoverageMode;
+  why?: string;
+  shortWhy?: string;
+  aloneCount: number;
+  inSyncAll: boolean;
+  canPlaceAlone: boolean;
+}
+
+/** Whether `plugin` can offer at least one compatible individual item to `tool` based on loaded detail or catalog components. */
+export function hasCompatibleItemsForTool(plugin: PluginView, tool: HarnessId, detail?: PluginDetail | null): boolean {
+  if (detail?.offered && !detail.problem && detail.offeredItems !== undefined) {
+    return detail.offeredItems.some(p => holds(tool, p.kind) && p.key.trim().length > 0 && p.key.length <= 300
+      && itemKey(p.key) === p.key && !p.unreadable && !p.leftOut && !p.cannot?.[tool]);
+  }
+  if (plugin.components) {
+    if (plugin.components.hooksOnly) return false;
+    return (holds(tool, 'skill') && plugin.components.skills > 0)
+      || (holds(tool, 'agent') && plugin.components.agents > 0)
+      || (holds(tool, 'mcp') && plugin.components.mcp > 0);
+  }
+  return true;
+}
+
+/**
+ * Count of still-placeable compatible individual items for a whole-plugin-blocked native `tool` when `detail` is loaded,
+ * excluding already-active standalone items, personal/other-source copies, `anotherWay`, `switchedOff`, and deleted Library rows.
+ * Returns `undefined` if `detail.offeredItems` is not yet loaded.
+ */
+export function remainingCompatItems(entry: MarketplaceView, plugin: PluginView, tool: HarnessId, detail?: PluginDetail | null, home?: HomeView): number | undefined {
+  if (!detail?.offered || detail.problem || detail.offeredItems === undefined) return undefined;
+  const lines = entry.items?.[plugin.name]?.lines ?? [];
+  const aloneActive = new Set(activeAloneLines(entry, plugin.name, tool).map(l => `${l.kind}:${l.key}`));
+  const link = pluginLink(plugin.name, entry.name);
+  let remaining = 0;
+  for (const part of detail.offeredItems) {
+    if (!holds(tool, part.kind) || !part.key.trim() || part.key.length > 300 || itemKey(part.key) !== part.key) continue;
+    if (part.unreadable || part.leftOut || part.cannot?.[tool]) continue;
+    if (aloneActive.has(`${part.kind}:${part.key}`)) continue;
+    const line = lines.find(l => l.kind === part.kind && l.key === part.key);
+    if (line && (line.state === 'deleted' || line.state === 'going' || line.state === 'not-brought' || line.state === 'alike')) continue;
+    const kindView = home?.[pageOfPart[part.kind]];
+    const facts = kindView?.items.find(each => each.key === part.key);
+    const libItem = kindView?.library && Object.hasOwn(kindView.library, part.key) ? kindView.library[part.key] : undefined;
+    if (libItem?.deleted) continue;
+    const liveLib = !!libItem && !libItem.deleted;
+    const curVer = libItem ? libItem.versions[currentIndex(libItem)] : undefined;
+    const mine = liveLib && ((!!facts?.fromSource && !facts.fromSource.removed && facts.fromSource.link === link)
+      || (!facts?.fromSource && curVer?.from?.how === 'source' && curVer.from.link === link));
+    if (liveLib && !mine) continue;
+    if (facts?.copies[tool] && libItem?.applied[tool] === undefined) continue;
+    if (facts?.anotherWay?.[tool] || facts?.switchedOff?.includes(tool) || facts?.unseen?.[tool] || kindView?.unread?.includes(tool)) continue;
+    remaining++;
+  }
+  return remaining;
+}
+
+/**
+ * Classifies every managed tool's coverage for `plugin`: whole-plugin native (`whole-installed`, `whole-off`,
+ * `whole-eligible`), items-only tool (`items-tool`), native tool blocked from whole-plugin install that can still
+ * take compatible individual items (`individual-only`), or unavailable (`unavailable`).
+ */
+export function pluginCoverage(view: PluginsView, entry: MarketplaceView, plugin: PluginView, onlyIns: boolean, detail?: PluginDetail | null): ToolCoverage[] {
+  const sw = entry.switches?.[plugin.name];
+  const stopped = viewStopped(view);
+  return view.tools.map((tool): ToolCoverage => {
+    const owed = sw?.tools[tool];
+    const mark = toolMark(view, entry, plugin.name, tool, owed, { components: plugin.components });
+    const aloneCount = takesPlugins(tool) ? activeAloneLines(entry, plugin.name, tool).length : 0;
+    if (takesPlugins(tool)) {
+      const st = stateOf(entry, plugin.name, tool);
+      if (st.state === 'installed' && st.off) {
+        return { tool, mode: 'whole-off', aloneCount, inSyncAll: !cantUninstall(view, entry, plugin.name, tool), canPlaceAlone: false };
+      }
+      if (st.state === 'installed') {
+        return { tool, mode: 'whole-installed', aloneCount, inSyncAll: true, canPlaceAlone: false };
+      }
+      if (mark.mark === 'unknown' || mark.mark === 'not-known') {
+        return { tool, mode: 'unavailable', why: mark.words, aloneCount, inSyncAll: false, canPlaceAlone: false };
+      }
+      const blk = blocked(view, entry, tool);
+      const unavail = unavailable(view, entry, plugin.name, tool);
+      const blockedInstallOnly = mark.mark === 'cannot' && !!blk && unavail === blk;
+      if (blockedInstallOnly && !onlyIns && hasCompatibleItemsForTool(plugin, tool, detail)) {
+        return {
+          tool, mode: 'individual-only',
+          why: blk, shortWhy: shortBlockReason(view, entry, tool) ?? blk,
+          aloneCount, inSyncAll: false, canPlaceAlone: !stopped,
+        };
+      }
+      if (mark.mark === 'cannot' || onlyIns) {
+        const why = onlyIns ? ONLY_INSTRUCTIONS : unavail ?? mark.words;
+        return { tool, mode: 'unavailable', why, aloneCount, inSyncAll: false, canPlaceAlone: false };
+      }
+      return { tool, mode: 'whole-eligible', aloneCount, inSyncAll: true, canPlaceAlone: false };
+    }
+    if (owed?.has === 'items') {
+      return { tool, mode: 'items-tool', aloneCount: 0, inSyncAll: true, canPlaceAlone: false };
+    }
+    if (mark.mark === 'cannot' || mark.mark === 'unknown' || mark.mark === 'parts-waiting' || onlyIns) {
+      return { tool, mode: 'unavailable', why: onlyIns ? ONLY_INSTRUCTIONS : mark.words, aloneCount: 0, inSyncAll: false, canPlaceAlone: false };
+    }
+    return { tool, mode: 'items-tool', aloneCount: 0, inSyncAll: true, canPlaceAlone: false };
+  });
+}
+
+/**
+ * Concise before/after summary of what `Sync to all` covers across managed tools, grouping whole-plugin-blocked
+ * native tools that share the same reason so the user sees native vs individual-item coverage clearly.
+ */
+export function syncAllCoverageSummary(view: PluginsView, entry: MarketplaceView, plugin: PluginView, onlyIns: boolean, detail?: PluginDetail | null): string {
+  const cov = pluginCoverage(view, entry, plugin, onlyIns, detail);
+  const whole = cov.filter(c => c.inSyncAll && takesPlugins(c.tool)).map(c => names[c.tool]);
+  const items = cov.filter(c => c.inSyncAll && !takesPlugins(c.tool)).map(c => names[c.tool]);
+  const indiv = cov.filter(c => c.mode === 'individual-only');
+  const lead = whole.length && items.length
+    ? `Whole plugin in ${andList(whole)}; compatible items in ${andList(items)}.`
+    : whole.length ? `Whole plugin in ${andList(whole)}.`
+    : items.length ? `Compatible items in ${andList(items)}.`
+    : 'No managed tool can take this plugin automatically.';
+  if (!indiv.length) return lead;
+  const groups = [...groupBy(indiv, c => c.shortWhy ?? c.why ?? 'unavailable').values()].map(group => {
+    const why = group[0]!.shortWhy ?? group[0]!.why;
+    return `Whole plugin unavailable in ${andList(group.map(c => names[c.tool]))}${why ? ` (${why})` : ''}; place compatible individual items separately.`;
+  });
+  return [lead, ...groups].join(' ');
 }
 
 /**

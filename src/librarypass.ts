@@ -1394,7 +1394,13 @@ async function click(pass: Pass, asked: Change) {
   else if (asked.version) await makeCurrent(pass, item, asked.version, refuse, asked.seen);
   // A copy is chosen only when a found item is taken in: one in the library is at its current version in every harness.
   else if (asked.use) refuse(`${name} is in Central Knot already, so there is no copy to choose. Make one of its versions current instead.`);
-  else turn(pass, item, asked);
+  else if (asked.keepOwn && asked.on && asked.writeIn && !asked.except.includes(asked.writeIn) && item.applied[asked.writeIn] === undefined
+    && (pass.disk.byKey.get(item.key)?.[asked.writeIn] || pass.disk.outside?.get(item.key)?.[asked.writeIn])) {
+    pass.results.push({ harness: asked.writeIn, item: item.name, outcome: 'held', message: `${toolName(asked.writeIn)} has its own copy, so it stays as it is.` });
+    if (item.on && !item.except.includes(asked.writeIn)) {
+      turn(pass, item, { ...asked, except: [...new Set([...asked.except, asked.writeIn])] });
+    }
+  } else turn(pass, item, asked);
 }
 
 /**
