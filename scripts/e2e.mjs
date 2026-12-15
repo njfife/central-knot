@@ -7557,6 +7557,10 @@ async function practiceFlow() {
   rmSync(logAside);
   const linesOnFile = () => readFileSync(logFile, 'utf8').split('\n').filter(Boolean);
   await a.click('#log-refresh');
+  check('Summary opens first and surfaces the error past the 200-line raw tail without paging',
+    await a.exists('#log-view-summary[aria-pressed="true"]') && (await a.text('#log-groups') ?? '').includes('request sync:apply failed'));
+  await a.click('#log-view-raw');
+  await a.click('#log-refresh');
   let shown = await logShown();
   same('Refresh log shows the log’s last 200 lines as in the file, scrolled so the newest is in view; Show log is now Hide log, Open log folder a second button',
     [shown?.count, shown?.last, shown?.newestInView, shown?.scrolled, await a.text('#show-log'), await a.text('#open-log-folder'), await a.text('#log-earlier')],
@@ -44336,8 +44340,172 @@ async function destinationsFlow() {
   } finally { await a.quit(); }
 }
 
+/** Settings -> Log: root-cause grouping, partial/full recovery, recurrence, truncation, >200-line discoverability, search, filtering, keyboard and Raw log. */
+async function settingsLogFlow() {
+  const { home, data, real } = homeWith('settings-log');
+  toolClis(home);
+  const logFile = join(data, 'central-knot.log');
+  const seedLines = [
+    '2026-12-15T09:00:00.000Z plugin text: https://github.com/legacy/xcode-a.git at main: You have not agreed to the Xcode license agreements. Tried again in 10 minutes.',
+    '2026-12-15T09:00:05.000Z plugin text: https://github.com/legacy/xcode-b.git at main: You have not agreed to the Xcode license agreements. Tried again in 20 minutes.',
+    '2026-12-15T10:00:01.000Z plugin text: https://github.com/acme/alpha.git at main: Git is blocked until you accept the Xcode license agreement. [Checking server capabilities] Tried again in 10 minutes. [ck op=plugin-text status=failed severity=error cause=xcode-license repo=https://github.com/acme/alpha.git ref=main step=probe retry_min=10 plugins=alpha-skill]',
+    '2026-12-15T10:00:02.000Z plugin text: https://github.com/acme/beta.git at main: Git is blocked until you accept the Xcode license agreement. [Checking server capabilities] Tried again in 10 minutes. [ck op=plugin-text status=failed severity=error cause=xcode-license repo=https://github.com/acme/beta.git ref=main step=probe retry_min=10 plugins=beta-skill]',
+    '2026-12-15T10:00:03.000Z plugin text: https://github.com/acme/gamma.git at v2: Git is blocked until you accept the Xcode license agreement. [Fetching commit tree] Tried again in 10 minutes. [ck op=plugin-text status=failed severity=error cause=xcode-license repo=https://github.com/acme/gamma.git ref=v2 step=tree retry_min=10 plugins=gamma-skill]',
+    '2026-12-15T10:00:10.000Z plugin text: https://github.com/sumup/sumup-skills.git at main: No access, or no repository there: the server doesn’t say which. Check the address and that your account can read it. [Checking server capabilities] Tried again in 10 minutes. [ck op=plugin-text status=failed severity=error cause=no-access repo=https://github.com/sumup/sumup-skills.git ref=main step=probe retry_min=10]',
+    '2026-12-15T10:10:11.000Z plugin text: https://github.com/sumup/sumup-skills.git at main: No access, or no repository there: the server doesn’t say which. Check the address and that your account can read it. [Checking server capabilities] Tried again in 20 minutes. [ck op=plugin-text status=failed severity=error cause=no-access repo=https://github.com/sumup/sumup-skills.git ref=main step=probe retry_min=20]',
+    '2026-12-15T10:00:20.000Z plugin text: https://github.com/SAP/open-ux-tools.git at main: Git capability-check packet trace (stderr) exceeded the 4 MB output limit and was cut. [Checking server capabilities] Tried again in 10 minutes. [ck op=plugin-text status=failed severity=error cause=output-limit repo=https://github.com/SAP/open-ux-tools.git ref=main step=probe truncated=1 limit_bytes=4194304 stream=stderr retry_min=10]',
+    '2026-12-15T10:00:25.000Z plugin text: https://github.com/big/monorepo.git at main: Git plugin-file content output (stdout) exceeded the 32 MB output limit and was cut. [Reading plugin files] Tried again in 10 minutes. [ck op=plugin-text status=failed severity=error cause=output-limit repo=https://github.com/big/monorepo.git ref=main step=read-files truncated=1 limit_bytes=33554432 stream=stdout retry_min=10]',
+    '2026-12-15T10:00:30.000Z plugin text: https://github.com/acme/suite.git at main: beta: its folder is not in the repository at that commit. [Listing plugin files] Tried again in 10 minutes. [ck op=plugin-text status=failed severity=error cause=missing-folder repo=https://github.com/acme/suite.git ref=main step=list-folder plugin=beta retry_min=10]',
+    '2026-12-15T10:00:35.000Z plugin text: https://github.com/acme/flaky.git at main: Can’t reach the repository. Check your connection. [Checking server capabilities] Tried again in 10 minutes. [ck op=plugin-text status=failed severity=error cause=network repo=https://github.com/acme/flaky.git ref=main step=probe retry_min=10]',
+    '2026-12-15T10:01:00.000Z plugin updates: stopped: Automatic sync is off.',
+    '2026-12-15T10:05:00.000Z window closed',
+    '2026-12-15T10:05:02.000Z window created',
+    '2026-12-15T10:05:03.000Z page loaded',
+    '2026-12-15T10:12:00.000Z plugin text: recovered 2 repositories (2 plugins). [ck op=plugin-text status=recovered repos=https://github.com/acme/alpha.git|main,https://github.com/acme/beta.git|main]',
+    '2026-12-15T10:12:05.000Z plugin text: https://github.com/legacy/xcode-a.git at main: read 1 of 1 plugin. [ck op=plugin-text status=ok repo=https://github.com/legacy/xcode-a.git ref=main read=1 of=1 plugins=legacy-a]',
+    '2026-12-15T10:12:10.000Z plugin text: https://github.com/acme/suite.git at main: read 1 of 2 plugins. [ck op=plugin-text status=ok repo=https://github.com/acme/suite.git ref=main read=1 of=2 partial=1 plugins=alpha]',
+    '2026-12-15T10:12:15.000Z plugin text: recovered https://github.com/acme/flaky.git at main: read 1 of 1 plugin. [ck op=plugin-text status=recovered repo=https://github.com/acme/flaky.git ref=main read=1 of=1 plugins=flaky]',
+    '2026-12-15T10:14:00.000Z plugin text: https://github.com/acme/flaky.git at main: Can’t reach the repository. Check your connection. [Checking server capabilities] Tried again in 10 minutes. [ck op=plugin-text status=failed severity=error cause=network repo=https://github.com/acme/flaky.git ref=main step=probe retry_min=10]',
+    '2026-12-15T10:14:10.000Z plugin text: read 332 of 334 plugins (2 couldn’t be read). [ck op=plugin-text status=summary read=332 of=334 failed=2]',
+    ...Array.from({ length: 220 }, (_, i) => `2026-12-15T10:15:${String(i % 60).padStart(2, '0')}.000Z plugin text: https://github.com/healthy/ok-${i}.git at main: read 1 of 1 plugin. [ck op=plugin-text status=ok repo=https://github.com/healthy/ok-${i}.git ref=main read=1 of=1 plugins=p]`),
+  ];
+  const a = await launch(data, [], real, { CK_TEST_HOME_ONLY: 'claude,copilot,codex,pi,opencode,agy' });
+  try {
+    await a.click('#nav-settings');
+    writeFileSync(logFile, `${seedLines.join('\n')}\n`);
+    await a.click('#show-log');
+
+    const summary = await a.run(`(() => ({
+      summaryPressed: document.getElementById('log-view-summary')?.getAttribute('aria-pressed'),
+      windowNote: document.getElementById('log-window-note')?.textContent ?? '',
+      groups: [...document.querySelectorAll('#log-groups .log-group')].map(el => ({
+        id: el.id,
+        text: el.textContent ?? '',
+        opText: el.querySelector('.log-op')?.textContent ?? '',
+        toggleId: el.querySelector('.log-group-toggle')?.id ?? '',
+      })),
+    }))()`);
+    same('Summary opens by default, coalesces legacy+new Xcode lines, and analyzes all lines past the 200-line raw boundary',
+      [summary.summaryPressed, /Analyzed all \d+ lines \(from 2026-12-15 09:00:00 UTC\)/.test(summary.windowNote), summary.groups.length >= 7],
+      ['true', true, true]);
+    const xcodeGroups = summary.groups.filter(g => g.text.includes('Xcode license'));
+    const xcodeGroup = xcodeGroups[0];
+    const noAccessGroup = summary.groups.find(g => g.text.includes('No access, or no repository there'));
+    const networkGroup = summary.groups.find(g => g.text.includes('Can’t reach the repository'));
+    const cut4Group = summary.groups.find(g => g.text.includes('4 MB output limit'));
+    const cut32Group = summary.groups.find(g => g.text.includes('32 MB output limit'));
+    const missingGroup = summary.groups.find(g => g.text.includes('Its folder is not in the repository'));
+    const warnGroup = summary.groups.find(g => g.text.includes('Automatic sync is off'));
+    check('Single coalesced Xcode group (3 of 5 recovered), neutral card pill on ambiguous access, network recurred, 4 MB and 32 MB separate, missing-folder active, warning Logged',
+      xcodeGroups.length === 1 && xcodeGroup.text.includes('Partially resolved') && xcodeGroup.text.includes('3 recovered, 2 active of 5 repositories')
+      && !!noAccessGroup && noAccessGroup.opText === 'plugin text' && noAccessGroup.text.includes('2 occurrences') && noAccessGroup.text.includes('Active')
+      && !!networkGroup && networkGroup.text.includes('Active · recurred')
+      && !!cut4Group && cut4Group.text.includes('Active')
+      && !!cut32Group && cut32Group.text.includes('Active')
+      && !!missingGroup && missingGroup.text.includes('Active')
+      && !!warnGroup && warnGroup.text.includes('Logged'),
+      summary.groups.map(g => `${g.opText} | ${g.text}`));
+
+    // Keyboard Space activates the coalesced Xcode group toggle and expands affected repositories with active targets first.
+    await a.run(`document.getElementById(${JSON.stringify(xcodeGroup.toggleId)}).focus()`);
+    await a.press(' ', 'Space');
+    const repos = await a.run(`[...document.querySelectorAll('#${xcodeGroup.id} .log-repo-row')].map(el => el.textContent)`);
+    same('keyboard Space expands coalesced Xcode repos with 2 active ahead of 3 recovered',
+      [repos.length, repos.slice(0, 2).every(r => r.includes('Active')), repos.slice(2).every(r => r.includes('Resolved'))],
+      [5, true, true]);
+    await shotAt(a, 'settings-log-summary-1316-dark', [1316, 819], 'dark');
+    await shotAt(a, 'settings-log-summary-1316-light', [1316, 819], 'light');
+
+    // Inspect 1316x819 with sidebar collapsed to rail, and 860x560 on the full unnarrowed Summary view (including sidebar open).
+    await sizeTo(a, 1316, 819);
+    await a.click('#sidebar-toggle');
+    same('no cut-off at 1316x819 with rail sidebar', await a.run(CUT_OFF), []);
+    await a.shot('settings-log-summary-1316-rail-light');
+    await a.click('#sidebar-toggle');
+
+    await sizeTo(a, ...SMALLEST);
+    same('no cut-off or horizontal overflow at 860x560 on full unnarrowed Summary view',
+      [await a.run(CUT_OFF), await a.run(`(() => { const p = document.getElementById('settings-scroll'); return p.scrollWidth > p.clientWidth; })()`)],
+      [[], false]);
+    await a.click('#sidebar-toggle');
+    same('no cut-off at 860x560 with sidebar open on Summary view', await a.run(CUT_OFF), []);
+    await a.click('#sidebar-toggle');
+
+    // Search narrows to one repository inside the coalesced Xcode group and auto-expands it.
+    await a.run(`(() => { const el = document.getElementById('log-find'); el.focus(); el.value = 'gamma'; el.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+    const found = await a.run(`({
+      groups: document.querySelectorAll('#log-groups .log-group').length,
+      countText: document.getElementById('log-find-count')?.textContent ?? '',
+      repos: [...document.querySelectorAll('#log-groups .log-repo-name')].map(el => el.textContent),
+      toggle: document.querySelector('#log-groups .log-group-toggle')?.textContent ?? '',
+      allBtnId: document.querySelector('#log-groups [id^="log-group-all-"]')?.id ?? '',
+    })`);
+    same('search finds one repo inside a group, shows status count, and narrows its visible list',
+      [found.groups, /^1 of \d+$/.test(found.countText), found.repos, found.toggle.includes('1 of 5 repositories matching search')],
+      [1, true, ['acme/gamma'], true]);
+
+    // Check cut-off and capture 860x560 dark & light with the narrowed Log card scrolled cleanly into view for each capture.
+    await sizeTo(a, ...SMALLEST);
+    await a.run(`document.getElementById('setting-log')?.scrollIntoView({ block: 'start' })`);
+    same('no cut-off or horizontal overflow at 860x560 with search narrowed',
+      [await a.run(CUT_OFF), await a.run(`(() => { const p = document.getElementById('settings-scroll'); return p.scrollWidth > p.clientWidth; })()`)],
+      [[], false]);
+    await shotAt(a, 'settings-log-search-860-dark', SMALLEST, 'dark', () => a.run(`document.getElementById('setting-log')?.scrollIntoView({ block: 'start' })`));
+    await shotAt(a, 'settings-log-search-860-light', SMALLEST, 'light', () => a.run(`document.getElementById('setting-log')?.scrollIntoView({ block: 'start' })`));
+
+    // Clicking "Show all 5" restores all 5 repos and moves focus to the group toggle button.
+    await a.click(`#${found.allBtnId}`);
+    same('Show all restores all 5 repos and moves focus to the group toggle',
+      [await a.run(`document.querySelectorAll('#log-groups .log-repo-name').length`), await a.run(`document.activeElement?.id`)],
+      [5, xcodeGroup.toggleId]);
+
+    // Escape clears search and keeps focus in #log-find.
+    await a.run(`document.getElementById('log-find').focus()`);
+    await a.press('Escape');
+    same('Escape clears search text and keeps focus in #log-find',
+      [await a.run(`document.getElementById('log-find')?.value`), await a.run(`document.activeElement?.id`), await a.run(`document.querySelectorAll('#log-groups .log-group').length >= 7`)],
+      ['', 'log-find', true]);
+
+    // Severity & status filters, then append full recovery for acme/gamma and legacy/xcode-b and Refresh log.
+    await a.run(`(() => { const s = document.getElementById('log-filter-severity'); s.value = 'warning'; s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+    same('Warning severity filter shows the warning group', await a.run(`document.querySelectorAll('#log-groups .log-group').length >= 1 && [...document.querySelectorAll('#log-groups .log-group')].every(el => el.classList.contains('log-group-warning'))`), true);
+    await a.run(`(() => {
+      const sev = document.getElementById('log-filter-severity'); sev.value = 'error'; sev.dispatchEvent(new Event('change', { bubbles: true }));
+      const st = document.getElementById('log-filter-status'); st.value = 'resolved'; st.dispatchEvent(new Event('change', { bubbles: true }));
+    })()`);
+    same('Resolved status filter shows 0 groups before full recovery', await a.run(`document.querySelectorAll('#log-groups .log-group').length`), 0);
+
+    writeFileSync(logFile, `${[
+      ...seedLines,
+      '2026-12-15T10:20:00.000Z plugin text: https://github.com/acme/gamma.git at v2: read 1 of 1 plugin. [ck op=plugin-text status=ok repo=https://github.com/acme/gamma.git ref=v2 read=1 of=1 plugins=gamma-skill]',
+      '2026-12-15T10:20:05.000Z plugin text: https://github.com/legacy/xcode-b.git at main: read 1 of 1 plugin. [ck op=plugin-text status=ok repo=https://github.com/legacy/xcode-b.git ref=main read=1 of=1 plugins=legacy-b]',
+    ].join('\n')}\n`);
+    await a.click('#log-refresh');
+    const afterFull = await a.run(`[...document.querySelectorAll('#log-groups .log-group')].map(el => el.textContent)`);
+    same('Refresh preserves filters and transitions coalesced Xcode group to Resolved once all 5 repos recover',
+      [afterFull.length, afterFull[0]?.includes('Xcode license') && afterFull[0]?.includes('All 5 repositories recovered')],
+      [1, true]);
+
+    // Switch to Raw log keeps focus on button, shows 200-line raw tail and Show earlier lines.
+    await a.click('#log-view-raw');
+    same('Raw log toggle keeps focus, shows 200 raw lines and earlier-lines button',
+      [await a.run(`document.activeElement?.id`), await a.run(`document.getElementById('log-text')?.textContent.split('\\n').length`), await a.exists('#log-earlier')],
+      ['log-view-raw', 200, true]);
+    await shotAt(a, 'settings-log-raw-1280-dark', [1280, 800], 'dark');
+    await a.click('#log-view-summary');
+    await a.run(`(() => {
+      const sev = document.getElementById('log-filter-severity'); sev.value = 'all'; sev.dispatchEvent(new Event('change', { bubbles: true }));
+      const st = document.getElementById('log-filter-status'); st.value = 'all'; st.dispatchEvent(new Event('change', { bubbles: true }));
+    })()`);
+    await shotAt(a, 'settings-log-summary-1728-dark', [1728, 1117], 'dark');
+    await sizeTo(a, 2560, 1440);
+    same('no cut-off at 2560x1440 in Summary view', await a.run(CUT_OFF), []);
+    same('no renderer errors in settingsLogFlow', a.pageErrors, []);
+  } finally { await a.quit(); }
+}
+
 const groups = [
-  [recentEventsFlow, practiceFlow, destinationsFlow, suggestedFlow, pluginRowsFitFlow, dockedListFlow, realHomeFlow, libraryFlow, libraryToolbarFlow, selectFlow,
+  [recentEventsFlow, practiceFlow, settingsLogFlow, destinationsFlow, suggestedFlow, pluginRowsFitFlow, dockedListFlow, realHomeFlow, libraryFlow, libraryToolbarFlow, selectFlow,
     sessionStripFlow, hookRunFlow, toolPageOffFlow, fromFlow, claudeWholeFlow],
   [releasedStartupFlow, updateFlow, otherAppsFlow, rowsKeepTheirPlacesFlow, headerResultFlow, pluginUpdatesFlow, pluginTextFlow, ownPartsFlow, overviewFlow, searchFlow, sessionsFlow, keepSessionCostsFlow, sessionsWeekFlow],
   [fewToolsFlow, openCodeFlow, antigravityFlow, freedOtherWaysFlow, thisMacTakeOverFlow, pluginJourneyFlow, pluginSwitchFlow, pluginBulkResultFlow, pluginPageSaysLessFlow, pluginItemSwitchesFlow, pluginRecordHoldsFlow, renamedSkillFlow, profilePluginsFlow, stillLoadsFlow, sameNamePluginFlow, sourcesFlow, draftFlow, sharedInstructionsFlow, sharedCopiesFlow, syncEverythingFlow, staleFlow, clickReadsFlow],

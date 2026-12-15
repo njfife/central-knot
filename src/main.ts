@@ -11,6 +11,7 @@
 import { DEBOUNCE_MS, jsonObject, onlyAllowed, PRODUCT, record, strings } from './values.ts';
 import packageInfo from '../package.json' with { type: 'json' };
 import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, nativeTheme, net, shell, Tray, type MenuItemConstructorOptions } from 'electron';
+import { createHash } from 'node:crypto';
 import { homedir, hostname, tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join } from 'node:path';
 import { appendFileSync, mkdtempSync, readFileSync, rmSync, statSync, watch, writeFileSync } from 'node:fs';
@@ -30,7 +31,7 @@ import { configurationObserver, pluginActivities } from './activity.ts';
 import { pruneHistory, readHistory, recordActivity } from './history.ts';
 import { applySkills, clearSwitch, restoreSkill, skillChange, skillFolders, skillFoundFile, skillPluginFile, skillVersion, skillVersionFile, skillsView, takeOver } from './skills.ts';
 import { agentTools, mcpTools, noteTools, pluginTools, presentTools, takesPlugins } from './presence.ts';
-import { forgetRefusals, installedPlugins, pluginRecordFiles, sameSource, unreadableRecordFiles } from './plugins.ts';
+import { forgetRefusals, gitFailure, installedPlugins, pluginRecordFiles, sameSource, unreadableRecordFiles } from './plugins.ts';
 import { readPluginRecord } from './pluginrecord.ts';
 import { wantedIn } from './library.ts';
 import { checkFeed, type FeedCheck } from './bundlefeed.ts';
@@ -68,6 +69,7 @@ import { waysFrom } from './reload.ts';
 import { deleteProfile, profilesWithLast, saveProfile, switchProfile, undoSwitch, type PluginSide } from './profiles.ts';
 import { applyUndoRestoreId, consumeRestore, homeItems, inferredNow, inUse, nameNow, pluginLive, profileNow, switchable, switchOffer, switchPreview, type LiveItem, type PluginHome, type PluginLive } from './profileplan.ts';
 import { atMostEvery, defaultHistoryDays, historyDayChoices, holdingBuild, holdsUntil, oneTurn } from './model.ts';
+import { analyzeLog, type LogAnalysis } from './logview.ts';
 import { keepEntries, linuxPlaces, placeAutostart, readAutostart, signInArgs, signInLabel, signInState, whyNoSignIn } from './signin.ts';
 import type { Activity, BaseWritten, InstructionWrite, ActionReport, Appearance, ApplyResult, BuildOutcome, OtherBuild, PartRef, AppPreferences, PluginActionResult, PluginUpdatesView, UpdateView, BaseApply, BaseDraft, BaseUndo, Change, DestinationResult, HarnessId, HistoryDays, HistoryList, HistoryPrune, HistoryWindowSaved, HomeMode, HomeView, PassResult as LibraryPass, ProfilesView, LogFolderOpened, LogTail, Snapshot, SyncNotice } from './types.ts';
 import { machineNames, writesRealHome } from './machine.ts';
@@ -356,9 +358,15 @@ async function openLogFolder(): Promise<LogFolderOpened> {
   if (failed) throw new Error(failed);
   return { selected: false, logged };
 }
+let cachedLogAnalysis: { length: number; hash: string; analysis: LogAnalysis } | undefined;
+const classifyLegacyGit = (message: string): string | undefined => {
+  const state = gitFailure(1, message, 'repository').state as string;
+  return state === 'xcode-license' || state === 'xcode-tools' ? state : undefined;
+};
 /**
  * The log's last `count` lines for Settings' Show log, read whole (trimLog halves it at each start once it passes a megabyte);
- * none before anything was logged.
+ * none before anything was logged. Analysis is cached by (length, sha256) so Raw-log "Show earlier lines" avoids re-scanning
+ * without pinning the raw log string in memory.
  */
 async function readLog(count: unknown): Promise<LogTail> {
   if (!Number.isInteger(count) || (count as number) < 1) throw new Error('Invalid line count.');
@@ -366,7 +374,11 @@ async function readLog(count: unknown): Promise<LogTail> {
   const lines = text.split('\n');
   if (lines.at(-1) === '') lines.pop();
   const shown = lines.slice(-(count as number));
-  return { lines: shown, earlier: lines.length - shown.length };
+  const hash = createHash('sha256').update(text).digest('hex');
+  const analysis = cachedLogAnalysis?.length === text.length && cachedLogAnalysis.hash === hash
+    ? cachedLogAnalysis.analysis : analyzeLog(lines, { classifyLegacy: classifyLegacyGit });
+  cachedLogAnalysis = { length: text.length, hash, analysis };
+  return { lines: shown, earlier: lines.length - shown.length, analysis };
 }
 /**
  * Applies the appearance setting. Electron's theme source decides `prefers-color-scheme` for the page, so every page's

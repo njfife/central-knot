@@ -2571,11 +2571,55 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .setting-fold-act .btn[aria-expanded="true"] { background: color-mix(in oklab, var(--accent) 14%, var(--surface)); border-color: color-mix(in oklab, var(--accent) 42%, transparent); color: var(--accent-ink); box-shadow: none; }
 .setting-fold-list > :not(.setting-fold-row) { grid-column: 1 / -1; min-width: 0; }
 .setting-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-/* The log under its row (Show log): as tall as its lines, so the page scrolls, never the block; a long line wraps; its text can
-   be selected and copied (the body's is not). */
-.setting-log { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 12px 8px; border-bottom: 1px solid var(--line); }
+/* The log under its row (Show log): Summary view (grouped failures, filters, expandable repos) and Raw log view (as tall as its
+   lines, so the page scrolls, never the block; a long line wraps; its text can be selected and copied). */
+.setting-log { display: flex; flex-direction: column; align-items: stretch; gap: 10px; padding: 12px 8px; border-bottom: 1px solid var(--line); min-width: 0; }
 .setting-log-note { font-size: 12px; line-height: 16px; color: var(--ink-soft); }
-.setting-log > .btn.link { height: auto; padding: 0; }
+.setting-log > .btn.link { align-self: flex-start; height: auto; padding: 0; }
+.log-mode-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; min-width: 0; }
+.log-window-note { font-size: 12px; line-height: 16px; color: var(--ink-soft); min-width: 0; overflow-wrap: anywhere; }
+.log-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
+.log-toolbar .result-count { font-size: 12px; color: var(--ink-soft); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.log-toolbar .result-count:empty { display: none; }
+.log-find { flex: 1 1 200px; min-width: 140px; height: 28px; }
+.log-select { flex: 0 1 auto; min-width: 0; max-width: 100%; }
+.log-select select { max-width: 100%; }
+.log-groups { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.log-group { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--chrome); min-width: 0; }
+.log-group-resolved { background: var(--surface); border-style: dashed; }
+.log-group-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 10px; min-width: 0; }
+.log-group-badges { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+.log-group-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; font-size: 12px; color: var(--ink-soft); font-variant-numeric: tabular-nums; }
+.log-badge { display: inline-flex; align-items: center; gap: 4px; padding: 1px 7px; border-radius: 999px; border: 1px solid var(--line); font-size: 11.5px; line-height: 18px; font-weight: 600; white-space: nowrap; }
+.log-sev-error { color: var(--danger); border-color: color-mix(in oklab, var(--danger) 40%, transparent); }
+.log-sev-warning { color: var(--warning); border-color: color-mix(in oklab, var(--warning) 45%, transparent); }
+.log-status-active { color: var(--danger); border-color: color-mix(in oklab, var(--danger) 35%, transparent); }
+.log-status-partial { color: var(--warning); border-color: color-mix(in oklab, var(--warning) 42%, transparent); }
+.log-status-resolved { color: var(--success); border-color: color-mix(in oklab, var(--success) 40%, transparent); }
+.log-status-neutral { color: var(--ink-soft); border-color: var(--control-line); }
+.log-op { font-size: 11.5px; color: var(--ink-soft); min-width: 0; overflow-wrap: anywhere; }
+.log-time { font-size: 11.5px; color: var(--ink-soft); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.log-group-message { font-size: 12.5px; line-height: 18px; font-weight: 500; color: var(--ink); overflow-wrap: anywhere; user-select: text; }
+.log-group-evidence { font-size: 12px; line-height: 17px; color: var(--ink-soft); overflow-wrap: anywhere; }
+.log-group-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-top: 2px; }
+.log-group-toggle { appearance: none; border: 0; background: transparent; padding: 2px 6px; margin-left: -6px; border-radius: 6px; display: inline-flex; align-items: center; gap: 4px; font: 500 12.5px/18px var(--sans); color: var(--accent-ink); cursor: pointer; text-align: left; }
+.log-group-toggle:hover { background: var(--hover); text-decoration: underline; }
+.log-group-toggle:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.log-group-body { display: flex; flex-direction: column; gap: 6px; padding-top: 6px; border-top: 1px solid var(--line); min-width: 0; }
+.log-repo-list { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.log-repo-row { display: flex; flex-direction: column; gap: 2px; padding: 6px 8px; border-radius: 6px; background: var(--surface); border: 1px solid var(--line); min-width: 0; }
+.log-repo-row:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.log-repo-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 8px; min-width: 0; }
+.log-repo-id { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 6px; min-width: 0; }
+.log-repo-name { font-weight: 600; color: var(--ink); overflow-wrap: anywhere; user-select: text; }
+.log-repo-ref { color: var(--ink-soft); font-size: 11.5px; overflow-wrap: anywhere; user-select: text; }
+.log-repo-plugin { font-size: 11.5px; color: var(--ink-soft); overflow-wrap: anywhere; }
+.log-repo-evidence { font-size: 12px; line-height: 16px; color: var(--ink-soft); overflow-wrap: anywhere; }
+.log-repo-message { font-size: 12px; line-height: 16px; color: var(--ink); overflow-wrap: anywhere; user-select: text; }
+.log-repo-more { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+.log-group-detail { margin: 0; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); font-family: var(--mono); font-size: 11.5px; line-height: 17px; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; cursor: text; }
+.log-empty { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--chrome); }
+.log-empty-text { font-size: 12.5px; color: var(--ink-soft); }
 /* The foot of the shown lines, where a read leaves the page: the times' zone, then the same buttons as the row's, Refresh log first. */
 .setting-log-foot { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
 .setting-log-text { align-self: stretch; min-width: 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--chrome);

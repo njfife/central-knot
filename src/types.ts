@@ -5,6 +5,7 @@
 // Disk), and each store's record (kindstore.ts, sourcestore.ts, share.ts SyncRecord).
 import type { AddedPassed, BatchUndo, LeftIn } from './historyactions.ts';
 import type { ItemKind, LibraryItem, Plan, RuleUndoOrigin, RuleUndoTombstone, SourceAnswer, TakeInAnswer, VersionChange } from './library.ts';
+import type { LogAnalysis } from './logview.ts';
 import type { NeutralServer } from './mcp.ts';
 import type { PluginDone, PluginOp } from './pluginplan.ts';
 import type { PluginEntry, PluginSwitch } from './pluginrecord.ts';
@@ -1713,8 +1714,8 @@ export interface HistoryList { events: HistoryEvent[]; days: HistoryDays }
 export interface HistoryWindowSaved { settings: AppPreferences; pruned?: HistoryPrune }
 /** What Open log folder did: selected the log in the file manager, or only opened its folder (and whether anything is logged yet). */
 export interface LogFolderOpened { selected: boolean; logged: boolean }
-/** The log's last lines as Show log reads them (main.ts readLog): oldest first, none before anything was logged; `earlier`: how many lines come before them. */
-export interface LogTail { lines: string[]; earlier: number }
+/** The log's last lines as Show log reads them (main.ts readLog): oldest first, none before anything was logged; `earlier`: how many lines come before them; `analysis`: root-cause groups and recovery evidence over the full file (logview.ts analyzeLog). */
+export interface LogTail { lines: string[]; earlier: number; analysis: LogAnalysis }
 
 
 // ---------- Sources ----------
