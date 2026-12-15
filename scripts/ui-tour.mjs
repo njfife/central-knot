@@ -2057,8 +2057,6 @@ if (wanted('settings')) {
   const stackLine = `2026-11-17T09:00:00.000Z request sync:apply failed: Error: ENOENT at ${'/very/long/path/without/a/space'.repeat(12)}`;
   writeFileSync(logFile, [stackLine, ...Array.from({ length: 450 }, (_, n) => `2026-11-17T09:00:01.000Z filler line ${n + 1}`)].join('\n') + '\n' + (existsSync(logFile) ? readFileSync(logFile, 'utf8') : ''));
   await a.theme('dark'); await a.click('#show-log');
-  await shot(a, 'settings-show-log-summary', 'Clicked "Show log": opens in Summary view, grouping errors and warnings with search, filters and expandable affected repositories.');
-  await a.click('#log-view-raw');
   for (const [width, height] of [[860, 600], [1280, 800], [1728, 1080], [2560, 1440]]) {
     await size(width, height); await a.run(`window.dispatchEvent(new Event('resize'))`); await a.click('#log-refresh');
     await shot(a, `settings-show-log-${width}`, `Clicked "Show log" at ${width}×${height}: the log's last 200 lines under the Log row, oldest first, the page scrolled so the newest is in view; under them, that the times are UTC and Refresh log, Hide log and Open log folder (the row's own Hide log and Open log folder are far above).`);
