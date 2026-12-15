@@ -29019,6 +29019,49 @@ esac
       'Can’t be run here', '“See what it adds” works only on this computer’s home. This lists session-start and prompt hooks, not URL, MCP, project or organisation. Pi’s packages and OpenCode’s plugins are listed because they can add text too. Copilot CLI ignores what prompt hooks print.',
       false,
       '', 'Codex runs a hook only after you trust it in its /hooks command.', [['release-helper', [['When a session starts or when a session resumes', 'node "${PLUGIN_ROOT}/hooks/remind.mjs" --days 2'], ['When a session starts or when a session resumes', long]], []]]]);
+  same('Instruction hooks explains what it affects and its supported scope visibly on the page with no hover needed',
+    await a.text('#hooks-scope'),
+    'Shows what else can add text to managed tools’ sessions from user settings and enabled plugins: session-start and prompt hooks with commands (Claude Code, Codex); session-start hooks only (Copilot CLI); Pi’s packages and OpenCode’s plugins. Not listed here: project, organisation, URL or MCP hooks, other events or Antigravity. Your own hooks aren’t copied between tools.');
+  for (const [width, height, rail, themes] of [
+    [860, 560, true, ['light', 'dark']],
+    [860, 560, false, ['light', 'dark']],
+    [1280, 800, false, ['light']],
+    [1316, 819, false, ['light', 'dark']],
+    [1316, 819, true, ['light']],
+    [1728, 1117, false, ['light']],
+    [2560, 1440, false, ['light']],
+  ]) {
+    await sizeTo(a, width, height);
+    const railed = await a.run(`document.body.classList.contains('rail') || document.querySelector('#sidebar')?.getBoundingClientRect().width < 100`);
+    if (railed !== rail) await a.click('#sidebar-toggle');
+    for (const theme of themes) {
+      await a.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: theme }] });
+      await a.run(`document.getElementById('hooks-scroll')?.scrollTo(0, 0)`);
+      await steady();
+      const scopeFit = await a.run(`(() => {
+        const sc = document.getElementById('hooks-scroll'), head = document.getElementById('hooks-head'), scope = document.getElementById('hooks-scope');
+        const main = document.getElementById('main'), firstCard = document.querySelector('#hooks-scroll > .session-strip.card');
+        if (!sc || !head || !scope || !main || !firstCard) return null;
+        const parseRgb = s => { const m = s.match(/rgba?\\((\\d+),\\s*(\\d+),\\s*(\\d+)/); return m ? [+m[1], +m[2], +m[3]] : null; };
+        const lum = ([r, g, b]) => { const f = v => { const c = v / 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b); };
+        const ratio = (fg, bg) => { const a = lum(fg), b = lum(bg); return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05); };
+        const st = getComputedStyle(scope);
+        const bg = parseRgb(getComputedStyle(main).backgroundColor), fg = parseRgb(st.color);
+        const sr = sc.getBoundingClientRect(), hr = head.getBoundingClientRect(), br = scope.getBoundingClientRect(), cr = firstCard.getBoundingClientRect();
+        return {
+          visible: br.height > 0 && br.width > 0 && st.display !== 'none' && st.visibility === 'visible' && parseFloat(st.opacity) === 1 && !scope.closest('[role="tooltip"], .info-card'),
+          noX: sc.scrollWidth <= sc.clientWidth + 1 && scope.scrollWidth <= scope.clientWidth + 1,
+          inside: br.left >= sr.left - 1 && br.right <= sr.right + 1 && br.top >= sr.top - 1 && br.bottom <= sr.bottom + 1 && hr.bottom <= cr.top + 1,
+          contrastOk: !!bg && !!fg && ratio(fg, bg) >= 4.5,
+        };
+      })()`);
+      same(`Instruction hooks visible scope at ${width}×${height}${rail ? ' (rail)' : ''} (${theme}): visible without hover, fits cleanly, AA contrast, zero CUT_OFF`,
+        [scopeFit, await a.run(CUT_OFF)], [{ visible: true, noX: true, inside: true, contrastOk: true }, []]);
+      if (shots) await a.shot(`hooks-scope-custom-${width}x${height}${rail ? '-rail' : ''}-${theme}`);
+    }
+  }
+  await a.send('Emulation.setEmulatedMedia', { features: [] });
+  await fullSize(a);
   same('Pi’s and OpenCode’s cards put the settings path once under the head and use View entry on named packages/plugins',
     [await a.text('#session-pi-cli .tool-title'), await names('pi-cli'), await a.text('#session-pi-cli .session-in'),
       await a.run(`document.querySelectorAll('#session-pi-cli .session-in').length`),
@@ -29814,6 +29857,27 @@ async function hookRunFlow() {
   same('Codex card draws its (?) with its trust note, and page (?) ends with Copilot CLI’s prompt-hook note',
     [await a.text('#session-hooks-info-codex-cli-card'), await a.text('#hooks-info-card')],
     [codexRunCard, `${helpCardText} Copilot CLI ignores what prompt hooks print.`]);
+  same('runnable Instruction hooks shows visible #hooks-scope above #hooks-run-warn with no hover needed',
+    await a.text('#hooks-scope'),
+    'Shows what else can add text to managed tools’ sessions from user settings and enabled plugins: session-start and prompt hooks with commands (Claude Code, Codex); session-start hooks only (Copilot CLI); Pi’s packages and OpenCode’s plugins. Not listed here: project, organisation, URL or MCP hooks, other events or Antigravity. Your own hooks aren’t copied between tools.');
+  for (const [width, height] of [[860, 560], [1316, 819]]) {
+    await sizeTo(a, width, height);
+    if (await a.run(`document.body.classList.contains('rail')`)) await a.click('#sidebar-toggle');
+    await a.run(`document.getElementById('hooks-scroll')?.scrollTo(0, 0)`);
+    await steady();
+    same(`runnable Instruction hooks top (visible scope + run warning + (?)) fits at ${width}×${height} with sidebar open and zero CUT_OFF`,
+      [await a.run(`(() => { const sc = document.getElementById('hooks-scroll'), scope = document.getElementById('hooks-scope'), warn = document.getElementById('hooks-run-warn'), info = document.getElementById('hooks-info'); if (!sc || !scope || !warn || !info) return false; const st = getComputedStyle(scope), wst = getComputedStyle(warn), sr = sc.getBoundingClientRect(), br = scope.getBoundingClientRect(), wr = warn.getBoundingClientRect(), ir = info.getBoundingClientRect(); return br.height > 0 && st.visibility === 'visible' && parseFloat(st.opacity) === 1 && wr.height > 0 && wst.visibility === 'visible' && ir.height > 0 && ir.width > 0 && br.top >= sr.top - 1 && br.bottom <= wr.top + 1 && wr.right <= sr.right + 1 && ir.right <= sr.right + 1 && sc.scrollWidth <= sc.clientWidth + 1; })()`),
+        await a.run(CUT_OFF)], [true, []]);
+    if (shots) {
+      for (const scheme of ['light', 'dark']) {
+        await a.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: scheme }] });
+        await steady();
+        await a.shot(`hooks-scope-runnable-${width}x${height}-${scheme}`);
+      }
+      await a.send('Emulation.setEmulatedMedia', { features: [] });
+    }
+  }
+  await fullSize(a);
   const helpInfo = await a.run(`(() => {
     const perCard = [...document.querySelectorAll('.session-strip')].map(s => s.querySelectorAll('.info-mark').length);
     const ids = [...document.querySelectorAll('#hooks-scroll .info-mark')].map(m => m.id);
@@ -29843,6 +29907,7 @@ async function hookRunFlow() {
   if (shots) {
     await sizeTo(a, 1316, 820);
     if (await a.run(`document.body.classList.contains('rail')`)) await a.click('#sidebar-toggle');
+    await a.run(`document.getElementById('hooks-scroll')?.scrollTo(0, 0)`);
     await steady();
     await a.click('#hooks-info');
     await steady();
@@ -30291,6 +30356,17 @@ async function hookRunFlow() {
   await wait(3300);
   same('Practice copy has no Run it and drops late result from previous home',
     [await a.run(`document.querySelectorAll('button[data-hook-run]').length`), await a.run(`document.querySelectorAll('.hook-run').length`)], [0, 0]);
+  for (const [width, height] of [[860, 560], [1316, 819]]) {
+    await sizeTo(a, width, height);
+    if (await a.run(`document.body.classList.contains('rail')`)) await a.click('#sidebar-toggle');
+    await a.run(`document.getElementById('hooks-scroll')?.scrollTo(0, 0)`);
+    await steady();
+    same(`no-hooks Practice copy keeps visible #hooks-scope above the empty line and secondary (?) at ${width}×${height} with zero CUT_OFF`,
+      [await a.run(`(() => { const sc = document.getElementById('hooks-scroll'), scope = document.getElementById('hooks-scope'), empty = document.querySelector('#hooks-head .empty'), info = document.getElementById('hooks-info'); if (!sc || !scope || !empty || !info) return false; const st = getComputedStyle(scope), sr = sc.getBoundingClientRect(), br = scope.getBoundingClientRect(), er = empty.getBoundingClientRect(), ir = info.getBoundingClientRect(); return br.height > 0 && st.visibility === 'visible' && parseFloat(st.opacity) === 1 && ir.height > 0 && ir.width > 0 && br.top >= sr.top - 1 && br.bottom <= er.top + 1 && ir.right <= sr.right + 1 && sc.scrollWidth <= sc.clientWidth + 1; })()`),
+        await a.run(CUT_OFF)], [true, []]);
+    if (shots) await a.shot(`hooks-scope-empty-${width}x${height}-light`);
+  }
+  await fullSize(a);
 
   // Switch back to actual home: two-lines.sh and prompt hook dup.sh kept results are in the card on first draw; editing on disk refuses Collect again.
   await a.click('#home-actual');
