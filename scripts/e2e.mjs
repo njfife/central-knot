@@ -1019,9 +1019,9 @@ async function harnessFlow() {
   await a.click('#harness-tab-skills');
   await a.click('#nav-overview');
   // While first setup's question is asked, its breakdown holds the differing count and Choose copy / Choose copies; after No, the standalone line says it waits.
-  same('while first setup’s question is asked, its breakdown carries the differing count and single Choose copy with no duplicate banner',
-    [await a.exists('#setup-question'), await a.exists('#setup-choosing'), /^\d+ of \d+ ready to add · 1 needs a copy choice Choose copy$/.test(await a.text('#setup-breakdown') ?? ''), await a.run('document.querySelectorAll("#setup-choose").length')],
-    [true, false, true, 1]);
+  same('while first setup’s question is asked, Now counts ready items and its breakdown carries the differing count and single Choose copy with no duplicate banner',
+    [await a.exists('#setup-question'), await a.exists('#setup-choosing'), /^\d+ of \d+ ready to add now /.test(await a.text('#setup-now') ?? ''), await a.text('#setup-breakdown'), await a.run('document.querySelectorAll("#setup-choose").length')],
+    [true, false, true, '1 needs a copy choice Choose copy', 1]);
   await a.click('#setup-no');
   same('answered No, the line names the sole waiting item and offers the small outline Choose copy CTA with full aria-label',
     [await a.text('#setup-choosing'), await a.text('#setup-choose'), await a.run(`document.getElementById('setup-choose')?.getAttribute('aria-label')`)],
@@ -13661,19 +13661,22 @@ async function firstSetupFlow() {
   const record = () => JSON.parse(readNow(join(home, '.central-knot/sync.json')) || '{}');
   const a = await launch(data, [], real);
   await a.click('#nav-overview');
-  same('first setup names the kinds, counts ready items, offers one copy choice and explains future tools and Undo',
-    [await a.text('#setup-question-title'), await a.exists('#setup-explanation'), await a.text('#setup-breakdown'), await a.exists('#setup-choosing'), await a.run('document.querySelectorAll("#setup-choose").length'), await a.text('#setup-undo-note'), await a.text('#setup-question-info-card'), await a.all('#setup-question .setup-text'), await a.exists('.overview-lead')],
-    ['Sync skills, MCP servers and agents', false, '2 of 4 ready to add · 2 need a copy choice Choose copies', false, 1, 'Includes new items and tools. You can undo this.',
-      'Each item goes to the tools that lack it and can take it. Items found later are added too; copies that differ wait for your choice. Undo takes back the items it added, but for any changed since; a copy you choose has its own Undo.', [], false]);
+  same('first setup names the kinds, distinguishes Now vs Later, counts ready items, offers one copy choice and explains future tools and Undo',
+    [await a.text('#setup-question-title'), await a.text('#setup-shared'), await a.text('#setup-now'), await a.text('#setup-breakdown'), await a.text('#setup-future'), await a.exists('#setup-choosing'), await a.run('document.querySelectorAll("#setup-choose").length'), await a.text('#setup-undo-note'), await a.text('#setup-question-info-card'), await a.all('#setup-question .setup-text'), await a.exists('.overview-lead')],
+    ['Sync skills, MCP servers and agents',
+      'Shared instructions and plugins you turn on also default to all compatible managed tools, keeping existing exceptions. Tools you add later join automatically unless left out.',
+      '2 of 4 ready to add now (adds missing copies to Claude Code and Codex); 2 wait for a copy choice (opens after).', '2 need a copy choice Choose copies',
+      'Turns on ‘Add found items automatically’: items are added as they become ready, including in tools you add later (differing copies wait for your choice).', false, 1, 'You can undo this.',
+      'Each ready item goes to compatible managed tools that lack it. Undo takes back the items it added, but for any changed since; a copy you choose has its own Undo.', [], false]);
   // Probed before the answer, then left, so what Yes counts below is as it was.
   await a.click('#setup-choose');
   same('its Choose copies opens the walkthrough in #overview-needs, suppressing the inline Choose copies while open, at review, 1 of 2, the focus on its latest copy (Codex’s)',
     [await a.run(`document.querySelector('#nav-overview')?.getAttribute('aria-current')`), await a.exists('#overview-needs > #walkthrough'), await a.exists('#setup-choosing'), await a.run('document.querySelectorAll("#setup-choose").length'), await a.text('#setup-breakdown'), await a.text('#walkthrough .walk-place'), await a.run('document.activeElement?.id')],
-    ['page', true, false, 0, '2 of 4 ready to add · 2 need a copy choice', ' · 1 of 2', rowPart('walk-use', 'skills', 'review', 'codex-cli')]);
+    ['page', true, false, 0, '2 need a copy choice', ' · 1 of 2', rowPart('walk-use', 'skills', 'review', 'codex-cli')]);
   await a.click('#walk-leave');
   same('Leave restores the inline Choose copies and focuses it', [await a.exists('#walkthrough'), await a.exists('#setup-choosing'), await a.text('#setup-breakdown'), await a.run('document.activeElement?.id')],
-    [false, false, '2 of 4 ready to add · 2 need a copy choice Choose copies', 'setup-choose']);
-  same('Start syncing all is the main button', [await a.run(`document.querySelector('#setup-yes')?.className.includes('primary')`), await a.text('#setup-yes')], [true, 'Start syncing all']);
+    [false, false, '2 need a copy choice Choose copies', 'setup-choose']);
+  same('mixed-count setup names the exact ready count and keeps primary emphasis', [await a.run(`document.querySelector('#setup-yes')?.className.includes('primary')`), await a.text('#setup-yes')], [true, 'Add 2 now and items later']);
   await fitsAtMinimum(a, 'the Overview with first setup’s question');
   // The (?) opened at the smallest window: its card stays a margin clear of the scrollport edge (and scroll bar if shown), and covers neither the buttons nor You can undo this.
   await sizeTo(a, ...SMALLEST);
@@ -14006,12 +14009,14 @@ async function firstSetupFlow() {
       await sizeTo(page, 1280, 800);
       if (scenario === 'damaged') {
         const words = await page.text('#setup-question');
-        check('setup, under the problem, says nothing found is ready, that found skills wait for their record, and promises no copy from the damaged kind',
+        check('setup, under the problem, says 0 of 1 ready now, offers non-primary Automatically add items later, and says found skills wait for their record',
           await page.text('#setup-question-title') === 'Sync skills, MCP servers and agents'
-          && await page.text('#setup-explanation') === 'None of the items found is ready to add now. You can add items yourself.'
-          && await page.text('#setup-breakdown') === '1 item found · 1 on hold'
+          && await page.text('#setup-now') === '0 of 1 ready to add; nothing is added now.'
+          && await page.text('#setup-breakdown') === '1 on hold'
+          && await page.text('#setup-yes') === 'Automatically add items later'
+          && !(await page.run(`document.querySelector('#setup-yes')?.className.includes('primary')`))
           && /Found skills wait/.test(words) && !/agents wait|Add the/.test(words)
-          && /damaged[\s\S]*Sync skills, MCP servers and agents[\s\S]*None of the items found is ready to add now\./.test(await page.text('#overview-needs')), words);
+          && /damaged[\s\S]*Sync skills, MCP servers and agents[\s\S]*0 of 1 ready to add/.test(await page.text('#overview-needs')), words);
       } else {
         check('a read-only store explains the stop before setup and offers no Yes',
           !(await page.exists('#setup-yes')) && /read-only|Permission was denied/i.test(await page.text('#overview-stopped'))
@@ -14182,6 +14187,116 @@ async function firstSetupFlow() {
       same(`no page errors, first-setup fold (${shouldFold ? 'consolidates' : 'standalone'})`, f.pageErrors, []);
     } finally { await f.quit(); }
   }
+
+  // 0 of 38 items ready now (32 Codex cached plugin skills, 3 differing copies, 3 Codex disabled skills):
+  // distinguishes current effects from future automation, lists exclusions & conflicts behind a closed-by-default Review fold
+  // with one-click file viewing, uses a non-primary unambiguous Auto-add future items action, adds zero files on enablement,
+  // and still auto-adds a new item found later.
+  const zeroHome = homeFor('setup-zero-of-38');
+  for (const [i, name] of ['check-notes', 'draft-summary', 'sort-inbox'].entries()) {
+    saved(skill(zeroHome.claude, name, text(name, 'Claude template.')), 6);
+    saved(skill(zeroHome.codex, name, text(name, 'Codex template with dates.')), i === 2 ? 6 : 1);
+  }
+  const zeroCached = join(zeroHome.home, '.codex/plugins/cache/sample-codex/writing-kit/1.0.0/skills');
+  for (let i = 1; i <= 32; i++) saved(skill(zeroCached, `kit-${i}`, text(`kit-${i}`, `Plugin skill ${i}.`)), 5);
+  let zeroToml = '[plugins."writing-kit@sample-codex"]\nenabled = true\n';
+  for (let i = 1; i <= 3; i++) {
+    saved(skill(zeroHome.codex, `paused-${i}`, text(`paused-${i}`, `Disabled skill ${i}.`)), 5);
+    zeroToml += `\n[[skills.config]]\nname = "paused-${i}"\nenabled = false\n`;
+  }
+  writeFileSync(join(zeroHome.home, '.codex/config.toml'), zeroToml);
+  const zeroData = join(scratch, 'setup-data-zero-38');
+  opened(zeroHome.home, zeroData);
+  const z = await launch(zeroData, [], real);
+  try {
+    await z.click('#nav-overview');
+    for (let tries = 0; tries < 40 && !(await z.exists('#setup-now')); tries++) await wait(100);
+    same('0 of 38 distinguishes Now vs Later, names exclusions and conflicts, and offers non-primary Automatically add items later',
+      [await z.text('#setup-shared'), await z.text('#setup-now'), await z.text('#setup-breakdown'), await z.text('#setup-future'), await z.text('#setup-yes'),
+        await z.run(`document.querySelector('#setup-yes')?.className.includes('primary')`), await z.text('#setup-no'),
+        await z.text('#setup-items-toggle'), await z.run(`!!document.querySelector('#setup-items-fold')?.open`)],
+      ['Shared instructions and plugins you turn on also default to all compatible managed tools, keeping existing exceptions. Tools you add later join automatically unless left out.',
+        '0 of 38 ready to add; nothing is added now (copy choices open after).',
+        '3 need a copy choice Choose copies · 3 left as is (switched off) · 32 only from plugins',
+        'Turns on ‘Add found items automatically’: items are added as they become ready, including in tools you add later (differing copies wait for your choice).',
+        'Automatically add items later', false, 'I’ll add items myself', 'Review 38 items', false]);
+    await fitsAtMinimum(z, 'Overview with 0 of 38 setup card');
+    if (shots) {
+      await shotAt(z, 'setup-zero-38-860-light', SMALLEST, 'light');
+      await shotAt(z, 'setup-zero-38-1316-light', [1316, 819], 'light');
+      await shotAt(z, 'setup-zero-38-1316-dark', [1316, 819], 'dark');
+      await z.click('#sidebar-toggle');
+      await shotAt(z, 'setup-zero-38-1316-rail-light', [1316, 819], 'light');
+      await z.click('#sidebar-toggle');
+    }
+    await z.click('#setup-items-toggle');
+    same('expanding Review 38 items groups conflicts, left as is and plugin items cleanly while keeping Later and actions above the fold',
+      [await z.all('#setup-items-fold .setup-items-head'),
+        await z.run(`(() => { const a = document.querySelector('.setup-actions')?.getBoundingClientRect(), f = document.querySelector('#setup-items-fold')?.getBoundingClientRect(), s = document.querySelector('#overview-scroll')?.getBoundingClientRect(); return !!a && !!f && !!s && a.bottom <= f.top + 1 && a.bottom <= s.bottom; })()`)],
+      [['Need a copy choice (3)', 'Left as is (3)', 'Only from plugins (32)'], true]);
+    // (?) popover stays anchored near the heading even while the 38-item fold is open.
+    await z.click('#setup-question-info');
+    same('with Review 38 items expanded, (?) popover opens cleanly under the heading without covering actions',
+      await z.run(`(() => { const h = document.querySelector('#setup-question .setup-title')?.getBoundingClientRect(), c = document.querySelector('#setup-question-info-card')?.getBoundingClientRect(), a = document.querySelector('.setup-actions')?.getBoundingClientRect(); return !!h && !!c && !!a && c.top >= h.bottom && c.bottom <= a.top; })()`), true);
+    await z.click('#setup-question-info');
+    await fitsAtMinimum(z, 'Overview with expanded Review 38 items fold');
+    // One-click content viewing inside the expanded review fold.
+    await z.click('#setup-items-fold [data-group="left"] .row-file-btn');
+    for (let tries = 0; tries < 40 && !(await z.text('#setup-items-fold #file-panel-overview pre.content') ?? '').includes('Disabled skill 1.'); tries++) await wait(100);
+    same('clicking a review fold file mark opens that item’s file inside the fold',
+      (await z.text('#setup-items-fold #file-panel-overview pre.content') ?? '').includes('Disabled skill 1.'), true);
+    if (shots) {
+      await shotAt(z, 'setup-zero-38-expanded-1316-light', [1316, 819], 'light');
+      await shotAt(z, 'setup-zero-38-expanded-860-dark', SMALLEST, 'dark');
+    }
+    await z.press('Escape');
+    same('Escape closes the setup review file panel', await z.exists('#file-panel-overview'), false);
+    await z.click('#setup-items-toggle');
+    // Enabling Auto-add future items adds 0 files right now, opens walkthrough for the 3 conflicts, and still auto-adds future items.
+    const beforeZero = Object.fromEntries(Object.entries(tree(zeroHome.home)).filter(([path]) => !path.startsWith('.central-knot')));
+    await z.click('#setup-yes');
+    for (let tries = 0; tries < 40 && !(await z.exists('#walkthrough')); tries++) await wait(100);
+    const afterZero = Object.fromEntries(Object.entries(tree(zeroHome.home)).filter(([path]) => !path.startsWith('.central-knot')));
+    same('Auto-add future items writes zero tool files now, records syncEverything on, and opens copy choices',
+      [afterZero, JSON.parse(readNow(join(zeroHome.home, '.central-knot/sync.json')) || '{}').syncEverything, await z.text('[data-outcome] .band-text')],
+      [beforeZero, true, 'The ‘Add found items automatically’ setting is on.']);
+    await z.click('#walk-leave');
+    saved(skill(zeroHome.claude, 'future-skill', text('future-skill', 'Added later.')), 5);
+    for (let tries = 0; tries < 200 && !readNow(join(zeroHome.codex, 'future-skill/SKILL.md')); tries++) await wait(100);
+    same('a future item found later is still added automatically', readNow(join(zeroHome.codex, 'future-skill/SKILL.md')), text('future-skill', 'Added later.'));
+    // A newly appearing tool joins automatically and its own found skill is added to existing tools.
+    saved(skill(join(zeroHome.home, '.copilot/skills'), 'from-new-tool', text('from-new-tool', 'Brought by Copilot.')), 5);
+    await z.click('#header-refresh');
+    for (let tries = 0; tries < 200 && !readNow(join(zeroHome.claude, 'from-new-tool/SKILL.md')); tries++) await wait(100);
+    same('a tool added later joins automatically and its found skill reaches existing tools',
+      [readNow(join(zeroHome.claude, 'from-new-tool/SKILL.md')), readNow(join(zeroHome.codex, 'from-new-tool/SKILL.md'))],
+      [text('from-new-tool', 'Brought by Copilot.'), text('from-new-tool', 'Brought by Copilot.')]);
+    same('no page errors, 0 of 38 setup clarity', z.pageErrors, []);
+  } finally { await z.quit(); }
+
+  // First use with 0 items found: explains nothing new now, future items & future tools, non-primary action, no Review fold.
+  const emptyHome = homeFor('setup-first-use-empty');
+  mkdirSync(emptyHome.claude, { recursive: true });
+  mkdirSync(emptyHome.codex, { recursive: true });
+  const emptyData = join(scratch, 'setup-data-first-use-empty');
+  opened(emptyHome.home, emptyData);
+  const e0 = await launch(emptyData, [], real);
+  try {
+    await e0.click('#nav-overview');
+    for (let tries = 0; tries < 40 && !(await e0.exists('#setup-now')); tries++) await wait(100);
+    same('first use with nothing found explains Now vs Later and offers non-primary Automatically add items later with no breakdown or Review fold',
+      [await e0.text('#setup-now'), await e0.exists('#setup-breakdown'), await e0.exists('#setup-items-fold'),
+        await e0.text('#setup-future'), await e0.text('#setup-yes'), await e0.run(`document.querySelector('#setup-yes')?.className.includes('primary')`)],
+      ['Nothing new in your tools; turning auto-add on changes nothing now.', false, false,
+        'Turns on ‘Add found items automatically’: items are added as they become ready, including in tools you add later (differing copies wait for your choice).',
+        'Automatically add items later', false]);
+    await fitsAtMinimum(e0, 'Overview on first use with 0 items found');
+    if (shots) {
+      await shotAt(e0, 'setup-first-use-1316-light', [1316, 819], 'light');
+      await shotAt(e0, 'setup-first-use-860-dark', SMALLEST, 'dark');
+    }
+    same('no page errors, first use empty setup', e0.pageErrors, []);
+  } finally { await e0.quit(); }
 }
 
 /**
@@ -20170,9 +20285,9 @@ async function overviewFlow() {
   const pluginOpen = await panelHolds('name: one');
   same('there, the most used plugin’s skill opens its SKILL.md in Claude Code’s copy of kit', [pluginOpen.under, pluginOpen.label, pluginOpen.item, pluginOpen.path?.endsWith('/SKILL.md')], ['overview-skills', 'File for one', 'one', true]);
   await a.press('Escape');
-  same('another home whose only item is a plugin’s skill: the card counts it, and first setup’s question, which asks there in the lead’s place, says it is found and none is ready to add',
-    [(await a.text('.kind-card:has(#overview-skills) .kind-card-summary'))?.trim(), await a.exists('.overview-lead'), await a.text('#setup-question-title'), await a.text('#setup-explanation'), await a.text('#setup-breakdown')],
-    ['1 skill · none synced yet · 1 from plugins', false, 'Sync skills, MCP servers and agents', 'None of the items found is ready to add now. You can add items yourself.', '1 item found · 1 only from plugins']);
+  same('another home whose only item is a plugin’s skill: the card counts it, and first setup’s question says 0 of 1 ready now and 1 only from plugins',
+    [(await a.text('.kind-card:has(#overview-skills) .kind-card-summary'))?.trim(), await a.exists('.overview-lead'), await a.text('#setup-question-title'), await a.text('#setup-now'), await a.text('#setup-breakdown'), await a.text('#setup-yes')],
+    ['1 skill · none synced yet · 1 from plugins', false, 'Sync skills, MCP servers and agents', '0 of 1 ready to add; nothing is added now.', '1 only from plugins', 'Automatically add items later']);
   same('there, after Skills was drawn in the first home, a most used plugin’s skill opens its row on the first click', await openTop('skills', 'one'), ['kit@solo/one']);
   same('no page errors, the most used links', a.pageErrors, []);
   await a.quit();
@@ -44336,9 +44451,9 @@ async function destinationsFlow() {
   };
   try {
     await a.click('#nav-overview');
-    same('first setup names its tools and offers automatic and manual placement',
-      [await a.text('#setup-yes'), await a.text('#setup-no'), await a.text('#setup-destinations')],
-      ['Start syncing all', 'I’ll add items myself', 'All compatible tools · Claude Code, Copilot CLI and Codex Manage tools']);
+    same('first setup names its tools and offers unambiguous automatic and manual placement',
+      [await a.text('#setup-yes'), await a.text('#setup-no'), await a.text('#setup-destinations'), await a.text('#setup-shared')],
+      ['Add 3 now and items later', 'I’ll add items myself', 'All compatible tools · Claude Code, Copilot CLI and Codex Manage tools', 'Shared instructions and plugins you turn on also default to all compatible managed tools, keeping existing exceptions. Tools you add later join automatically unless left out.']);
     await pictures('setup');
     await a.click('#setup-no');
     await openKind(a, 'skills');
