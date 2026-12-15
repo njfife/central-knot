@@ -3995,13 +3995,15 @@ test('First setup’s question counts as found only what is found in his tools: 
     takeInAnswers: { click: { take: { harness: 'claude-cli', hash: key } }, rule: { take: { harness: 'claude-cli', hash: key } } } });
   home.skills.items.push(ready('alpha') as never, ready('beta') as never);
   const lead2 = setupLead(home)!;
-  assert.deepEqual([textOf(findById(lead2, 'setup-question-title')), findById(lead2, 'setup-explanation'), textOf(findById(lead2, 'setup-breakdown')), textOf(findById(lead2, 'setup-undo-note')), textOf(findById(lead2, 'setup-question-info-card'))],
-    ['Sync skills, MCP servers and agents', undefined, '2 of 2 ready to add', 'Includes new items and tools. You can undo this.', 'Each item goes to the tools that lack it and can take it. Items found later are added too; copies that differ wait for your choice. Undo takes back the items it added, but for any changed since.']);
+  assert.deepEqual([textOf(findById(lead2, 'setup-question-title')), textOf(findById(lead2, 'setup-now')), findById(lead2, 'setup-breakdown'), textOf(findById(lead2, 'setup-future')), textOf(findById(lead2, 'setup-undo-note')), textOf(findById(lead2, 'setup-question-info-card'))],
+    ['Sync skills, MCP servers and agents', '2 of 2 ready to add (wait until sync runs).', undefined,
+      'Turns on ‘Add found items automatically’: each Sync once adds any ready items then, and turning on Automatic sync adds items as they become ready, including in tools you add later (differing copies wait for your choice).',
+      'You can undo this.', 'Each ready item goes to compatible managed tools that lack it. Undo takes back the items it added, but for any changed since.']);
   // One item: still leads with 1 of 1 ready to add.
   home.skills.items.pop();
   const lead1 = setupLead(home)!;
-  assert.deepEqual([textOf(findById(lead1, 'setup-question-title')), textOf(findById(lead1, 'setup-breakdown'))],
-    ['Sync skills, MCP servers and agents', '1 of 1 ready to add']);
+  assert.deepEqual([textOf(findById(lead1, 'setup-question-title')), textOf(findById(lead1, 'setup-now')), findById(lead1, 'setup-breakdown')],
+    ['Sync skills, MCP servers and agents', '1 of 1 ready to add (waits until sync runs).', undefined]);
 });
 
 test('First setup’s question says under it what of the found items Yes doesn’t add now: from plugins, copy choice, on hold and left as is, each only where there are some', async t => {
@@ -4014,12 +4016,12 @@ test('First setup’s question says under it what of the found items Yes doesn�
   home.pluginItems = [{ tool: 'claude-cli', plugin: 'kit', marketName: 'team', items: [{ kind: 'skill', name: 'yankee' }, { kind: 'skill', name: 'zulu' }] }] as HomeView['pluginItems'];
   const said = (view: HomeView) => {
     const lead = setupLead(view)!;
-    return [textOf(findById(lead, 'setup-question-title')), findById(lead, 'setup-explanation'), textOf(findById(lead, 'setup-breakdown'))];
+    return [textOf(findById(lead, 'setup-question-title')), textOf(findById(lead, 'setup-now')), findById(lead, 'setup-breakdown') ? textOf(findById(lead, 'setup-breakdown')) : undefined];
   };
   assert.deepEqual(said(home), [
     'Sync skills, MCP servers and agents',
-    undefined,
-    '1 of 5 ready to add · 2 only from plugins · 1 needs a copy choice Choose copy · 1 left as is',
+    '1 of 5 ready to add (waits until sync runs); 4 stay untouched.',
+    '1 needs a copy choice Choose copy · 1 left as is (removed earlier) · 2 only from plugins',
   ]);
   // A kind whose record stops it: its found items are on hold, and the line under the breakdown says why.
   const stopped = structuredClone(home);
@@ -4028,8 +4030,8 @@ test('First setup’s question says under it what of the found items Yes doesn�
     items: [found('scout', { take: { harness: 'claude-cli', hash: 'scout' } }) as never, found('ranger', { take: { harness: 'claude-cli', hash: 'ranger' } }) as never] } as HomeView['agents'];
   assert.deepEqual([...said(stopped), textOf(classed(setupLead(stopped)!, 'setup-text')[0])], [
     'Sync skills, MCP servers and agents',
-    undefined,
-    '1 of 7 ready to add · 2 only from plugins · 1 needs a copy choice Choose copy · 2 on hold · 1 left as is',
+    '1 of 7 ready to add (waits until sync runs); 6 stay untouched.',
+    '1 needs a copy choice Choose copy · 2 on hold · 1 left as is (removed earlier) · 2 only from plugins',
     'Found agents wait until their record can be used.',
   ]);
   // Every found item ready to add: leading count with zero exception fragments.
@@ -4038,19 +4040,19 @@ test('First setup’s question says under it what of the found items Yes doesn�
   ready.pluginItems = [];
   assert.deepEqual(said(ready), [
     'Sync skills, MCP servers and agents',
+    '1 of 1 ready to add (waits until sync runs).',
     undefined,
-    '1 of 1 ready to add',
   ]);
-  // Nothing new found: explains nothing new, omits breakdown, keeps differing-copies note in (?), and keeps quiet note plain without "too".
+  // Nothing new found: explains nothing new, omits breakdown, keeps future note clear, and keeps Undo note concise.
   const empty = structuredClone(ready);
   empty.skills.items = empty.skills.items.filter(item => item.key !== 'alpha');
   const emptyLead = setupLead(empty)!;
-  assert.deepEqual([textOf(findById(emptyLead, 'setup-question-title')), textOf(findById(emptyLead, 'setup-explanation')), findById(emptyLead, 'setup-breakdown'), textOf(findById(emptyLead, 'setup-undo-note')), textOf(findById(emptyLead, 'setup-question-info-card'))], [
+  assert.deepEqual([textOf(findById(emptyLead, 'setup-question-title')), textOf(findById(emptyLead, 'setup-now')), findById(emptyLead, 'setup-breakdown'), textOf(findById(emptyLead, 'setup-undo-note')), textOf(findById(emptyLead, 'setup-question-info-card'))], [
     'Sync skills, MCP servers and agents',
-    'Nothing new in your tools now. You can add items yourself.',
+    'Nothing new in your tools; turning auto-add on changes nothing now.',
     undefined,
-    'Includes new items and tools. You can undo this.',
-    'Each item goes to the tools that lack it and can take it. Copies that differ wait for your choice. Undo takes back the items it added, but for any changed since.',
+    'You can undo this.',
+    'Each item that becomes ready later goes to compatible managed tools that lack it. Undo takes back the items it added, but for any changed since.',
   ]);
 });
 

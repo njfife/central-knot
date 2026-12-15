@@ -9,7 +9,7 @@
 // tab with partsOf hovers, per-cell ? info marks where a kind, plugin record or session history couldn't be read, amber read-problem
 // card naming each problem with its file mark or path + Show in folder (and <Tool>'s About when About adds more), left-out tools with ordinary-ink clickable names and Manage <Tool> + inline question/file panel, non-actual home (?) mark, and closed Also on <thisMachine> fold). Arrival lines leave a
 // tool out in place (arrivalLines). Nothing is written on open, and opening it reads nothing
-// more than the home's view; what it keeps between draws is the file open under a card, the copies line, a warning row or the walkthrough's question (cardFiles, paired with managecard.ts overviewManageFiles), for its home and visit. The figures come from that view, the usage
+// more than the home's view; what it keeps between draws is the file open under a card, the copies line, the setup review fold, a warning row or the walkthrough's question (cardFiles, paired with managecard.ts overviewManageFiles), for its home and visit. The figures come from that view, the usage
 // reading on show and its sum (matrix.ts usageOnShow, usageSums, unusedCount: usagerow.ts usageSummary), Harnesses' counts
 // (harnesspage.ts tally, partsOf, readProblems, detectionLine, pluginstatus.ts pluginsInstalled) and the update state (updateview.ts updateLine). While a home's first
 // reading runs (matrix.ts firstReadingRuns) every place a reading fills is drawn at its final size, so nothing moves when it
@@ -19,7 +19,7 @@ import { absentKinds, clickResumes, collectUsage, homeTools, loadHome, noToolMan
 import { acting, showPage, state, syncNow, whyReadOnly, type PageKind } from './app.ts';
 import { brandMark } from './brand.ts';
 import { button, closeInfoCard, fold, h, icon, infoMark, pathText, type Child } from './dom.ts';
-import { issueFile, itemFile, pagePlace, placePanel, type FileMark } from './filepanel.ts';
+import { issueFile, itemFile, keptFile, pagePlace, placePanel, setFile, type FileMark } from './filepanel.ts';
 import { copiesLine, openFoundItems, setupLead } from './firstsetup.ts';
 import { detectionLine, goHarness, kindNotUsed, kindUnreadText, partsOf, pluginsUnreadText, readProblems, tally } from './harnesspage.ts';
 import { anyOn, kindSource } from './itemrow.ts';
@@ -35,7 +35,7 @@ import { pluginsInstalled, takesItemsOnly } from './pluginstatus.ts';
 import { heldKinds } from './presence.ts';
 import type { Arrival, HarnessId, HomeView, Snapshot } from './types.ts';
 import { updateLine } from './updateview.ts';
-import { asksNow } from './setupcounts.ts';
+import { asksNow, whatYesDoes } from './setupcounts.ts';
 import { settingsReset } from './settingspage.ts';
 import { USAGE_DAYS, type KindUsage, type ToolHistory } from './usagerow.ts';
 import { shortBuild } from './values.ts';
@@ -96,7 +96,7 @@ function practiceBanner() {
 // ---------- What needs you ----------
 
 /**
- * File marks drawn in Overview's one `cardFiles` place (walkthrough, sole copies line, kind cards' most used, and warning cards'
+ * File marks drawn in Overview's one `cardFiles` place (walkthrough, sole copies line, setup review fold, kind cards' most used, and warning cards'
  * readable broken skills), each paired with where its panel attaches in the single `placePanel` call at the end of `overviewPage`.
  */
 type OverviewMarks = { mark: FileMark; place: (panel: HTMLElement) => void }[];
@@ -168,11 +168,21 @@ function needsYou(home: HomeView, marks: OverviewMarks): HTMLElement | null {
   const asking = asksNow(home) === 'question';
   const syncOff = empty || whyReadOnly(home) || home.syncOn || offered ? null
     : line('overview-sync-off', 'circle-minus', 'tone-warning',
-      asking ? `Automatic sync is off. If you choose ‘${autoAddName}’, nothing is added until you turn on Automatic sync or press `
+      asking && whatYesDoes(home).takes > 0 ? `Automatic sync is off. If you choose ‘${autoAddName}’, nothing is added until you turn on Automatic sync or press `
+        : asking ? 'Automatic sync is off: syncing items and edits waits until you turn it on or '
         : 'Automatic sync is off: edits wait until you turn it on or ',
       link('Sync once', 'overview-sync-now', () => void syncNow(), acting()), '.');
+  const setupFile = {
+    markFor: (kind: PageKind, key: string, group: string, row: () => HTMLElement) => {
+      const occ = `setup-${group}`;
+      const built = itemFile(cardFiles, kind, key, occ) ?? keptFile(cardFiles, kind, key, occ);
+      if (built) marks.push({ mark: built, place: panel => { const el = row(); el.classList.add('file-anchored'); el.after(panel); } });
+      return built?.mark;
+    },
+    closeOpen: () => { if (cardFiles.occurrenceId?.startsWith('setup-') && cardFiles.view.openFile) setFile(cardFiles, undefined, undefined, false, undefined, false); },
+  };
   // Answered homes can also need Resume (for example after settings were repaired).
-  const setup = empty ? null : setupLead(home) ?? (!whyReadOnly(home) ? resumeBand({ kinds }) : null);
+  const setup = empty ? null : setupLead(home, setupFile) ?? (!whyReadOnly(home) ? resumeBand({ kinds }) : null);
   const setupAfterStop = asking && kinds.some(kind => home[kind].gate.state === 'stopped');
   const reset = home.settingsUnread ? line('overview-settings-kept', 'circle-alert', 'tone-warning', `${settingsReset} `, link('Open Settings', 'overview-settings-kept-open', () => showPage('settings'))) : null;
   const lines = [reset, setupAfterStop ? null : setup, updateLine(), readOnlyLine(home), ...problems, setupAfterStop ? setup : null, copies, syncOff, ...arrivalLines(home)]
@@ -263,7 +273,7 @@ function kindCard(kind: PageKind, home: HomeView, top: TopRow[]) {
 
 /**
  * The Overview as a file panel's place (filepanel.ts pagePlace): one file open at a time (a card's most used, the sole copies
- * line, a walkthrough card, or a warning card's readable broken skill). Opening closes any open info card; closing a warning
+ * line, a setup review item, a walkthrough card, or a warning card's readable broken skill). Opening closes any open info card; closing a warning
  * card's file returns focus to its visible ⚠ mark.
  */
 const cardFiles = pagePlace('overview', { foundAndPlugins: true });
