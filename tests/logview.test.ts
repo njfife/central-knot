@@ -6,6 +6,15 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { analyzeLog, filterLog, formatUtc, groupEvidence, groupStatus, MAX_ANALYZED_LINES, shortRepoLabel, targetCountPhrase, targetEvidence, targetStatus, type LogFilter } from '../src/logview.ts';
+import { gitSetupFailure } from '../src/plugins.ts';
+import { XCODE_LICENSE_PROBLEM, XCODE_TOOLS_PROBLEM } from '../src/words.ts';
+
+const classifyLegacyWithPlugins = (message: string): 'xcode-license' | 'xcode-tools' | undefined => {
+  if (message.includes(XCODE_LICENSE_PROBLEM)) return 'xcode-license';
+  if (message.includes(XCODE_TOOLS_PROBLEM)) return 'xcode-tools';
+  const state = gitSetupFailure(1, message, 'repository')?.state;
+  return state === 'xcode-license' || state === 'xcode-tools' ? state : undefined;
+};
 
 const defaultFilter: LogFilter = { query: '', severity: 'all', status: 'all' };
 
@@ -292,13 +301,18 @@ test('distinguishes sibling plugins vs multiple refs (including same plugin on 2
   assert.equal(analysis.groups.find(g => g.cause === 'no-access')!.openCount, 1);
 });
 
-test('coalesces legacy Xcode license lines with structured xcode-license, keeps unlike legacy lines separate, and captures real app errors', () => {
+test('coalesces legacy Xcode license and developer-tools lines with structured causes via shared plugins.ts gitSetupFailure, keeping unlike failures separate', () => {
   const lines = [
     '2026-12-15T09:00:00.000Z plugin text: /Users/me/My Repos/local-tools at main: No access, or no repository there. Tried again in 10 minutes.',
     '2026-12-15T09:00:30.000Z plugin text: https://github.com/org/damaged-tools.git at main: No access, or no repository there. Tried again in 10 minutes.',
     '2026-12-15T09:01:00.000Z plugin text: https://github.com/legacy/old-xcode-a.git at main: You have not agreed to the Xcode license agreements. Tried again in 10 minutes.',
-    '2026-12-15T09:01:05.000Z plugin text: https://github.com/legacy/old-xcode-b.git at main: You have not agreed to the Xcode license agreements. Tried again in 20 minutes.',
+    `2026-12-15T09:01:05.000Z plugin text: https://github.com/legacy/old-xcode-b.git at main: ${XCODE_LICENSE_PROBLEM} Tried again in 20 minutes.`,
+    '2026-12-15T09:01:10.000Z plugin text: https://github.com/legacy/old-tools-a.git at main: xcrun: error: invalid active developer path (/Library/Developer/CommandLineTools). Tried again in 10 minutes.',
+    `2026-12-15T09:01:15.000Z plugin text: https://github.com/legacy/old-tools-b.git at main: ${XCODE_TOOLS_PROBLEM} Tried again in 10 minutes.`,
+    // Remote-prefixed output must NOT falsely classify as local Xcode license block:
+    '2026-12-15T09:01:20.000Z plugin text: https://github.com/legacy/remote-echo.git at main: remote: You have not agreed to the Xcode license agreements. Tried again in 10 minutes.',
     '2026-12-15T10:00:00.000Z plugin text: https://github.com/acme/new-xcode.git at main: Git is blocked until you accept the Xcode license agreement. [Checking server capabilities] Tried again in 10 minutes. [ck op=plugin-text status=failed severity=error cause=xcode-license repo=https://github.com/acme/new-xcode.git ref=main step=probe retry_min=10]',
+    '2026-12-15T10:00:02.000Z plugin text: https://github.com/acme/new-tools.git at main: Install Command Line Tools. [Checking server capabilities] Tried again in 10 minutes. [ck op=plugin-text status=failed severity=error cause=xcode-tools repo=https://github.com/acme/new-tools.git ref=main step=probe retry_min=10]',
     '2026-12-15T10:00:05.000Z plugin text: https://github.com/sumup/sumup-skills.git at main: No access, or no repository there. [ck op=plugin-text status=failed severity=error cause=no-access repo=https://github.com/sumup/sumup-skills.git ref=main step=probe]',
     '2026-12-15T10:15:00.000Z plugin text: https://github.com/legacy/old-xcode-a.git at main: read 1 of 1 plugin. [ck op=plugin-text status=ok repo=https://github.com/legacy/old-xcode-a.git ref=main read=1 of=1 plugins=p1]',
     // Real app errors & warnings across src/:
@@ -315,25 +329,33 @@ test('coalesces legacy Xcode license lines with structured xcode-license, keeps 
     '2026-12-15T10:16:10.000Z Copilot CLI MCP session deletion could not be confirmed: EBUSY',
     '2026-12-15T10:16:11.000Z feed: failed: unreachable',
   ];
-  const analysis = analyzeLog(lines);
+  const analysis = analyzeLog(lines, { classifyLegacy: classifyLegacyWithPlugins });
 
-  // Legacy Xcode license lines coalesce with structured xcode-license into ONE group (3 repos, 1 recovered, 2 active).
-  const xcodeGroups = analysis.groups.filter(g => g.cause === 'xcode-license' || g.message.includes('Xcode license'));
-  assert.equal(xcodeGroups.length, 1);
-  assert.equal(xcodeGroups[0].targets.length, 3);
-  assert.equal(xcodeGroups[0].resolvedCount, 1);
-  assert.equal(xcodeGroups[0].openCount, 2);
-  assert.equal(xcodeGroups[0].message, 'Git is blocked until you accept the Xcode license agreement.');
-  assert.ok(xcodeGroups[0].targets.some(t => t.repoLabel === 'legacy/old-xcode-b' && t.legacy));
+  // Legacy raw Apple + #4 formatted Xcode license lines coalesce with structured xcode-license into ONE group (3 repos, 1 recovered, 2 active).
+  const xcodeLicense = analysis.groups.filter(g => g.cause === 'xcode-license');
+  assert.equal(xcodeLicense.length, 1);
+  assert.equal(xcodeLicense[0].targets.length, 3);
+  assert.equal(xcodeLicense[0].resolvedCount, 1);
+  assert.equal(xcodeLicense[0].openCount, 2);
+  assert.equal(xcodeLicense[0].message, 'Git is blocked until you accept the Xcode license agreement.');
+  assert.ok(xcodeLicense[0].targets.some(t => t.repoLabel === 'legacy/old-xcode-b' && t.legacy));
 
-  // Shared classifyLegacy hook also coalesces custom Xcode tools recognition without hardcoding it in logview.ts:
-  const customHook = analyzeLog([
-    '2026-12-15T09:00:00.000Z plugin text: https://github.com/legacy/tools.git at main: xcrun: error: invalid active developer path. Tried again in 10 minutes.',
-    '2026-12-15T10:00:00.000Z plugin text: https://github.com/acme/tools.git at main: Install Xcode Command Line Tools. [ck op=plugin-text status=failed severity=error cause=xcode-tools repo=https://github.com/acme/tools.git ref=main]',
-  ], { classifyLegacy: msg => (msg.includes('invalid active developer path') ? 'xcode-tools' : undefined) });
-  assert.equal(customHook.groups.length, 1);
-  assert.equal(customHook.groups[0].cause, 'xcode-tools');
-  assert.equal(customHook.groups[0].targets.length, 2);
+  // Legacy raw xcrun + #4 formatted Xcode developer-tools lines coalesce with structured xcode-tools into ONE separate group (3 repos).
+  const xcodeTools = analysis.groups.filter(g => g.cause === 'xcode-tools');
+  assert.equal(xcodeTools.length, 1);
+  assert.equal(xcodeTools[0].targets.length, 3);
+  assert.ok(xcodeTools[0].targets.some(t => t.repoLabel === 'legacy/old-tools-a' && t.legacy));
+  assert.ok(xcodeTools[0].targets.some(t => t.repoLabel === 'legacy/old-tools-b' && t.legacy));
+
+  // Remote-prefixed Xcode wording stays in its own legacy group, NOT coalesced into local xcode-license!
+  assert.ok(analysis.groups.some(g => g.legacy && g.targets.some(t => t.repoLabel === 'legacy/remote-echo')));
+
+  // Without classifyLegacy, pure logview.ts performs ZERO duplicated Xcode diagnosis.
+  const withoutHook = analyzeLog([
+    '2026-12-15T09:01:00.000Z plugin text: https://github.com/legacy/old-xcode-a.git at main: You have not agreed to the Xcode license agreements. Tried again in 10 minutes.',
+    '2026-12-15T10:00:00.000Z plugin text: https://github.com/acme/new-xcode.git at main: Git is blocked. [ck op=plugin-text status=failed severity=error cause=xcode-license repo=https://github.com/acme/new-xcode.git ref=main]',
+  ]);
+  assert.equal(withoutHook.groups.length, 2);
 
   // Unlike legacy prose stays separate from structured no-access; legacy local path with spaces & "damaged" URL both parse!
   const legacyNoAccess = analysis.groups.find(g => g.legacy && g.message.includes('No access'))!;

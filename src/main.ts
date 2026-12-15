@@ -31,7 +31,7 @@ import { configurationObserver, pluginActivities } from './activity.ts';
 import { pruneHistory, readHistory, recordActivity } from './history.ts';
 import { applySkills, clearSwitch, restoreSkill, skillChange, skillFolders, skillFoundFile, skillPluginFile, skillVersion, skillVersionFile, skillsView, takeOver } from './skills.ts';
 import { agentTools, mcpTools, noteTools, pluginTools, presentTools, takesPlugins } from './presence.ts';
-import { forgetRefusals, gitFailure, installedPlugins, pluginRecordFiles, sameSource, unreadableRecordFiles } from './plugins.ts';
+import { forgetRefusals, gitSetupFailure, installedPlugins, pluginRecordFiles, sameSource, unreadableRecordFiles } from './plugins.ts';
 import { readPluginRecord } from './pluginrecord.ts';
 import { wantedIn } from './library.ts';
 import { checkFeed, type FeedCheck } from './bundlefeed.ts';
@@ -73,7 +73,7 @@ import { analyzeLog, type LogAnalysis } from './logview.ts';
 import { keepEntries, linuxPlaces, placeAutostart, readAutostart, signInArgs, signInLabel, signInState, whyNoSignIn } from './signin.ts';
 import type { Activity, BaseWritten, InstructionWrite, ActionReport, Appearance, ApplyResult, BuildOutcome, OtherBuild, PartRef, AppPreferences, PluginActionResult, PluginUpdatesView, UpdateView, BaseApply, BaseDraft, BaseUndo, Change, DestinationResult, HarnessId, HistoryDays, HistoryList, HistoryPrune, HistoryWindowSaved, HomeMode, HomeView, PassResult as LibraryPass, ProfilesView, LogFolderOpened, LogTail, Snapshot, SyncNotice } from './types.ts';
 import { machineNames, writesRealHome } from './machine.ts';
-import { autoAddName, CHANGED, changedName, HOOK_SOURCE_UNREADABLE, pageNames, toolList, toolName } from './words.ts';
+import { autoAddName, CHANGED, changedName, HOOK_SOURCE_UNREADABLE, pageNames, toolList, toolName, XCODE_LICENSE_PROBLEM, XCODE_TOOLS_PROBLEM } from './words.ts';
 import { buildTag, startUpdater, type PendingUpdate } from './updater.ts';
 import { lineApp, releaseLine } from './updates.ts';
 import { autoUpdates, CHECK_EVERY_MS, PLUGIN_UPDATES_DEFAULT, type UpdatesRecord } from './pluginupdates.ts';
@@ -359,8 +359,10 @@ async function openLogFolder(): Promise<LogFolderOpened> {
   return { selected: false, logged };
 }
 let cachedLogAnalysis: { length: number; hash: string; analysis: LogAnalysis } | undefined;
-const classifyLegacyGit = (message: string): string | undefined => {
-  const state = gitFailure(1, message, 'repository').state as string;
+const classifyLegacyGit = (message: string): 'xcode-license' | 'xcode-tools' | undefined => {
+  if (message.includes(XCODE_LICENSE_PROBLEM)) return 'xcode-license';
+  if (message.includes(XCODE_TOOLS_PROBLEM)) return 'xcode-tools';
+  const state = gitSetupFailure(1, message, 'repository')?.state;
   return state === 'xcode-license' || state === 'xcode-tools' ? state : undefined;
 };
 /**
@@ -1624,7 +1626,7 @@ app.whenReady().then(async () => {
     if (typeof on !== 'boolean') throw new Error('Invalid plugin text setting.');
     await saveAppSettings({ pluginText: on });
     log(`plugin text: turned ${on ? 'on' : 'off'}`);
-    if (on) pluginText?.restart(); else pluginText?.stop();
+    if (on) pluginText?.restart(true); else pluginText?.stop();
     return preferences();
   });
   handleNow('plugin-text:view', async () => pluginText?.view() ?? { read: 0, of: 0, elsewhere: 0, reading: false, on: pluginTextOn() });
@@ -1662,7 +1664,7 @@ app.whenReady().then(async () => {
     return selectHome(mode as HomeMode);
   });
   handle('discovery:start', async () => startHome());
-  handle('discovery:refresh', async asked => { if (asked === true) { forgetVersions(); forgetRefusals(); } return current ? syncThenView() : null; });
+  handle('discovery:refresh', async asked => { if (asked === true) { forgetVersions(); forgetRefusals(); carriedMarket?.forgetFailed(); pluginText?.retry(true); } return current ? syncThenView() : null; });
   // The home looked at again with no pass run, in the queue: a click's check that it still stands as drawn (matrix.ts flipInHarness).
   handle('discovery:look', async () => (current ? (await syncAndView(false, false)).view : null));
   // Writes act only on the home the window says it is showing.

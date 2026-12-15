@@ -119,8 +119,6 @@ const RETRY_TAIL = /\s*Tried again in (\d+) minutes?\.?$/;
 const OPERATION_BRACKET = /\s+\[([A-Z][A-Za-z ]{3,})\]$/;
 const LEGACY_PLUGIN_TEXT = /^plugin text: (.+?) at (\S+): ([\s\S]+)$/;
 const REQUEST_FAILED = /^request (.+?) failed: ([\s\S]+)$/;
-/** Temporary bridge until sibling Git branch adds xcode-license to plugins.ts gitFailure; removed on integration. */
-const LEGACY_XCODE_LICENSE = /\bnot agreed to the xcode license\b|\bagreeing to the xcode\/ios license\b/i;
 
 function shortId(input: string): string {
   let hash = 0x811c9dc5;
@@ -286,8 +284,8 @@ function parseEvent(index: number, at: string | undefined, body: string, classif
     const legacy = LEGACY_PLUGIN_TEXT.exec(trimmed);
     if (legacy && !legacy[1]!.includes(': ')) {
       const prose = stripPluginTextProse(legacy[3]!);
-      // Coalesce clear legacy Xcode license/tools lines with the structured cause via shared recognition.
-      const cause = classifyLegacy?.(prose.message) ?? (LEGACY_XCODE_LICENSE.test(prose.message) ? 'xcode-license' : undefined);
+      // Coalesce clear legacy Xcode license/tools lines with the structured cause via shared recognition (plugins.ts gitSetupFailure).
+      const cause = classifyLegacy?.(prose.message);
       return {
         index, at, kind: 'failure', op: 'plugin-text', severity: 'error', cause,
         message: prose.message, operation: prose.operation, repo: legacy[1], ref: legacy[2], retryMin: prose.retryMin, legacy: true,

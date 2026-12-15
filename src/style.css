@@ -1182,18 +1182,33 @@ button.row-tag-opens:focus-visible { outline: 2px solid var(--focus); outline-of
 }
 
 /* ---------- First setup (firstsetup.ts) ---------- */
-/* The question at the top of the Overview, as wide as the cards under it (Overview, below): its title and words at the reading
-   measure, and its two answers under them. */
-.setup-question { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+/* The question at the top of the Overview, as wide as the cards under it (Overview, below): destinations and defaults, current
+   effects vs. future automation, the two answers always in view, and the optional item review fold below them. */
+.setup-question { display: flex; flex-direction: column; align-items: stretch; gap: 10px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
 /* Balanced, so a question that wraps never leaves its (?) alone on the last line. */
 .setup-title { max-width: var(--measure); font-size: 15px; line-height: 20px; font-weight: 600; text-wrap: balance; }
-.setup-explanation, .setup-text { max-width: var(--measure); font-size: 13px; line-height: 1.5; color: var(--ink-soft); text-wrap: pretty; }
-/* Kept close under the heading and explanation it summarizes, clear of the actions below. */
-.setup-explanation { margin-top: -4px; }
-.setup-breakdown { margin-top: -4px; font-size: 12.5px; line-height: 1.5; color: var(--ink-soft); }
-.setup-breakdown .btn { height: auto; padding: 0 2px; margin: 0 -2px; font-size: inherit; line-height: inherit; vertical-align: baseline; }
 .setup-destinations { margin: 0; font-size: 13px; line-height: 1.6; }
 .setup-destinations .btn { margin-left: 4px; }
+.setup-shared { margin: -4px 0 0; max-width: var(--measure); font-size: 12.5px; line-height: 1.45; color: var(--ink-soft); text-wrap: pretty; }
+.setup-effects { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: color-mix(in oklab, var(--ink) 2.5%, var(--surface)); }
+.setup-effect { display: grid; grid-template-columns: 44px minmax(0, 1fr); align-items: baseline; gap: 4px 10px; font-size: 13px; line-height: 1.5; }
+.setup-effect + .setup-effect { padding-top: 8px; border-top: 1px solid var(--line); }
+.setup-effect-label { margin: 0; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--ink-soft); }
+.setup-effect-body { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.setup-now-text { margin: 0; max-width: var(--measure); color: var(--ink); text-wrap: pretty; }
+.setup-future-text { margin: 0; max-width: var(--measure); color: var(--ink-soft); text-wrap: pretty; }
+.setup-breakdown { margin: 0; font-size: 12.5px; line-height: 1.5; color: var(--ink-soft); }
+.setup-breakdown .btn { height: auto; padding: 0 2px; margin: 0 -2px 0 1px; font-size: inherit; line-height: inherit; vertical-align: baseline; }
+.setup-text { margin: 0; max-width: var(--measure); font-size: 12.5px; line-height: 1.5; color: var(--ink-soft); text-wrap: pretty; }
+.setup-items-fold { padding-top: 8px; border-top: 1px solid var(--line); width: 100%; }
+.setup-items-list { display: flex; flex-direction: column; gap: 10px; padding-top: 8px; }
+.setup-items-group { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.setup-items-head { margin: 0 0 2px; font-size: 11.5px; font-weight: 600; color: var(--ink-soft); }
+.setup-item-row { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px; padding: 4px 0; border-top: 1px solid var(--line); font-size: 12.5px; line-height: 1.4; min-width: 0; }
+.setup-item-name { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; }
+.setup-item-name > .row-file-btn { width: 20px; height: 20px; margin-left: 0; }
+.setup-item-name .item-name { min-width: 0; overflow-wrap: anywhere; }
+.setup-item-meta { font-size: 12px; color: var(--ink-soft); overflow-wrap: anywhere; }
 .setup-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .setup-undo { font-size: 13px; color: var(--ink-soft); }
 /* The walkthrough's band, marked as a copy question is: where it is and its actions on one line; while it asks, the item's copy
@@ -2419,6 +2434,14 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .plugin-click.failed { color: var(--warning); }
 .plugin-whole-strip > .plugin-click { font-size: 12px; }
 .plugin-muted { margin: 6px 0 0; font-size: 12.5px; color: var(--ink-soft); }
+.market-page > .band { flex-wrap: wrap; align-items: flex-start; gap: 6px 10px; }
+.market-page > .band > svg { margin-top: 1px; }
+.market-page > .band > .band-text { flex: 1 1 260px; }
+.market-page > .band > .btn { margin-left: auto; }
+.plugin-problem-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin-top: 6px; }
+.plugin-problem-row > .plugin-muted { margin: 0; flex: 0 1 auto; }
+.plugin-problem-row > .btn { flex: none; }
+.plugin-problem-row > .btn.link { height: auto; padding: 0 2px; margin: 0 -2px; }
 .plugin-readme .plugin-readme-body { margin-top: 8px; }
 /* Narrow content: the marketplaces become a strip above the page they open. */
 @container content (width < 880px) {
@@ -2708,9 +2731,11 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
  */
 .session-strip { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; }
 /* Dedicated hooks page (.hooks-page) and instruction card head folds (.hooks-fold): scoped so pluginpage.ts stays unchanged. */
-.hooks-page .hooks-top { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.hooks-page .hooks-head { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; min-width: 0; }
+.hooks-page .hooks-scope { margin: 0; min-width: 0; max-width: min(var(--measure), 100%); font-size: 12.5px; line-height: 1.5; color: var(--ink); overflow-wrap: anywhere; text-wrap: pretty; }
+.hooks-page .hooks-top { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; max-width: 100%; }
 .hooks-page .hooks-top > .empty { flex: 0 1 auto; min-height: 0; display: inline; padding: 0; text-align: left; color: var(--ink-soft); }
-.hooks-page > #hooks-scroll > .empty { min-height: 0; align-items: flex-start; justify-content: flex-start; padding: 0; text-align: left; color: var(--ink-soft); }
+.hooks-page .hooks-head > .empty, .hooks-page > #hooks-scroll > .empty { min-height: 0; align-items: flex-start; justify-content: flex-start; padding: 0; text-align: left; color: var(--ink-soft); }
 .hooks-page > #hooks-scroll > .session-strip.card { padding: 14px 16px; border-radius: 12px; gap: 8px; }
 .hooks-page .hooks-card-head { display: flex; flex-direction: column; gap: 4px; }
 .hooks-page .hooks-card-title { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
@@ -2805,8 +2830,14 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .base-legend-removed { color: var(--danger, #f85149); }
 .base-legend-added { color: var(--success, #3fb950); }
 .base-explain { margin: 0; font-size: 12.5px; color: var(--ink-soft); max-width: 90ch; }
-/* "or start from:" and its file buttons wrap as one group, so a narrow card never leaves one file alone on the next line. */
-.base-starts { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; min-width: 0; }
+/* Prominent Start from / Replace with bar directly above the shared editor (both initially and after a base exists). */
+.base-starts-bar { display: flex; flex-direction: column; gap: 6px; padding: 9px 11px; border-radius: 8px; border: 1px solid var(--line); min-width: 0; }
+.base-starts-initial { border-color: color-mix(in oklab, var(--accent) 32%, var(--line)); background: color-mix(in oklab, var(--accent) 6%, var(--surface)); }
+.base-starts-replace { border-color: color-mix(in oklab, var(--line) 72%, transparent); background: color-mix(in oklab, var(--hover) 55%, transparent); }
+.base-starts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; min-width: 0; }
+.base-from-btn { gap: 6px; max-width: 100%; }
+.base-from-btn > .btn-label { min-width: 0; overflow-wrap: anywhere; }
+.base-starts-effect { max-width: none; }
 .base-pill-warn { color: var(--ink); border-color: color-mix(in oklab, var(--warning, #d29922) 60%, transparent); }
 .base-columns { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px 24px; align-items: start; }
 .base-column { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
@@ -3694,13 +3725,15 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .page.sources-page > .bands > .band { padding-right: 16px; }
 .sources-scroll { display: flex; flex-direction: column; gap: 24px; padding: 16px calc(16px + var(--overlay-gutter, 0px)) 24px 16px; }
 .sources-scroll > * { flex: none; }
-.source-empty { display: inline-flex; align-items: center; gap: 4px; max-width: 80ch; margin: 0; font-size: 13px; line-height: 20px; color: var(--ink-soft); }
+.source-empty { max-width: var(--measure); min-width: 0; margin: 0; font-size: 13px; line-height: 20px; color: var(--ink-soft); }
 .source-empty strong { color: var(--ink); font-weight: 600; }
 .source-add { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.source-add-head { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.source-lead { max-width: var(--measure); min-width: 0; margin: 0; font-size: 13px; line-height: 20px; color: var(--ink-soft); text-wrap: pretty; }
 .source-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .source-label-row { display: inline-flex; align-items: center; gap: 4px; }
-.source-field-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.source-field-row .market-add-input { flex: 1 1 auto; width: auto; min-width: 0; }
+.source-field-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
+.source-field-row .market-add-input { flex: 1 1 220px; width: auto; min-width: 0; }
 .source-field-row .btn { flex: none; }
 .source-preview { display: flex; flex-direction: column; gap: 10px; padding: 12px 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); box-shadow: var(--lift); min-width: 0; }
 .source-preview-head, .source-row-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; min-width: 0; }
@@ -3752,7 +3785,7 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .source-row-head { align-items: center; justify-content: space-between; }
 .source-row-title { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
 .source-row-title > svg { flex: none; }
-.source-actions { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; flex: none; }
+.source-actions { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; flex: none; max-width: 100%; }
 .source-sync-wrap { display: inline-flex; align-items: center; gap: 2px; }
 .source-confirm { border: 1px solid var(--line); border-radius: 8px; flex-wrap: wrap; }
 .source-confirm .btn { flex: none; height: 24px; padding: 0 10px; }

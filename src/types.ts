@@ -315,7 +315,7 @@ export interface DesktopApi {
   plugins(fresh?: boolean, readId?: number, local?: boolean): Promise<PluginsView | null>;
   /** Adds a marketplace; `source` is how it was stored, so the page can open exactly that one. */
   /** `already`: the marketplace was on the Plugins page before (on Central Knot's list, or added in a tool). */
-  addMarketplace(source: string): Promise<{ problem?: string; view?: PluginsView; source?: string; already?: true }>;
+  addMarketplace(source: string): Promise<{ problem?: string; retryable?: true; view?: PluginsView; source?: string; already?: true }>;
   forgetMarketplace(source: string): Promise<PluginsView | null>;
   /** Stops offering a suggested marketplace; `again`: offers it again (the Undo of that). */
   declineMarketplace(source: string, again?: boolean): Promise<PluginsView | null>;
@@ -1782,7 +1782,7 @@ export interface SourcesView { sources: SourceView[]; kinds: ItemKind[]; access:
  * the Plugins page can add (sources.ts handOff), what the hand-off button (words.ts toPluginsLabel) gives it (`toPlugins`: the
  * address it adds, the catalog's name and how many plugins it lists), Add itself still refused.
  */
-export type SourcePreview = (SourceFound & { token: string; refused?: string; toPlugins?: ToPlugins }) | { refused: string; link: string };
+export type SourcePreview = (SourceFound & { token: string; refused?: string; toPlugins?: ToPlugins }) | { refused: string; link: string; retryable?: true };
 /** A marketplace handed from Sources to the Plugins page (SourcePreview `toPlugins`). */
 export interface ToPlugins { address: string; name: string; plugins: number }
 /** A click on one name's line at a source (sources.ts rowClick): Add on one held deleted, Replace, Merge or Keep mine on one whose version waits. */

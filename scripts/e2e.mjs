@@ -37,6 +37,7 @@ const groupMatch = groupArg?.match(/^(\d+)\/(\d+)$/);
 const group = groupMatch ? Number(groupMatch[1]) : undefined;
 const crashRounds = Number(option('--crash-rounds', 6));
 const canWriteRealHome = writesRealHome(process.platform);
+const MAC_GIT_SETUP_CARD = '\nFull Xcode isn’t required: Command Line Tools ("xcode-select --install") work with macOS’s /usr/bin/git. If the selected toolchain uses Xcode, install Xcode from the App Store if needed and accept its agreements in Xcode or with "sudo xcodebuild -license" in Terminal.';
 // The packaged app on Linux is the AppImage, which starts at sign-in from its first open (signin.ts): appImageSignIn.
 const appImageRun = !flag('--electron') && process.platform === 'linux';
 const root = resolve(import.meta.dirname, '..');
@@ -1019,9 +1020,9 @@ async function harnessFlow() {
   await a.click('#harness-tab-skills');
   await a.click('#nav-overview');
   // While first setup's question is asked, its breakdown holds the differing count and Choose copy / Choose copies; after No, the standalone line says it waits.
-  same('while first setup’s question is asked, its breakdown carries the differing count and single Choose copy with no duplicate banner',
-    [await a.exists('#setup-question'), await a.exists('#setup-choosing'), /^\d+ of \d+ ready to add · 1 needs a copy choice Choose copy$/.test(await a.text('#setup-breakdown') ?? ''), await a.run('document.querySelectorAll("#setup-choose").length')],
-    [true, false, true, 1]);
+  same('while first setup’s question is asked, Now counts ready items and its breakdown carries the differing count and single Choose copy with no duplicate banner',
+    [await a.exists('#setup-question'), await a.exists('#setup-choosing'), /^\d+ of \d+ ready to add now /.test(await a.text('#setup-now') ?? ''), await a.text('#setup-breakdown'), await a.run('document.querySelectorAll("#setup-choose").length')],
+    [true, false, true, '1 needs a copy choice Choose copy', 1]);
   await a.click('#setup-no');
   same('answered No, the line names the sole waiting item and offers the small outline Choose copy CTA with full aria-label',
     [await a.text('#setup-choosing'), await a.text('#setup-choose'), await a.run(`document.getElementById('setup-choose')?.getAttribute('aria-label')`)],
@@ -7187,8 +7188,22 @@ async function practiceFlow() {
     [await a.text('#base-info-card'), (await a.text('#instructions-scroll') ?? '').includes('Only that tool reads these.')],
     ['One marked section per file. Local text stays in place.', false]);
   await sizeTo(a, 860, 560);
-  const startTops = await a.run(`[...document.querySelectorAll('#base-card .base-starts > *')].map(el => Math.round(el.getBoundingClientRect().top))`);
-  check('at 860×560 “or start from:” and every file button sit on one line together', startTops.length >= 3 && Math.max(...startTops) - Math.min(...startTops) <= 6, startTops);
+  const startCheck = await a.run(`(() => {
+    const bar = document.querySelector('#base-card .base-starts-bar'), editor = document.querySelector('#base-card .shared-write');
+    const btns = [...document.querySelectorAll('#base-card .base-starts > button')];
+    return {
+      aboveEditor: !!bar && !!editor && !!(bar.compareDocumentPosition(editor) & Node.DOCUMENT_POSITION_FOLLOWING),
+      outsideHead: !document.querySelector('#base-head .base-from-btn'),
+      labels: btns.map(el => el.textContent.trim()),
+      tops: btns.map(el => Math.round(el.getBoundingClientRect().top)),
+      missingExcluded: !document.getElementById('base-from-copilot-cli'),
+      effect: bar?.querySelector('.base-starts-effect')?.textContent ?? '',
+    };
+  })()`);
+  check('at 860×560 Start from file buttons and effect sit prominently above the editor on one line, omitting missing files',
+    startCheck.aboveEditor && startCheck.outsideHead && startCheck.missingExcluded && startCheck.labels.includes('Start from CLAUDE.md')
+      && startCheck.labels.includes('Start from AGENTS.md') && startCheck.tops.length >= 2
+      && Math.max(...startCheck.tops) - Math.min(...startCheck.tops) <= 6 && /Review before saving\./.test(startCheck.effect), startCheck);
   await fullSize(a);
   await a.click('#base-write');
   await a.run(`(() => { const area = document.querySelector('#base-text'); area.value = '- Shared by every tool.\\n'; area.dispatchEvent(new Event('input', { bubbles: true })); })()`);
@@ -8717,7 +8732,7 @@ async function repoBaseFlow() {
   const BRANCH_GONE_CARD = 'That branch is no longer in the repo. Push puts this computer’s saved commit back as the branch.';
   const PULL_ONLY_CARD = 'Pull brings the repo’s changes into your tools, each with Undo in History. Nothing moves until you click Pull.';
   const PUSH_ONLY_CARD = 'Push commits this computer’s ready Library and base changes to the repo; other files stay as they are. Nothing moves until you click Push.';
-  const URL_INFO_CARD = 'The address you’d give git clone. SSH works too: git@gitlab.com:you/agent-config.git';
+  const URL_INFO_CARD = `The address you’d give git clone. SSH works too: git@gitlab.com:you/agent-config.git${process.platform === 'darwin' ? MAC_GIT_SETUP_CARD : ''}`;
   const SIGN_IN_NOTE = 'Uses this computer’s git sign-in (HTTPS or SSH); never asks for a password or token.';
   const CONNECT_SCOPE = 'Connect makes a local copy and changes nothing in the repo or your tools. You choose when to Pull or Push.';
   const LIBRARY_NOTE = 'Only Library skills, MCP servers and agents (On or Off, excluding plugin items) and base instructions go to the repo. Push skips items it can’t read or copy and leaves their repo copies as they are.';
@@ -9093,24 +9108,65 @@ async function sourcesFlow() {
   await fullSize(a);
   await a.click('#nav-plugins');
   same('the Plugins page’s title says Plugins', await a.text('.page-title'), 'Plugins');
-  const LINK_CARD = 'Any link to a repository, branch, folder or file; owner/repo or a git clone address works too. Uses this computer’s git sign-in.';
-  const ADD_CARD = 'Each comes into Central Knot Off, in no tool, until you turn it on. Nothing is ever written to the source.';
+  const LINK_CARD = `Any link to a repository, branch, folder or file; owner/repo or a git clone address works too. Uses this computer’s git sign-in.${process.platform === 'darwin' ? MAC_GIT_SETUP_CARD : ''}`;
+  const ADD_CARD = 'New items come into Central Knot Off, in no tool, until you turn them on. Nothing is ever written to the source.';
   const SYNC_CARD = 'Syncs from the link now, and once a day while Automatic sync is on: changed items update unless changed here; removed ones turn off, with Turn it on to put them back.';
   const WAIT_CARD = 'Merge: puts the source’s changes into yours and keeps yours as a version (with Undo), or changes nothing and names what clashes.\nReplace mine: takes the source’s version and keeps yours as a version (with Undo).\nKeep mine: leaves yours current and keeps the source’s as a version (with Undo); waits again only if the source changes further.';
-  const EMPTY_CARD = 'A link that skills, agents and MCP servers are read from. Each arrives Off.';
+  const LEAD_TEXT = 'Reads skills, agents and MCP servers from a Git link without writing to it. New items arrive Off.';
   const NOT_COMING_CARD = 'A whole plugin installs only from a marketplace that lists it.';
+
+  const setRail = async rail => { if ((await a.run(`document.body.classList.contains('rail')`)) !== rail) await a.click('#sidebar-toggle'); };
+  const sourcesShot = async (name, [width, height], theme, rail, ready = async () => {}) => {
+    if (!shots) return;
+    await sizeTo(a, width, height);
+    await setRail(rail);
+    await ready();
+    await a.run(`window.centralKnot.setAppearance(${JSON.stringify(theme)})`);
+    await wait(80);
+    await a.shot(name);
+    await a.run(`window.centralKnot.setAppearance('system')`);
+    await wait(80);
+    await fullSize(a);
+  };
 
   await a.click('#nav-sources');
   const emptyPage = await a.text('.page') ?? '';
-  same('the page’s title says Library sources, and the old link paragraph, empty essay and marketplace aside are gone', [
-    await a.text('.page-title'), await a.exists('.repo-aside'), await a.exists('#source-link-below'),
+  same('the page’s title says Library sources, and the old link paragraph, empty essay, empty tooltip and marketplace aside are gone', [
+    await a.text('.page-title'), await a.exists('.repo-aside'), await a.exists('#source-link-below'), await a.exists('#source-empty-info'),
     emptyPage.includes('A marketplace’s link isn’t a library source'), emptyPage.includes('A source is a GitHub or GitLab link'),
     await a.run(`document.querySelector('#source-link')?.getAttribute('aria-describedby')`),
-  ], ['Library sources', false, false, false, false, 'source-link-info-card']);
-  check('the Sources page opens empty, with its field and No sources yet', await a.exists('#source-link') && /No sources yet/.test(emptyPage), emptyPage);
+  ], ['Library sources', false, false, false, false, false, 'source-link-info-card']);
+  check('the Sources page opens empty with visible lead copy, link field and plain No sources yet without requiring a hover',
+    await a.exists('#source-link')
+    && (await a.text('#source-lead'))?.trim() === LEAD_TEXT
+    && (await a.text('#source-empty'))?.trim() === 'No sources yet', emptyPage);
   await checkCard(a, 'source-link-info', LINK_CARD, 'link field info card');
-  await checkCard(a, 'source-empty-info', EMPTY_CARD, 'No sources yet info card');
   same('Library sources submit button reads Preview source', (await a.text('#source-look'))?.trim(), 'Preview source');
+  for (const [label, [width, height], rail] of [
+    ['860×560 open', SMALLEST, false], ['860×560 rail', SMALLEST, true],
+    ['1316×819 open', [1316, 819], false], ['1316×819 rail', [1316, 819], true],
+  ]) {
+    await sizeTo(a, width, height);
+    await setRail(rail);
+    const fit = await a.run(`(() => {
+      const scroll = document.getElementById('sources-scroll'), lead = document.getElementById('source-lead'), empty = document.getElementById('source-empty');
+      const input = document.getElementById('source-link'), look = document.getElementById('source-look');
+      if (!scroll || !lead || !empty || !input || !look) return ['missing empty elements'];
+      const sr = scroll.getBoundingClientRect(), out = [];
+      for (const [name, el] of [['lead', lead], ['empty', empty], ['input', input], ['look', look]]) {
+        const r = el.getBoundingClientRect();
+        if (!el.checkVisibility({ visibilityProperty: true, opacityProperty: true }) || r.width <= 0 || r.height <= 0) out.push(name + ' not visible');
+        if (r.left < sr.left - 1 || r.right > sr.right + 1) out.push(name + ' clips horizontally');
+      }
+      if (scroll.scrollWidth > scroll.clientWidth + 1) out.push('sources-scroll overflows horizontally');
+      return out;
+    })()`);
+    same(`empty Library sources lead and controls fit cleanly at ${label}`, [...fit, ...await a.run(CUT_OFF), ...await a.run(SIDEBAR_CUT)], []);
+  }
+  await sourcesShot('ck15-sources-empty-860-open-light', SMALLEST, 'light', false);
+  await sourcesShot('ck15-sources-empty-860-rail-light', SMALLEST, 'light', true);
+  await sourcesShot('ck15-sources-empty-1316-open-dark', [1316, 819], 'dark', false);
+  await sourcesShot('ck15-sources-empty-1316-rail-dark', [1316, 819], 'dark', true);
   await sizeTo(a, ...SMALLEST);
   await a.run(`window.centralKnot.setAppearance('light')`);
   await wait(80);
@@ -9479,19 +9535,12 @@ async function sourcesFlow() {
     (await a.text('.source-confirm') ?? '').includes('Remove this source? Its skills, agents and MCP servers stay in Central Knot as they are')
     && await a.exists(`#source-${kitId} #source-sync-info-${kitId}`), await a.text('.source-rows'));
   await a.click(`#source-remove-cancel-${id}`);
-  const setRail = async rail => { if ((await a.run(`document.body.classList.contains('rail')`)) !== rail) await a.click('#sidebar-toggle'); };
-  const sourcesShot = async (name, [width, height], theme, rail, ready = async () => {}) => {
-    if (!shots) return;
-    await sizeTo(a, width, height);
-    await setRail(rail);
-    await ready();
-    await a.run(`window.centralKnot.setAppearance(${JSON.stringify(theme)})`);
-    await wait(80);
-    await a.shot(name);
-    await a.run(`window.centralKnot.setAppearance('system')`);
-    await wait(80);
-    await fullSize(a);
-  };
+  same('nonempty Library sources keeps one visible lead in Add a source and hides No sources yet', [
+    await a.run(`document.querySelectorAll('#source-lead').length`),
+    (await a.text('#source-lead'))?.trim(),
+    await a.exists('#source-empty'),
+    await a.exists('#source-empty-info'),
+  ], [1, LEAD_TEXT, false, false]);
   const sourcesSwitchFit = async (label, switchSelectors, { waitingSelector, expectWrap = false } = {}) => {
     for (const rail of [false, true]) {
       await sizeTo(a, ...SMALLEST);
@@ -9555,6 +9604,7 @@ async function sourcesFlow() {
   await sourcesShot('w17-sources-switches-860-open-light', SMALLEST, 'light', false);
   await sourcesShot('w17-sources-switches-860-rail-light', SMALLEST, 'light', true);
   await sourcesShot('w17-sources-switches-1316-dark', [1316, 819], 'dark', false);
+  await sourcesShot('ck15-sources-nonempty-1316-rail-dark', [1316, 819], 'dark', true);
   for (const [w, h] of [[860, 560], [1316, 819]]) {
     await withSidebarOpen(a, w, h, async () => { same(`two sources fit at ${w}×${h} with sidebar open`, await a.run(CUT_OFF), []); });
   }
@@ -13630,19 +13680,22 @@ async function firstSetupFlow() {
   const record = () => JSON.parse(readNow(join(home, '.central-knot/sync.json')) || '{}');
   const a = await launch(data, [], real);
   await a.click('#nav-overview');
-  same('first setup names the kinds, counts ready items, offers one copy choice and explains future tools and Undo',
-    [await a.text('#setup-question-title'), await a.exists('#setup-explanation'), await a.text('#setup-breakdown'), await a.exists('#setup-choosing'), await a.run('document.querySelectorAll("#setup-choose").length'), await a.text('#setup-undo-note'), await a.text('#setup-question-info-card'), await a.all('#setup-question .setup-text'), await a.exists('.overview-lead')],
-    ['Sync skills, MCP servers and agents', false, '2 of 4 ready to add · 2 need a copy choice Choose copies', false, 1, 'Includes new items and tools. You can undo this.',
-      'Each item goes to the tools that lack it and can take it. Items found later are added too; copies that differ wait for your choice. Undo takes back the items it added, but for any changed since; a copy you choose has its own Undo.', [], false]);
+  same('first setup names the kinds, distinguishes Now vs Later, counts ready items, offers one copy choice and explains future tools and Undo',
+    [await a.text('#setup-question-title'), await a.text('#setup-shared'), await a.text('#setup-now'), await a.text('#setup-breakdown'), await a.text('#setup-future'), await a.exists('#setup-choosing'), await a.run('document.querySelectorAll("#setup-choose").length'), await a.text('#setup-undo-note'), await a.text('#setup-question-info-card'), await a.all('#setup-question .setup-text'), await a.exists('.overview-lead')],
+    ['Sync skills, MCP servers and agents',
+      'Shared instructions and plugins you turn on also default to all compatible managed tools, keeping existing exceptions. Tools you add later join automatically unless left out.',
+      '2 of 4 ready to add now (adds missing copies to Claude Code and Codex); 2 wait for a copy choice (opens after).', '2 need a copy choice Choose copies',
+      'Turns on ‘Add found items automatically’: items are added as they become ready, including in tools you add later (differing copies wait for your choice).', false, 1, 'You can undo this.',
+      'Each ready item goes to compatible managed tools that lack it. Undo takes back the items it added, but for any changed since; a copy you choose has its own Undo.', [], false]);
   // Probed before the answer, then left, so what Yes counts below is as it was.
   await a.click('#setup-choose');
   same('its Choose copies opens the walkthrough in #overview-needs, suppressing the inline Choose copies while open, at review, 1 of 2, the focus on its latest copy (Codex’s)',
     [await a.run(`document.querySelector('#nav-overview')?.getAttribute('aria-current')`), await a.exists('#overview-needs > #walkthrough'), await a.exists('#setup-choosing'), await a.run('document.querySelectorAll("#setup-choose").length'), await a.text('#setup-breakdown'), await a.text('#walkthrough .walk-place'), await a.run('document.activeElement?.id')],
-    ['page', true, false, 0, '2 of 4 ready to add · 2 need a copy choice', ' · 1 of 2', rowPart('walk-use', 'skills', 'review', 'codex-cli')]);
+    ['page', true, false, 0, '2 need a copy choice', ' · 1 of 2', rowPart('walk-use', 'skills', 'review', 'codex-cli')]);
   await a.click('#walk-leave');
   same('Leave restores the inline Choose copies and focuses it', [await a.exists('#walkthrough'), await a.exists('#setup-choosing'), await a.text('#setup-breakdown'), await a.run('document.activeElement?.id')],
-    [false, false, '2 of 4 ready to add · 2 need a copy choice Choose copies', 'setup-choose']);
-  same('Start syncing all is the main button', [await a.run(`document.querySelector('#setup-yes')?.className.includes('primary')`), await a.text('#setup-yes')], [true, 'Start syncing all']);
+    [false, false, '2 need a copy choice Choose copies', 'setup-choose']);
+  same('mixed-count setup names the exact ready count and keeps primary emphasis', [await a.run(`document.querySelector('#setup-yes')?.className.includes('primary')`), await a.text('#setup-yes')], [true, 'Add 2 now and items later']);
   await fitsAtMinimum(a, 'the Overview with first setup’s question');
   // The (?) opened at the smallest window: its card stays a margin clear of the scrollport edge (and scroll bar if shown), and covers neither the buttons nor You can undo this.
   await sizeTo(a, ...SMALLEST);
@@ -13975,12 +14028,14 @@ async function firstSetupFlow() {
       await sizeTo(page, 1280, 800);
       if (scenario === 'damaged') {
         const words = await page.text('#setup-question');
-        check('setup, under the problem, says nothing found is ready, that found skills wait for their record, and promises no copy from the damaged kind',
+        check('setup, under the problem, says 0 of 1 ready now, offers non-primary Automatically add items later, and says found skills wait for their record',
           await page.text('#setup-question-title') === 'Sync skills, MCP servers and agents'
-          && await page.text('#setup-explanation') === 'None of the items found is ready to add now. You can add items yourself.'
-          && await page.text('#setup-breakdown') === '1 item found · 1 on hold'
+          && await page.text('#setup-now') === '0 of 1 ready to add; nothing is added now.'
+          && await page.text('#setup-breakdown') === '1 on hold'
+          && await page.text('#setup-yes') === 'Automatically add items later'
+          && !(await page.run(`document.querySelector('#setup-yes')?.className.includes('primary')`))
           && /Found skills wait/.test(words) && !/agents wait|Add the/.test(words)
-          && /damaged[\s\S]*Sync skills, MCP servers and agents[\s\S]*None of the items found is ready to add now\./.test(await page.text('#overview-needs')), words);
+          && /damaged[\s\S]*Sync skills, MCP servers and agents[\s\S]*0 of 1 ready to add/.test(await page.text('#overview-needs')), words);
       } else {
         check('a read-only store explains the stop before setup and offers no Yes',
           !(await page.exists('#setup-yes')) && /read-only|Permission was denied/i.test(await page.text('#overview-stopped'))
@@ -14151,6 +14206,116 @@ async function firstSetupFlow() {
       same(`no page errors, first-setup fold (${shouldFold ? 'consolidates' : 'standalone'})`, f.pageErrors, []);
     } finally { await f.quit(); }
   }
+
+  // 0 of 38 items ready now (32 Codex cached plugin skills, 3 differing copies, 3 Codex disabled skills):
+  // distinguishes current effects from future automation, lists exclusions & conflicts behind a closed-by-default Review fold
+  // with one-click file viewing, uses a non-primary unambiguous Auto-add future items action, adds zero files on enablement,
+  // and still auto-adds a new item found later.
+  const zeroHome = homeFor('setup-zero-of-38');
+  for (const [i, name] of ['check-notes', 'draft-summary', 'sort-inbox'].entries()) {
+    saved(skill(zeroHome.claude, name, text(name, 'Claude template.')), 6);
+    saved(skill(zeroHome.codex, name, text(name, 'Codex template with dates.')), i === 2 ? 6 : 1);
+  }
+  const zeroCached = join(zeroHome.home, '.codex/plugins/cache/sample-codex/writing-kit/1.0.0/skills');
+  for (let i = 1; i <= 32; i++) saved(skill(zeroCached, `kit-${i}`, text(`kit-${i}`, `Plugin skill ${i}.`)), 5);
+  let zeroToml = '[plugins."writing-kit@sample-codex"]\nenabled = true\n';
+  for (let i = 1; i <= 3; i++) {
+    saved(skill(zeroHome.codex, `paused-${i}`, text(`paused-${i}`, `Disabled skill ${i}.`)), 5);
+    zeroToml += `\n[[skills.config]]\nname = "paused-${i}"\nenabled = false\n`;
+  }
+  writeFileSync(join(zeroHome.home, '.codex/config.toml'), zeroToml);
+  const zeroData = join(scratch, 'setup-data-zero-38');
+  opened(zeroHome.home, zeroData);
+  const z = await launch(zeroData, [], real);
+  try {
+    await z.click('#nav-overview');
+    for (let tries = 0; tries < 40 && !(await z.exists('#setup-now')); tries++) await wait(100);
+    same('0 of 38 distinguishes Now vs Later, names exclusions and conflicts, and offers non-primary Automatically add items later',
+      [await z.text('#setup-shared'), await z.text('#setup-now'), await z.text('#setup-breakdown'), await z.text('#setup-future'), await z.text('#setup-yes'),
+        await z.run(`document.querySelector('#setup-yes')?.className.includes('primary')`), await z.text('#setup-no'),
+        await z.text('#setup-items-toggle'), await z.run(`!!document.querySelector('#setup-items-fold')?.open`)],
+      ['Shared instructions and plugins you turn on also default to all compatible managed tools, keeping existing exceptions. Tools you add later join automatically unless left out.',
+        '0 of 38 ready to add; nothing is added now (copy choices open after).',
+        '3 need a copy choice Choose copies · 3 left as is (switched off) · 32 only from plugins',
+        'Turns on ‘Add found items automatically’: items are added as they become ready, including in tools you add later (differing copies wait for your choice).',
+        'Automatically add items later', false, 'I’ll add items myself', 'Review 38 items', false]);
+    await fitsAtMinimum(z, 'Overview with 0 of 38 setup card');
+    if (shots) {
+      await shotAt(z, 'setup-zero-38-860-light', SMALLEST, 'light');
+      await shotAt(z, 'setup-zero-38-1316-light', [1316, 819], 'light');
+      await shotAt(z, 'setup-zero-38-1316-dark', [1316, 819], 'dark');
+      await z.click('#sidebar-toggle');
+      await shotAt(z, 'setup-zero-38-1316-rail-light', [1316, 819], 'light');
+      await z.click('#sidebar-toggle');
+    }
+    await z.click('#setup-items-toggle');
+    same('expanding Review 38 items groups conflicts, left as is and plugin items cleanly while keeping Later and actions above the fold',
+      [await z.all('#setup-items-fold .setup-items-head'),
+        await z.run(`(() => { const a = document.querySelector('.setup-actions')?.getBoundingClientRect(), f = document.querySelector('#setup-items-fold')?.getBoundingClientRect(), s = document.querySelector('#overview-scroll')?.getBoundingClientRect(); return !!a && !!f && !!s && a.bottom <= f.top + 1 && a.bottom <= s.bottom; })()`)],
+      [['Need a copy choice (3)', 'Left as is (3)', 'Only from plugins (32)'], true]);
+    // (?) popover stays anchored near the heading even while the 38-item fold is open.
+    await z.click('#setup-question-info');
+    same('with Review 38 items expanded, (?) popover opens cleanly under the heading without covering actions',
+      await z.run(`(() => { const h = document.querySelector('#setup-question .setup-title')?.getBoundingClientRect(), c = document.querySelector('#setup-question-info-card')?.getBoundingClientRect(), a = document.querySelector('.setup-actions')?.getBoundingClientRect(); return !!h && !!c && !!a && c.top >= h.bottom && c.bottom <= a.top; })()`), true);
+    await z.click('#setup-question-info');
+    await fitsAtMinimum(z, 'Overview with expanded Review 38 items fold');
+    // One-click content viewing inside the expanded review fold.
+    await z.click('#setup-items-fold [data-group="left"] .row-file-btn');
+    for (let tries = 0; tries < 40 && !(await z.text('#setup-items-fold #file-panel-overview pre.content') ?? '').includes('Disabled skill 1.'); tries++) await wait(100);
+    same('clicking a review fold file mark opens that item’s file inside the fold',
+      (await z.text('#setup-items-fold #file-panel-overview pre.content') ?? '').includes('Disabled skill 1.'), true);
+    if (shots) {
+      await shotAt(z, 'setup-zero-38-expanded-1316-light', [1316, 819], 'light');
+      await shotAt(z, 'setup-zero-38-expanded-860-dark', SMALLEST, 'dark');
+    }
+    await z.press('Escape');
+    same('Escape closes the setup review file panel', await z.exists('#file-panel-overview'), false);
+    await z.click('#setup-items-toggle');
+    // Enabling Auto-add future items adds 0 files right now, opens walkthrough for the 3 conflicts, and still auto-adds future items.
+    const beforeZero = Object.fromEntries(Object.entries(tree(zeroHome.home)).filter(([path]) => !path.startsWith('.central-knot')));
+    await z.click('#setup-yes');
+    for (let tries = 0; tries < 40 && !(await z.exists('#walkthrough')); tries++) await wait(100);
+    const afterZero = Object.fromEntries(Object.entries(tree(zeroHome.home)).filter(([path]) => !path.startsWith('.central-knot')));
+    same('Auto-add future items writes zero tool files now, records syncEverything on, and opens copy choices',
+      [afterZero, JSON.parse(readNow(join(zeroHome.home, '.central-knot/sync.json')) || '{}').syncEverything, await z.text('[data-outcome] .band-text')],
+      [beforeZero, true, 'The ‘Add found items automatically’ setting is on.']);
+    await z.click('#walk-leave');
+    saved(skill(zeroHome.claude, 'future-skill', text('future-skill', 'Added later.')), 5);
+    for (let tries = 0; tries < 200 && !readNow(join(zeroHome.codex, 'future-skill/SKILL.md')); tries++) await wait(100);
+    same('a future item found later is still added automatically', readNow(join(zeroHome.codex, 'future-skill/SKILL.md')), text('future-skill', 'Added later.'));
+    // A newly appearing tool joins automatically and its own found skill is added to existing tools.
+    saved(skill(join(zeroHome.home, '.copilot/skills'), 'from-new-tool', text('from-new-tool', 'Brought by Copilot.')), 5);
+    await z.click('#header-refresh');
+    for (let tries = 0; tries < 200 && !readNow(join(zeroHome.claude, 'from-new-tool/SKILL.md')); tries++) await wait(100);
+    same('a tool added later joins automatically and its found skill reaches existing tools',
+      [readNow(join(zeroHome.claude, 'from-new-tool/SKILL.md')), readNow(join(zeroHome.codex, 'from-new-tool/SKILL.md'))],
+      [text('from-new-tool', 'Brought by Copilot.'), text('from-new-tool', 'Brought by Copilot.')]);
+    same('no page errors, 0 of 38 setup clarity', z.pageErrors, []);
+  } finally { await z.quit(); }
+
+  // First use with 0 items found: explains nothing new now, future items & future tools, non-primary action, no Review fold.
+  const emptyHome = homeFor('setup-first-use-empty');
+  mkdirSync(emptyHome.claude, { recursive: true });
+  mkdirSync(emptyHome.codex, { recursive: true });
+  const emptyData = join(scratch, 'setup-data-first-use-empty');
+  opened(emptyHome.home, emptyData);
+  const e0 = await launch(emptyData, [], real);
+  try {
+    await e0.click('#nav-overview');
+    for (let tries = 0; tries < 40 && !(await e0.exists('#setup-now')); tries++) await wait(100);
+    same('first use with nothing found explains Now vs Later and offers non-primary Automatically add items later with no breakdown or Review fold',
+      [await e0.text('#setup-now'), await e0.exists('#setup-breakdown'), await e0.exists('#setup-items-fold'),
+        await e0.text('#setup-future'), await e0.text('#setup-yes'), await e0.run(`document.querySelector('#setup-yes')?.className.includes('primary')`)],
+      ['Nothing new in your tools; turning auto-add on changes nothing now.', false, false,
+        'Turns on ‘Add found items automatically’: items are added as they become ready, including in tools you add later (differing copies wait for your choice).',
+        'Automatically add items later', false]);
+    await fitsAtMinimum(e0, 'Overview on first use with 0 items found');
+    if (shots) {
+      await shotAt(e0, 'setup-first-use-1316-light', [1316, 819], 'light');
+      await shotAt(e0, 'setup-first-use-860-dark', SMALLEST, 'dark');
+    }
+    same('no page errors, first use empty setup', e0.pageErrors, []);
+  } finally { await e0.quit(); }
 }
 
 /**
@@ -14251,14 +14416,44 @@ async function sharedInstructionsFlow() {
         same(name + ' fits at ' + size[0], await a.run(CUT_OFF), []);
       });
     }
+    if (['initial-start', 'shared', 'replace-review'].includes(name)) {
+      await a.click('#sidebar-toggle');
+      await shotAt(a, 'instructions-' + name + '-1316-rail-dark', [1316, 819], 'dark', async () => {
+        await a.run("document.querySelector('#instructions-scroll').scrollTop = 0");
+        same(name + ' fits at 1316 rail', await a.run(CUT_OFF), []);
+      });
+      await a.click('#sidebar-toggle');
+    }
   };
   try {
     await a.click('#setup-yes');
     await a.click('#nav-instructions');
     await until(() => a.exists('#shared-text'));
     same('All tools starts with a blank shared editor above local files', [await a.text('#ins-go-base'), await shown()], ['All tools', '']);
+    check('initial Shared instructions prominently offers Start from CLAUDE.md and Start from AGENTS.md with on-page effect',
+      await a.text('#base-from-claude-cli') === 'Start from CLAUDE.md'
+      && await a.text('#base-from-codex-cli') === 'Start from AGENTS.md'
+      && /Review before saving\./.test(await a.text('.base-starts-effect') ?? ''));
+    await pictures('initial-start');
+    // Untouched Start from CLAUDE.md opens prefilled editor and Cancel closes cleanly without a discard modal.
+    await a.click('#base-from-claude-cli');
+    same('Start from CLAUDE.md preloads CLAUDE.md into the base editor', await a.run("document.getElementById('base-text')?.value"), 'Claude only.\n');
+    await a.click('#base-cancel');
+    check('untouched Cancel closes back to Shared instructions without writing', !(await a.exists('#base-text')) && read(claude) === 'Claude only.\r\n');
     const shared = 'Keep changes small.\n';
     await type('shared-text', shared);
+    // Unsaved draft in #shared-text immediately disables Start from CLAUDE.md with a clear reason and preserves typed work.
+    check('unsaved shared draft immediately disables Start from CLAUDE.md with reason and preserves typed text',
+      await a.exists('#base-from-claude-cli:disabled')
+      && await a.exists('#base-starts-dirty:not([hidden])')
+      && await shown() === shared);
+    await type('shared-text', '');
+    check('backspacing the shared draft back to clean immediately re-enables Start from CLAUDE.md',
+      await a.exists('#base-from-claude-cli:enabled') && await a.exists('#base-starts-dirty[hidden]'));
+    await type('shared-text', shared);
+    await a.click('#shared-discard');
+    await a.click('#base-keep');
+    same('Keep editing retains the shared draft', await shown(), shared);
     await a.click('#shared-preview');
     await pictures('preview');
     check('Preview names both local files and writes nothing', (await a.text('.shared-preview-box')).includes('Codex only.') && read(claude) === 'Claude only.\r\n');
@@ -14275,6 +14470,29 @@ async function sharedInstructionsFlow() {
     const first = read(claude), second = read(codex);
     check('one shared save preserves preexisting notes and creates a block in both files', first.includes(shared) && second.includes(shared) && !second.includes('My local'));
     await pictures('shared');
+    // Revisit flow after a base exists: Replace with CLAUDE.md stays discoverable, opens explicit review, avoids duplicate blocks, preserves Codex local text, and Undo restores exact bytes.
+    check('revisit after saving a base keeps Replace with CLAUDE.md and Replace with AGENTS.md visible with effect',
+      await a.text('#base-from-claude-cli') === 'Replace with CLAUDE.md'
+      && await a.text('#base-from-codex-cli') === 'Replace with AGENTS.md'
+      && /Replaces Shared instructions.*Earlier versions/i.test(await a.text('.base-starts-effect') ?? ''));
+    await a.click('#base-from-claude-cli');
+    check('Replace with CLAUDE.md opens explicit review with diff and replacement button',
+      await a.exists('#base-changes') && /^Replace and update/.test(await a.text('#base-save') ?? '') && await a.text('#base-back') === 'Edit before replacing');
+    await a.click('#base-plan-claude-cli');
+    await pictures('replace-review');
+    await a.click('#base-save');
+    await until(() => (read(claude).match(/<!-- Central Knot base instructions: start/g) ?? []).length === 1 && read(codex).includes('My local draft.'));
+    const replacedClaude = read(claude), replacedCodex = read(codex);
+    same('replacing shared instructions from CLAUDE.md writes one generated block per file, moves Claude local lines, and keeps Codex local text',
+      [(replacedClaude.match(/<!-- Central Knot base instructions: start/g) ?? []).length,
+        (replacedCodex.match(/<!-- Central Knot base instructions: start/g) ?? []).length,
+        replacedClaude.startsWith('<!-- Central Knot base instructions: start'),
+        replacedCodex.startsWith('Codex only.\n'),
+        await a.run("window.centralKnot.instructionBase().then(b => b.versions.some(v => v.firstLine === 'Keep changes small.'))")],
+      [1, 1, true, true, true]);
+    await a.click('#outcome-undo-base');
+    await until(() => read(claude) === first && read(codex) === second);
+    same('Undo of Replace with CLAUDE.md… restores both files byte for byte', [read(claude), read(codex), await shown()], [first, second, shared]);
     const outside = shared + 'Run the formatter.\n';
     writeFileSync(claude, first.replace(shared, outside) + 'Tail.\r\n');
     check('ordinary disk edit arrives in Codex and open UI without Refresh', await until(async () => read(codex) === second.replace(shared, outside) && await shown() === outside));
@@ -14348,8 +14566,58 @@ async function sharedInstructionsFlow() {
     check('a damaged tool list still shows actual tool files', (await a.text('#instructions-scroll')).includes('Claude only.'));
     writeFileSync(listPath, list);
     check('the repaired record restores the pending draft', await until(() => a.exists('#shared-save:enabled')) && await shown() === 'Keep my work.');
+    // Discard the pending draft, then verify deleting CLAUDE.md mid-review warns and disables Save without blanking Shared instructions.
+    await a.click('#shared-discard');
+    await a.click('#base-discard');
+    await until(() => a.exists('#base-from-claude-cli:enabled'));
+    const claudeBeforeDelete = read(claude);
+    await a.click('#base-from-claude-cli');
+    await until(() => a.exists('#base-save:enabled'));
+    rmSync(claude);
+    await a.click('#header-refresh');
+    check('deleting CLAUDE.md mid-review warns and disables Save and Edit before replacing without blanking Shared instructions',
+      await until(async () => await a.exists('#base-draft-stale') && await a.exists('#base-save:disabled') && await a.exists('#base-back:disabled'))
+      && /CLAUDE\.md is missing now/.test(await a.text('#base-draft-stale') ?? ''));
+    await a.click('#base-review-discard');
+    check('after cancelling with CLAUDE.md missing, Replace with CLAUDE.md is absent',
+      !(await a.exists('#base-from-claude-cli')));
+    writeFileSync(claude, claudeBeforeDelete);
     same('automatic instructions raised no page errors', a.pageErrors, []);
   } finally { await a.quit(); }
+
+  // Synthetic linked-file + missing-file home: multiple tools reading one file deduplicate to one button and one generated block on revisit.
+  const linkedHome = join(scratch, 'linked-shared-home'), linkedData = join(scratch, 'linked-shared-data');
+  for (const folder of [linkedData, join(linkedHome, '.claude'), join(linkedHome, '.codex'), join(linkedHome, '.copilot')]) mkdirSync(folder, { recursive: true });
+  const linkedClaude = join(linkedHome, '.claude/CLAUDE.md'), linkedCodex = join(linkedHome, '.codex/AGENTS.md');
+  writeFileSync(linkedClaude, 'Linked local rule.\n');
+  symlinkSync(linkedClaude, linkedCodex);
+  writeFileSync(join(linkedData, 'app-settings.json'), JSON.stringify({ home: { mode: 'custom', path: linkedHome } }));
+  const b = await launch(linkedData, [], real);
+  try {
+    await b.click('#setup-yes');
+    await b.click('#nav-instructions');
+    await until(() => b.exists('#shared-text'));
+    same('linked multi-tool file offers one Start from button and omits missing copilot-instructions.md',
+      [await b.text('#base-from-claude-cli'), await b.exists('#base-from-codex-cli'), await b.exists('#base-from-copilot-cli')],
+      ['Start from CLAUDE.md', false, false]);
+    await b.run(`(() => { const area = document.getElementById('shared-text'); area.value = 'Shared first.\\n'; area.dispatchEvent(new Event('input', {bubbles:true})); })()`);
+    await b.click('#shared-save');
+    await until(() => read(linkedClaude).includes('Shared first.'));
+    const linkedBefore = read(linkedClaude);
+    same('revisit after base exists keeps one Replace button naming both readers in hover',
+      [await b.text('#base-from-claude-cli'), await b.exists('#base-from-codex-cli'),
+        /Claude Code and Codex/.test(await b.run("document.getElementById('base-from-claude-cli')?.title ?? ''"))],
+      ['Replace with CLAUDE.md', false, true]);
+    await b.click('#base-from-claude-cli');
+    await b.click('#base-save');
+    await until(() => read(linkedClaude).startsWith('<!-- Central Knot base instructions: start') && read(linkedClaude).includes('Linked local rule.'));
+    same('replacing via linked multi-tool file keeps one generated block without duplicating local lines',
+      [(read(linkedClaude).match(/<!-- Central Knot base instructions: start/g) ?? []).length, read(linkedClaude) === read(linkedCodex)], [1, true]);
+    await b.click('#outcome-undo-base');
+    await until(() => read(linkedClaude) === linkedBefore);
+    same('Undo restores the linked multi-tool file byte for byte', read(linkedClaude), linkedBefore);
+    same('linked multi-tool instructions raised no page errors', b.pageErrors, []);
+  } finally { await b.quit(); }
 }
 
 async function draftFlow() {
@@ -20139,9 +20407,9 @@ async function overviewFlow() {
   const pluginOpen = await panelHolds('name: one');
   same('there, the most used plugin’s skill opens its SKILL.md in Claude Code’s copy of kit', [pluginOpen.under, pluginOpen.label, pluginOpen.item, pluginOpen.path?.endsWith('/SKILL.md')], ['overview-skills', 'File for one', 'one', true]);
   await a.press('Escape');
-  same('another home whose only item is a plugin’s skill: the card counts it, and first setup’s question, which asks there in the lead’s place, says it is found and none is ready to add',
-    [(await a.text('.kind-card:has(#overview-skills) .kind-card-summary'))?.trim(), await a.exists('.overview-lead'), await a.text('#setup-question-title'), await a.text('#setup-explanation'), await a.text('#setup-breakdown')],
-    ['1 skill · none synced yet · 1 from plugins', false, 'Sync skills, MCP servers and agents', 'None of the items found is ready to add now. You can add items yourself.', '1 item found · 1 only from plugins']);
+  same('another home whose only item is a plugin’s skill: the card counts it, and first setup’s question says 0 of 1 ready now and 1 only from plugins',
+    [(await a.text('.kind-card:has(#overview-skills) .kind-card-summary'))?.trim(), await a.exists('.overview-lead'), await a.text('#setup-question-title'), await a.text('#setup-now'), await a.text('#setup-breakdown'), await a.text('#setup-yes')],
+    ['1 skill · none synced yet · 1 from plugins', false, 'Sync skills, MCP servers and agents', '0 of 1 ready to add; nothing is added now.', '1 only from plugins', 'Automatically add items later']);
   same('there, after Skills was drawn in the first home, a most used plugin’s skill opens its row on the first click', await openTop('skills', 'one'), ['kit@solo/one']);
   same('no page errors, the most used links', a.pageErrors, []);
   await a.quit();
@@ -28988,6 +29256,49 @@ esac
       'Can’t be run here', '“See what it adds” works only on this computer’s home. This lists session-start and prompt hooks, not URL, MCP, project or organisation. Pi’s packages and OpenCode’s plugins are listed because they can add text too. Copilot CLI ignores what prompt hooks print.',
       false,
       '', 'Codex runs a hook only after you trust it in its /hooks command.', [['release-helper', [['When a session starts or when a session resumes', 'node "${PLUGIN_ROOT}/hooks/remind.mjs" --days 2'], ['When a session starts or when a session resumes', long]], []]]]);
+  same('Instruction hooks explains what it affects and its supported scope visibly on the page with no hover needed',
+    await a.text('#hooks-scope'),
+    'Shows what else can add text to managed tools’ sessions from user settings and enabled plugins: session-start and prompt hooks with commands (Claude Code, Codex); session-start hooks only (Copilot CLI); Pi’s packages and OpenCode’s plugins. Not listed here: project, organisation, URL or MCP hooks, other events or Antigravity. Your own hooks aren’t copied between tools.');
+  for (const [width, height, rail, themes] of [
+    [860, 560, true, ['light', 'dark']],
+    [860, 560, false, ['light', 'dark']],
+    [1280, 800, false, ['light']],
+    [1316, 819, false, ['light', 'dark']],
+    [1316, 819, true, ['light']],
+    [1728, 1117, false, ['light']],
+    [2560, 1440, false, ['light']],
+  ]) {
+    await sizeTo(a, width, height);
+    const railed = await a.run(`document.body.classList.contains('rail') || document.querySelector('#sidebar')?.getBoundingClientRect().width < 100`);
+    if (railed !== rail) await a.click('#sidebar-toggle');
+    for (const theme of themes) {
+      await a.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: theme }] });
+      await a.run(`document.getElementById('hooks-scroll')?.scrollTo(0, 0)`);
+      await steady();
+      const scopeFit = await a.run(`(() => {
+        const sc = document.getElementById('hooks-scroll'), head = document.getElementById('hooks-head'), scope = document.getElementById('hooks-scope');
+        const main = document.getElementById('main'), firstCard = document.querySelector('#hooks-scroll > .session-strip.card');
+        if (!sc || !head || !scope || !main || !firstCard) return null;
+        const parseRgb = s => { const m = s.match(/rgba?\\((\\d+),\\s*(\\d+),\\s*(\\d+)/); return m ? [+m[1], +m[2], +m[3]] : null; };
+        const lum = ([r, g, b]) => { const f = v => { const c = v / 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b); };
+        const ratio = (fg, bg) => { const a = lum(fg), b = lum(bg); return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05); };
+        const st = getComputedStyle(scope);
+        const bg = parseRgb(getComputedStyle(main).backgroundColor), fg = parseRgb(st.color);
+        const sr = sc.getBoundingClientRect(), hr = head.getBoundingClientRect(), br = scope.getBoundingClientRect(), cr = firstCard.getBoundingClientRect();
+        return {
+          visible: br.height > 0 && br.width > 0 && st.display !== 'none' && st.visibility === 'visible' && parseFloat(st.opacity) === 1 && !scope.closest('[role="tooltip"], .info-card'),
+          noX: sc.scrollWidth <= sc.clientWidth + 1 && scope.scrollWidth <= scope.clientWidth + 1,
+          inside: br.left >= sr.left - 1 && br.right <= sr.right + 1 && br.top >= sr.top - 1 && br.bottom <= sr.bottom + 1 && hr.bottom <= cr.top + 1,
+          contrastOk: !!bg && !!fg && ratio(fg, bg) >= 4.5,
+        };
+      })()`);
+      same(`Instruction hooks visible scope at ${width}×${height}${rail ? ' (rail)' : ''} (${theme}): visible without hover, fits cleanly, AA contrast, zero CUT_OFF`,
+        [scopeFit, await a.run(CUT_OFF)], [{ visible: true, noX: true, inside: true, contrastOk: true }, []]);
+      if (shots) await a.shot(`hooks-scope-custom-${width}x${height}${rail ? '-rail' : ''}-${theme}`);
+    }
+  }
+  await a.send('Emulation.setEmulatedMedia', { features: [] });
+  await fullSize(a);
   same('Pi’s and OpenCode’s cards put the settings path once under the head and use View entry on named packages/plugins',
     [await a.text('#session-pi-cli .tool-title'), await names('pi-cli'), await a.text('#session-pi-cli .session-in'),
       await a.run(`document.querySelectorAll('#session-pi-cli .session-in').length`),
@@ -29783,6 +30094,27 @@ async function hookRunFlow() {
   same('Codex card draws its (?) with its trust note, and page (?) ends with Copilot CLI’s prompt-hook note',
     [await a.text('#session-hooks-info-codex-cli-card'), await a.text('#hooks-info-card')],
     [codexRunCard, `${helpCardText} Copilot CLI ignores what prompt hooks print.`]);
+  same('runnable Instruction hooks shows visible #hooks-scope above #hooks-run-warn with no hover needed',
+    await a.text('#hooks-scope'),
+    'Shows what else can add text to managed tools’ sessions from user settings and enabled plugins: session-start and prompt hooks with commands (Claude Code, Codex); session-start hooks only (Copilot CLI); Pi’s packages and OpenCode’s plugins. Not listed here: project, organisation, URL or MCP hooks, other events or Antigravity. Your own hooks aren’t copied between tools.');
+  for (const [width, height] of [[860, 560], [1316, 819]]) {
+    await sizeTo(a, width, height);
+    if (await a.run(`document.body.classList.contains('rail')`)) await a.click('#sidebar-toggle');
+    await a.run(`document.getElementById('hooks-scroll')?.scrollTo(0, 0)`);
+    await steady();
+    same(`runnable Instruction hooks top (visible scope + run warning + (?)) fits at ${width}×${height} with sidebar open and zero CUT_OFF`,
+      [await a.run(`(() => { const sc = document.getElementById('hooks-scroll'), scope = document.getElementById('hooks-scope'), warn = document.getElementById('hooks-run-warn'), info = document.getElementById('hooks-info'); if (!sc || !scope || !warn || !info) return false; const st = getComputedStyle(scope), wst = getComputedStyle(warn), sr = sc.getBoundingClientRect(), br = scope.getBoundingClientRect(), wr = warn.getBoundingClientRect(), ir = info.getBoundingClientRect(); return br.height > 0 && st.visibility === 'visible' && parseFloat(st.opacity) === 1 && wr.height > 0 && wst.visibility === 'visible' && ir.height > 0 && ir.width > 0 && br.top >= sr.top - 1 && br.bottom <= wr.top + 1 && wr.right <= sr.right + 1 && ir.right <= sr.right + 1 && sc.scrollWidth <= sc.clientWidth + 1; })()`),
+        await a.run(CUT_OFF)], [true, []]);
+    if (shots) {
+      for (const scheme of ['light', 'dark']) {
+        await a.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: scheme }] });
+        await steady();
+        await a.shot(`hooks-scope-runnable-${width}x${height}-${scheme}`);
+      }
+      await a.send('Emulation.setEmulatedMedia', { features: [] });
+    }
+  }
+  await fullSize(a);
   const helpInfo = await a.run(`(() => {
     const perCard = [...document.querySelectorAll('.session-strip')].map(s => s.querySelectorAll('.info-mark').length);
     const ids = [...document.querySelectorAll('#hooks-scroll .info-mark')].map(m => m.id);
@@ -29812,6 +30144,7 @@ async function hookRunFlow() {
   if (shots) {
     await sizeTo(a, 1316, 820);
     if (await a.run(`document.body.classList.contains('rail')`)) await a.click('#sidebar-toggle');
+    await a.run(`document.getElementById('hooks-scroll')?.scrollTo(0, 0)`);
     await steady();
     await a.click('#hooks-info');
     await steady();
@@ -30260,6 +30593,17 @@ async function hookRunFlow() {
   await wait(3300);
   same('Practice copy has no Run it and drops late result from previous home',
     [await a.run(`document.querySelectorAll('button[data-hook-run]').length`), await a.run(`document.querySelectorAll('.hook-run').length`)], [0, 0]);
+  for (const [width, height] of [[860, 560], [1316, 819]]) {
+    await sizeTo(a, width, height);
+    if (await a.run(`document.body.classList.contains('rail')`)) await a.click('#sidebar-toggle');
+    await a.run(`document.getElementById('hooks-scroll')?.scrollTo(0, 0)`);
+    await steady();
+    same(`no-hooks Practice copy keeps visible #hooks-scope above the empty line and secondary (?) at ${width}×${height} with zero CUT_OFF`,
+      [await a.run(`(() => { const sc = document.getElementById('hooks-scroll'), scope = document.getElementById('hooks-scope'), empty = document.querySelector('#hooks-head .empty'), info = document.getElementById('hooks-info'); if (!sc || !scope || !empty || !info) return false; const st = getComputedStyle(scope), sr = sc.getBoundingClientRect(), br = scope.getBoundingClientRect(), er = empty.getBoundingClientRect(), ir = info.getBoundingClientRect(); return br.height > 0 && st.visibility === 'visible' && parseFloat(st.opacity) === 1 && ir.height > 0 && ir.width > 0 && br.top >= sr.top - 1 && br.bottom <= er.top + 1 && ir.right <= sr.right + 1 && sc.scrollWidth <= sc.clientWidth + 1; })()`),
+        await a.run(CUT_OFF)], [true, []]);
+    if (shots) await a.shot(`hooks-scope-empty-${width}x${height}-light`);
+  }
+  await fullSize(a);
 
   // Switch back to actual home: two-lines.sh and prompt hook dup.sh kept results are in the card on first draw; editing on disk refuses Collect again.
   await a.click('#home-actual');
@@ -44229,9 +44573,9 @@ async function destinationsFlow() {
   };
   try {
     await a.click('#nav-overview');
-    same('first setup names its tools and offers automatic and manual placement',
-      [await a.text('#setup-yes'), await a.text('#setup-no'), await a.text('#setup-destinations')],
-      ['Start syncing all', 'I’ll add items myself', 'All compatible tools · Claude Code, Copilot CLI and Codex Manage tools']);
+    same('first setup names its tools and offers unambiguous automatic and manual placement',
+      [await a.text('#setup-yes'), await a.text('#setup-no'), await a.text('#setup-destinations'), await a.text('#setup-shared')],
+      ['Add 3 now and items later', 'I’ll add items myself', 'All compatible tools · Claude Code, Copilot CLI and Codex Manage tools', 'Shared instructions and plugins you turn on also default to all compatible managed tools, keeping existing exceptions. Tools you add later join automatically unless left out.']);
     await pictures('setup');
     await a.click('#setup-no');
     await openKind(a, 'skills');
@@ -44504,11 +44848,258 @@ async function settingsLogFlow() {
   } finally { await a.quit(); }
 }
 
+/**
+ * Retest item 4: simulated macOS Xcode-license-blocked git shim across Library sources preview, Plugin marketplaces
+ * read/add/remote detail, Harnesses Plugins tab, and Git repo connect, followed by simulated license acceptance and
+ * immediate in-place retry without restarting Central Knot.
+ */
+async function gitXcodeFlow() {
+  if (process.platform === 'win32') { console.log('gitXcode: skipped on win32'); return; }
+  const whichGit = spawnSync('which', ['git'], { encoding: 'utf8' });
+  const realGit = whichGit.status === 0 ? whichGit.stdout.trim() : '';
+  if (!realGit) { console.log('gitXcode: skipped, no git on this machine'); return; }
+  const git = (cwd, ...rest) => spawnSync(realGit, ['-C', cwd, '-c', 'user.name=Tester', '-c', 'user.email=tester@example.com', '-c', 'commit.gpgsign=false', ...rest], { encoding: 'utf8' });
+  const commit = (dir, files) => {
+    for (const [path, text] of Object.entries(files)) {
+      mkdirSync(join(dir, path, '..'), { recursive: true });
+      writeFileSync(join(dir, path), text);
+    }
+    git(dir, 'add', '--all');
+    git(dir, 'commit', '--quiet', '-m', 'init');
+  };
+  const base = join(scratch, 'git-xcode');
+  const hosts = join(base, 'hosts');
+  const helloRepo = join(hosts, 'github.com/team/hello.git');
+  const remoteKitRepo = join(hosts, 'github.com/team/remote-kit.git');
+  const marketRepo = join(hosts, 'github.com/team/market.git');
+  const extraMarketRepo = join(hosts, 'github.com/team/extra-market.git');
+  for (const dir of [helloRepo, remoteKitRepo, marketRepo, extraMarketRepo]) {
+    mkdirSync(dir, { recursive: true });
+    spawnSync(realGit, ['init', '--quiet', '--initial-branch=main', dir]);
+  }
+  commit(helloRepo, { 'skills/hello/SKILL.md': '---\nname: hello\ndescription: Say hello.\n---\n# Hello\n' });
+  commit(remoteKitRepo, { 'skills/remote-skill/SKILL.md': '---\nname: remote-skill\ndescription: Remote plugin skill.\n---\n# Remote\n' });
+  commit(marketRepo, {
+    '.claude-plugin/marketplace.json': JSON.stringify({
+      name: 'team-tools',
+      plugins: [
+        { name: 'kit', description: 'Inline team kit.', source: './plugins/kit' },
+        { name: 'remote-kit', description: 'Remote kit plugin.', source: { source: 'url', url: 'https://github.com/team/remote-kit.git' } },
+      ],
+    }),
+    'plugins/kit/.claude-plugin/plugin.json': '{"name":"kit"}',
+    'plugins/kit/skills/notes/SKILL.md': '---\nname: notes\ndescription: Notes.\n---\n# Notes\n',
+  });
+  commit(extraMarketRepo, {
+    '.claude-plugin/marketplace.json': JSON.stringify({
+      name: 'extra-tools',
+      plugins: [{ name: 'bonus', description: 'Extra kit.', source: './plugins/bonus' }],
+    }),
+    'plugins/bonus/.claude-plugin/plugin.json': '{"name":"bonus"}',
+    'plugins/bonus/skills/extra/SKILL.md': '---\nname: extra\ndescription: Extra.\n---\n# Extra\n',
+  });
+
+  // Toggleable fake git shim: exits 69 with Apple's real Xcode license stderr until `marker` exists;
+  // `remote-kit` is gated separately by `markerRemote` so REMOTE_READ_AHEAD cannot prematurely cache it before step 5c.
+  const shimDir = join(base, 'bin'), marker = join(base, 'accepted'), markerRemote = join(base, 'accepted-remote');
+  mkdirSync(shimDir, { recursive: true });
+  const appleMsg = "You have not agreed to the Xcode license agreements. Please run 'sudo xcodebuild -license' from within a Terminal window to review and agree to the Xcode and Apple SDKs license.";
+  writeFileSync(join(shimDir, 'git'), `#!/bin/sh
+case "$*" in
+  *remote-kit*)
+    if [ ! -f '${markerRemote}' ]; then
+      printf '%s\\n' '${appleMsg.replace(/'/g, "'\\''")}' >&2
+      exit 69
+    fi
+    ;;
+esac
+if [ ! -f '${marker}' ]; then
+  printf '%s\\n' '${appleMsg.replace(/'/g, "'\\''")}' >&2
+  exit 69
+fi
+exec '${realGit}' "$@"
+`, { mode: 0o755 });
+
+  const home = join(base, 'home'), realHome = join(base, 'real'), data = join(base, 'data');
+  for (const root of ['.claude/skills', '.copilot/skills', '.codex/skills']) mkdirSync(join(home, root), { recursive: true });
+  toolClis(realHome);
+  mkdirSync(data, { recursive: true });
+  writeFileSync(join(data, 'app-settings.json'), JSON.stringify({ home: { mode: 'custom', path: home } }));
+  writeFileSync(join(data, 'marketplaces.json'), JSON.stringify(['https://github.com/team/market.git']));
+
+  const a = await launch(data, [], realHome, {
+    PATH: `${shimDir}:${join(scratch, 'bin')}:/usr/bin:/bin`,
+    GIT_CONFIG_COUNT: '1',
+    GIT_CONFIG_KEY_0: `url.file://${join(hosts, 'github.com')}/.insteadOf`,
+    GIT_CONFIG_VALUE_0: 'https://github.com/',
+  });
+  const must = async (label, test, ms = 15000) => {
+    const end = Date.now() + ms;
+    while (Date.now() < end) { if (await test()) return; await wait(100); }
+    check(`timed out waiting for ${label}`, false);
+    throw new Error(`Timed out waiting for ${label}`);
+  };
+  const setInput = async (selector, value) => a.run(`(() => { const el = document.querySelector(${JSON.stringify(selector)}); if (!el) return false; el.value = ${JSON.stringify(value)}; el.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
+  const controlFits = async (selector) => a.run(`(() => {
+    const el = document.querySelector(${JSON.stringify(selector)});
+    if (!el) return { ok: false, why: 'missing' };
+    const r = el.getBoundingClientRect();
+    const ok = r.width > 20 && r.height >= 16 && r.left >= 0 && r.right <= window.innerWidth + 1 && el.scrollWidth <= el.clientWidth + 1;
+    return { ok, w: Math.round(r.width), h: Math.round(r.height), right: Math.round(r.right), vw: window.innerWidth };
+  })()`);
+  const captureMatrix = async (prefix, controlSelector) => {
+    for (const [size, label] of [[SMALLEST, '860'], [[1280, 800], '1280'], [[1316, 819], '1316']]) {
+      for (const theme of ['dark', 'light']) {
+        await sizeTo(a, ...size);
+        await a.run(`window.centralKnot.setAppearance(${JSON.stringify(theme)})`);
+        await wait(90);
+        if (controlSelector) {
+          const fit = await controlFits(controlSelector);
+          check(`${prefix}: ${controlSelector} fits at ${label} ${theme}`, fit.ok, JSON.stringify(fit));
+        }
+        if (shots) await a.shot(`${prefix}-${label}-${theme}`);
+      }
+    }
+    await a.run(`window.centralKnot.setAppearance('system')`);
+    await wait(80);
+    await fullSize(a);
+  };
+
+  try {
+    // 1. Library sources: blocked preview shows actionable Xcode license guidance + Try again beside Cancel.
+    await a.click('#nav-sources');
+    await must('#source-link', () => a.exists('#source-link'));
+    await setInput('#source-link', 'https://github.com/team/hello');
+    await a.click('#source-look');
+    await must('#source-preview-retry', () => a.exists('#source-preview-retry'));
+    const srcBlocked = await a.text('#source-preview') ?? '';
+    check('blocked Library sources preview shows concise Xcode license guidance without system-wide switch advice',
+      srcBlocked.includes('sudo xcodebuild -license') && srcBlocked.includes('Full Xcode isn’t universally required') && !srcBlocked.includes('xcode-select --switch'), srcBlocked);
+    await captureMatrix('git-xcode-sources-blocked', '#source-preview-retry');
+
+    // 2. Plugins: pre-listed marketplace failure shows guidance + #market-retry-0 ("Read again"); failed Add shows #plugins-problem-retry ("Try adding again").
+    await a.click('#nav-plugins');
+    await must('#market-retry-0', () => a.exists('#market-retry-0'));
+    const mktBlocked = await a.text('.market-page .band') ?? '';
+    check('blocked Plugin marketplace read shows Xcode license guidance beside #market-retry-0 (Read again)',
+      mktBlocked.includes('sudo xcodebuild -license') && mktBlocked.includes('Full Xcode isn’t universally required')
+      && ((await a.text('#market-retry-0')) ?? '').trim() === 'Read again', mktBlocked);
+    await captureMatrix('git-xcode-plugins-blocked', '#market-retry-0');
+
+    await a.click('#open-add-marketplace');
+    await must('#marketplace-source', () => a.exists('#marketplace-source'));
+    await setInput('#marketplace-source', 'team/extra-market');
+    await a.click('#add-marketplace');
+    await must('#plugins-problem-retry', () => a.exists('#plugins-problem-retry'));
+    const addBlocked = await a.text('.header-result') ?? '';
+    const addRetryTitle = await a.run(`document.getElementById('plugins-problem-retry')?.title ?? ''`);
+    check('blocked Add marketplace shows Xcode license guidance and named #plugins-problem-retry (Try adding again)',
+      addBlocked.includes('sudo xcodebuild -license') && ((await a.text('#plugins-problem-retry')) ?? '').trim() === 'Try adding again'
+      && addRetryTitle.includes('team/extra-market'), `${addRetryTitle} | ${addBlocked}`);
+    if (shots) {
+      await shotAt(a, 'git-xcode-plugins-add-blocked-1280-dark', [1280, 800], 'dark');
+      await shotAt(a, 'git-xcode-plugins-add-blocked-860-light', SMALLEST, 'light');
+    }
+
+    // 3. Harnesses -> Claude Code -> Plugins tab includes the Xcode license reason before Try again.
+    await a.click('#nav-harnesses');
+    await must('#harness-tab-plugins', () => a.exists('#harness-tab-plugins'));
+    await a.click('#harness-tab-plugins');
+    await must('#harness-plugins-unsure-retry', () => a.exists('#harness-plugins-unsure-retry'));
+    const harnessBlocked = await a.text('#harness-body') ?? '';
+    check('Harnesses Plugins tab surfaces Xcode license reason beside #harness-plugins-unsure-retry',
+      harnessBlocked.includes('could not be read.') && harnessBlocked.includes('sudo xcodebuild -license'), harnessBlocked);
+    if (shots) {
+      await shotAt(a, 'git-xcode-harness-blocked-1280-dark', [1280, 800], 'dark');
+      await shotAt(a, 'git-xcode-harness-blocked-860-light', SMALLEST, 'light');
+    }
+
+    // 4. Git repo connect with explicit branch reports Xcode license in visible .band-danger without marking URL or Branch invalid.
+    await a.click('#nav-repo');
+    await must('#repo-url', () => a.exists('#repo-url'));
+    await setInput('#repo-url', 'https://github.com/team/hello.git');
+    await setInput('#repo-branch', 'main');
+    await a.click('#repo-connect');
+    await must('repo .band-danger', () => a.exists('.repo-page .band-danger'));
+    const repoAlert = await a.text('.repo-page .band-danger') ?? '';
+    const invalidFields = await a.run(`[document.getElementById('repo-url')?.getAttribute('aria-invalid'), document.getElementById('repo-branch')?.getAttribute('aria-invalid')]`);
+    check('blocked Git repo connect shows visible Xcode license alert without marking URL or branch invalid',
+      repoAlert.includes('sudo xcodebuild -license') && !repoAlert.includes('isn’t a branch name git accepts')
+      && invalidFields[0] !== 'true' && invalidFields[1] !== 'true', `${JSON.stringify(invalidFields)} ${repoAlert}`);
+
+    // 5. Simulate Xcode license acceptance WITHOUT restarting Central Knot (keeping remote-kit independently blocked for 5c).
+    writeFileSync(marker, 'accepted\n');
+
+    // 5a. Library sources Try again recovers immediately without restart.
+    await a.click('#nav-sources');
+    await must('#source-preview-retry', () => a.exists('#source-preview-retry'));
+    await a.click('#source-preview-retry');
+    await must('#source-add', () => a.exists('#source-add'));
+    const srcRecovered = await a.text('#source-preview') ?? '';
+    check('Library sources Try again recovers immediately after simulated acceptance without restart',
+      srcRecovered.includes('hello') && !(await a.exists('#source-preview-retry')), srcRecovered);
+    if (shots) {
+      await shotAt(a, 'git-xcode-sources-recovered-1280-dark', [1280, 800], 'dark');
+      await shotAt(a, 'git-xcode-sources-recovered-860-light', SMALLEST, 'light');
+    }
+
+    // 5b. Plugins #market-retry-0 recovers immediately without restart AND clears the obsolete Git-blocked header band.
+    await a.click('#nav-plugins');
+    await must('#market-retry-0', () => a.exists('#market-retry-0'));
+    await a.click('#market-retry-0');
+    await must('#popen-0-kit', () => a.exists('#popen-0-kit'));
+    check('Plugins #market-retry-0 recovers immediately and clears obsolete Git-blocked add band',
+      !(await a.exists('#market-retry-0')) && (await a.exists('#popen-0-remote-kit')) && !(await a.exists('#plugins-problem-retry')));
+    if (shots) {
+      await shotAt(a, 'git-xcode-plugins-recovered-1280-dark', [1280, 800], 'dark');
+      await shotAt(a, 'git-xcode-plugins-recovered-860-light', SMALLEST, 'light');
+    }
+
+    // 5c. Remote plugin detail failure (independently gated by markerRemote) + #plugin-detail-retry recovery without restart.
+    await a.click('#popen-0-remote-kit');
+    await must('#plugin-detail-retry', () => a.exists('#plugin-detail-retry'));
+    const detailBlocked = await a.text('.plugin-page') ?? '';
+    check('remote plugin page shows Xcode license guidance and #plugin-detail-retry when blocked',
+      detailBlocked.includes('sudo xcodebuild -license') && !detailBlocked.includes('remote-skill'), detailBlocked);
+    if (shots) {
+      await shotAt(a, 'git-xcode-detail-blocked-1280-dark', [1280, 800], 'dark');
+      await shotAt(a, 'git-xcode-detail-blocked-860-light', SMALLEST, 'light');
+    }
+    writeFileSync(markerRemote, 'accepted\n');
+    await a.click('#plugin-detail-retry');
+    await must('remote-skill after #plugin-detail-retry', async () => ((await a.text('.plugin-page')) ?? '').includes('remote-skill'));
+    check('remote plugin #plugin-detail-retry loads remote skill immediately after acceptance without restart',
+      !(await a.exists('#plugin-detail-retry')) && ((await a.text('.plugin-page')) ?? '').includes('remote-skill'));
+    if (shots) {
+      await shotAt(a, 'git-xcode-detail-recovered-1280-dark', [1280, 800], 'dark');
+    }
+
+    // 5d. Failed Add retry (#plugins-problem-retry) recovers extra-market after simulated acceptance without restart.
+    await a.click('#plugin-back');
+    await must('#open-add-marketplace', () => a.exists('#open-add-marketplace'));
+    rmSync(marker, { force: true });
+    await a.click('#open-add-marketplace');
+    await must('#marketplace-source', () => a.exists('#marketplace-source'));
+    await setInput('#marketplace-source', 'team/extra-market');
+    await a.click('#add-marketplace');
+    await must('#plugins-problem-retry (5d)', () => a.exists('#plugins-problem-retry'));
+    writeFileSync(marker, 'accepted\n');
+    await a.click('#plugins-problem-retry');
+    await must('extra-tools after #plugins-problem-retry', async () => ((await a.text('#market-list')) ?? '').includes('extra-tools'));
+    check('Plugins #plugins-problem-retry adds extra-tools immediately without restart',
+      !(await a.exists('#plugins-problem-retry')) && ((await a.text('#market-list')) ?? '').includes('extra-tools'));
+
+    same('no renderer errors in gitXcodeFlow', a.pageErrors, []);
+  } finally {
+    await a.quit();
+  }
+}
+
 const groups = [
   [recentEventsFlow, practiceFlow, settingsLogFlow, destinationsFlow, suggestedFlow, pluginRowsFitFlow, dockedListFlow, realHomeFlow, libraryFlow, libraryToolbarFlow, selectFlow,
     sessionStripFlow, hookRunFlow, toolPageOffFlow, fromFlow, claudeWholeFlow],
   [releasedStartupFlow, updateFlow, otherAppsFlow, rowsKeepTheirPlacesFlow, headerResultFlow, pluginUpdatesFlow, pluginTextFlow, ownPartsFlow, overviewFlow, searchFlow, sessionsFlow, keepSessionCostsFlow, sessionsWeekFlow],
-  [fewToolsFlow, openCodeFlow, antigravityFlow, freedOtherWaysFlow, thisMacTakeOverFlow, pluginJourneyFlow, pluginSwitchFlow, pluginBulkResultFlow, pluginPageSaysLessFlow, pluginItemSwitchesFlow, pluginRecordHoldsFlow, renamedSkillFlow, profilePluginsFlow, stillLoadsFlow, sameNamePluginFlow, sourcesFlow, draftFlow, sharedInstructionsFlow, sharedCopiesFlow, syncEverythingFlow, staleFlow, clickReadsFlow],
+  [fewToolsFlow, openCodeFlow, antigravityFlow, freedOtherWaysFlow, thisMacTakeOverFlow, pluginJourneyFlow, pluginSwitchFlow, pluginBulkResultFlow, pluginPageSaysLessFlow, pluginItemSwitchesFlow, pluginRecordHoldsFlow, renamedSkillFlow, profilePluginsFlow, stillLoadsFlow, sameNamePluginFlow, sourcesFlow, gitXcodeFlow, draftFlow, sharedInstructionsFlow, sharedCopiesFlow, syncEverythingFlow, staleFlow, clickReadsFlow],
   [shellFlow, backFlow, backPlaceFlow, libraryLinesFlow, pluginAloneFlow, tabWholeTurnFlow, takeApartFlow, harnessFlow, manageFlow, arrivalFlow, otherBuildFlow, listDiffersFlow, repoBaseFlow, usageFlow, mcpConnectionsFlow, mcpSigninFlow, mcpSigninPiOpenCodeFlow, firstSetupFlow, skillFileFlow, crashFlow],
 ];
 // crashFlow needs a home the app writes, and a round to kill in.
