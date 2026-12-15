@@ -24,7 +24,7 @@ import { SAFE_NAME, compareVersions, githubRepo, isCommitHash, isFolder, isHttps
 
 /** Names the tools accept (values.ts holds it, so the page can check a skill's name too). */
 export { DIRECTORY, SAFE_NAME };
-import { toolNames } from './words.ts';
+import { toolNames, XCODE_LICENSE_PROBLEM, XCODE_TOOLS_PROBLEM } from './words.ts';
 import type { ActionReport, Catalog, CatalogPlugin, DesktopApp, Components, HarnessId, InstallState, NativeRun, PartKind, PluginContents, SkillOff, ThroughPlugin } from './types.ts';
 
 // ---------- Shapes ----------
@@ -221,15 +221,35 @@ const git = (args: string[], timeoutMs: number, options: RunOptions = {}) =>
 export const runGit = (args: string[], timeoutMs = 60_000, options: RunOptions = {}) => git(args, timeoutMs, options);
 
 /** What a Git source said when asked for access: ok, or one MKT-05 class with words a person can act on. */
-export type AccessResult = { state: 'ok' } | { state: 'sign-in' | 'no-access' | 'unknown-host' | 'passphrase' | 'network' | 'git-missing' | 'unclassified'; message: string };
+export type AccessResult = { state: 'ok' } | { state: 'sign-in' | 'no-access' | 'unknown-host' | 'passphrase' | 'network' | 'git-missing' | 'xcode-license' | 'xcode-tools' | 'unclassified'; message: string };
+/** Local Git setup failures that block any Git operation before a remote is even reached (missing Git, Xcode license, missing/invalid Apple developer tools). */
+export type GitSetupFailure = { state: 'git-missing' | 'xcode-license' | 'xcode-tools'; message: string };
 
 /** Why a Git command failed, in classes a person can act on (MKT-05). Where the server's answer fits more than one cause, the message names each. */
 /** Git's words, without what it quotes (an address, a path): a port or folder there such as 40123 is no HTTP status. */
 const gitSaid = (output: string) => output.toLowerCase().replace(/'[^'\n]*'/g, "''");
+/** Output lines without Git's `remote:` prefix, keeping local Git and macOS developer-tool shim output separate from remote-prefixed progress lines. */
+const localGitLines = (output: string) => output.split('\n').filter(line => !/^\s*remote:/i.test(line)).join('\n');
+const XCODE_LICENSE = /have not agreed to the xcode\b[^\n]*\blicense|agreeing to the xcode(?:\/ios)? license requires admin privileges/;
+const XCODE_LICENSE_CMD = /(?:please\s+(?:re-)?run\s+['"“‘`]?sudo\s+xcodebuild\s+-license['"”’`]?|\bxcode(?:\/ios)?\b[^\n]*\blicense\b[^\n]*\bsudo\s+xcodebuild\s+-license\b)/;
+const XCODE_TOOLS = /\bxcrun:\s*error:\s*(?:invalid active developer path|active developer path\b[^\n]*does not exist|unable to find utility\b)|\bxcode-select:\s*(?:note:\s*no developer tools were found|error:\s*tool\b[^\n]*requires xcode)/;
+
+/**
+ * Local Git setup failure (missing Git, macOS Xcode license block, or missing/invalid Apple developer tools), checked ahead of
+ * command-specific fallbacks (merge conflict, invalid branch name, missing commit/folder) so a blocked shim is never misreported.
+ */
+export function gitSetupFailure(code: number | 'timeout' | 'missing', output: string, place = 'marketplace'): GitSetupFailure | undefined {
+  if (code === 'missing') return { state: 'git-missing', message: `Git is not installed, so this ${place} cannot be read. Install Git, then try again.` };
+  const local = localGitLines(output), said = gitSaid(local);
+  if (XCODE_LICENSE.test(said) || XCODE_LICENSE_CMD.test(local.toLowerCase())) return { state: 'xcode-license', message: XCODE_LICENSE_PROBLEM };
+  if (XCODE_TOOLS.test(said)) return { state: 'xcode-tools', message: XCODE_TOOLS_PROBLEM };
+  return undefined;
+}
 
 export function gitFailure(code: number | 'timeout' | 'missing', output: string, place = 'marketplace'): Exclude<AccessResult, { state: 'ok' }> {
+  const setup = gitSetupFailure(code, output, place);
+  if (setup) return setup;
   const text = gitSaid(output);
-  if (code === 'missing') return { state: 'git-missing', message: `Git is not installed, so this ${place} cannot be read. Install Git, then try again.` };
   if (code === 'timeout' || /could not resolve host|timed out|connection refused|could not connect to server|network is unreachable|no route to host|failed to connect/.test(text)) return { state: 'network', message: `Can’t reach the ${place}. Check your connection; a company ${place} may need its network or VPN.` };
   if (/host key verification failed/.test(text)) return { state: 'unknown-host', message: 'This SSH host is not known on this computer yet. Connect to it once in a terminal (for example `ssh -T git@host`) and compare its fingerprint; Central Knot never changes known_hosts.' };
   if (/passphrase/.test(text)) return { state: 'passphrase', message: 'Your SSH key needs its passphrase. Add it to your SSH agent, then try again.' };
@@ -260,6 +280,8 @@ export function checkAccess(context: PluginContext, source: string): Promise<Acc
 
 /** Why a push failed: the repo moved on, or this account can't write there; anything else as whyGitFailed says. */
 export function whyPushFailed(code: number | 'timeout' | 'missing', output: string, place = 'repo'): string {
+  const setup = gitSetupFailure(code, output, place);
+  if (setup) return setup.message;
   const text = gitSaid(output);
   // Refusals first: a protected branch also says "rejected", and pulling again would not help.
   if (/read-only|\b403\b|denied|not allowed|protected branch|pre-receive hook declined/.test(text)) return `The ${place} did not accept the push: your account may only be able to read it, or the branch is protected. Nothing changed here.`;
@@ -321,7 +343,7 @@ async function cloneInto(context: PluginContext, url: string, target: string, { 
   if (sha) {
     const fetched = await git(['-C', stage, 'fetch', '--depth', '1', '--quiet', 'origin', sha], timeoutMs);
     const checked = fetched.code === 0 ? await git(['-C', stage, 'checkout', '--quiet', '--detach', 'FETCH_HEAD'], timeoutMs) : fetched;
-    if (checked.code !== 0) { await rm(stage, { recursive: true, force: true }); return `The commit it names (${sha.slice(0, 12)}) could not be read.`; }
+    if (checked.code !== 0) { await rm(stage, { recursive: true, force: true }); return gitSetupFailure(checked.code, checked.output, place)?.message ?? `The commit it names (${sha.slice(0, 12)}) could not be read.`; }
   }
   const refused = check ? await check(stage) : undefined;
   if (refused) { await rm(stage, { recursive: true, force: true }); return refused; }
@@ -1339,6 +1361,9 @@ export async function addMarketplace(context: PluginContext, catalog: Catalog, t
   const add = await native(context, tool, ['plugin', 'marketplace', 'add', catalog.source]);
   // Only the tool's own record counts: a command that said it worked and listed nothing did not add it.
   if (add.ok && (await registeredSource(context, tool, catalog.name))) return { outcome: 'added', message: `Added to ${name}’s own plugin list.`, runs: [add] };
+  // Check transient macOS Git/Xcode setup failures before caching a tool refusal, so a blocked shim never poisons refusals.
+  const setup = !add.ok ? gitSetupFailure(1, add.output, 'marketplace') : undefined;
+  if (setup) return { outcome: 'failed', message: `${setup.message} Nothing was added to ${name}.`, runs: [add] };
   // The tool itself refused the marketplace: its own words name the marketplace's file, so it read the marketplace and said no
   // ("Invalid marketplace.json"). Kept, so no later click runs it again (refusedBy). Any other failure (no network, a timeout) is
   // said as it was, and tried again at the next click.
@@ -1373,7 +1398,8 @@ export async function install(context: PluginContext, catalog: Catalog, plugin: 
   const known = registered && tool === 'claude-cli' ? record((await recordJson(context, join(configRootOf(context, tool), 'plugins/known_marketplaces.json')))?.[catalog.name]) : undefined;
   const where = text(known?.installLocation);
   const copy = where && !sameSource(where, catalog.source) ? await folderCatalog(context, where) : undefined;
-  return { tool, outcome: 'failed', ...(copy && !copy.problem && copy.name === catalog.name && !copy.plugins.some(candidate => candidate.name === plugin) ? { staleMarketplace: true as const } : {}), message: `Not installed. ${lastLines(installed.output)}`.trim(), runs };
+  const setup = !installed.ok ? gitSetupFailure(1, installed.output, 'marketplace') : undefined;
+  return { tool, outcome: 'failed', ...(copy && !copy.problem && copy.name === catalog.name && !copy.plugins.some(candidate => candidate.name === plugin) ? { staleMarketplace: true as const } : {}), message: `Not installed. ${setup ? setup.message : lastLines(installed.output)}`.trim(), runs };
 }
 
 /**
@@ -1448,18 +1474,22 @@ async function ownUpdate(context: PluginContext, catalog: Catalog, plugin: strin
   if (catalog.kind === 'git' && (await registeredSource(context, tool, catalog.name))) {
     const refresh = await native(context, tool, ['plugin', 'marketplace', tool === 'codex-cli' ? 'upgrade' : 'update', catalog.name]);
     runs.push(refresh);
-    if (!refresh.ok) return { tool, outcome: 'failed', message: `Could not refresh ${name}’s copy of the marketplace, so nothing was updated. ${lastLines(refresh.output)}`.trim(), runs };
+    if (!refresh.ok) {
+      const setup = gitSetupFailure(1, refresh.output, 'marketplace');
+      return { tool, outcome: 'failed', message: `Could not refresh ${name}’s copy of the marketplace, so nothing was updated. ${setup ? setup.message : lastLines(refresh.output)}`.trim(), runs };
+    }
   }
   const id = `${plugin}@${catalog.name}`;
   const args = { 'claude-cli': ['plugin', 'update', id, '--scope', 'user'], 'copilot-cli': ['plugin', 'update', id], 'codex-cli': ['plugin', 'add', id, '--json'] }[tool];
   const updated = await native(context, tool, args);
   runs.push(updated);
+  const updatedSaid = (!updated.ok ? gitSetupFailure(1, updated.output, 'marketplace')?.message : undefined) ?? lastLines(updated.output);
   const after = await installState(context, tool, catalog.name, plugin);
-  if (after.state !== 'installed') return { tool, outcome: 'failed', message: `It is no longer installed in ${name}. ${lastLines(updated.output)}`.trim(), runs };
-  if (contentOnly) return contentUpdate(context, catalog, plugin, tool, differs!, runs, lastLines(updated.output), { reinstall, stillOff });
+  if (after.state !== 'installed') return { tool, outcome: 'failed', message: `It is no longer installed in ${name}. ${updatedSaid}`.trim(), runs };
+  if (contentOnly) return contentUpdate(context, catalog, plugin, tool, differs!, runs, updatedSaid, { reinstall, stillOff });
   const moved = after.version !== before.version || after.path !== before.path;
   if (moved && (current(after.version) || !offered)) return { tool, outcome: 'updated', changed: true, version: after.version, ...withNext(context, tool, await installedReloads(context, tool, catalog.name, plugin, true), `Updated${after.version ? ` to ${after.version}` : ''}.`, stillOff), runs };
-  return { tool, outcome: 'failed', message: `Still ${after.version ?? 'the earlier copy'} in ${name}${offered ? `; the marketplace has ${offered}` : ''}. ${lastLines(updated.output)}`.trim(), runs };
+  return { tool, outcome: 'failed', message: `Still ${after.version ?? 'the earlier copy'} in ${name}${offered ? `; the marketplace has ${offered}` : ''}. ${updatedSaid}`.trim(), runs };
 }
 
 /**
@@ -1484,9 +1514,10 @@ async function contentUpdate(context: PluginContext, catalog: Catalog, plugin: s
   if ((await installState(context, tool, catalog.name, plugin)).state === 'installed') return { tool, outcome: 'failed', message: `Still differs from the marketplace’s copy in ${name}, and it couldn’t be reinstalled: ${lastLines(removed.output) || said}`.trim(), runs };
   const added = await native(context, tool, installArgs(tool, id));
   runs.push(added);
-  if ((await installState(context, tool, catalog.name, plugin)).state !== 'installed') return { tool, outcome: 'failed', message: `Uninstalled from ${name} to reinstall it, but it isn’t installed again. Install it again from this page. ${lastLines(added.output)}`.trim(), runs };
+  const addedSaid = (!added.ok ? gitSetupFailure(1, added.output, 'marketplace')?.message : undefined) ?? lastLines(added.output);
+  if ((await installState(context, tool, catalog.name, plugin)).state !== 'installed') return { tool, outcome: 'failed', message: `Uninstalled from ${name} to reinstall it, but it isn’t installed again. Install it again from this page. ${addedSaid}`.trim(), runs };
   if (!(await differs())) return done('reinstall');
-  return { tool, outcome: 'failed', message: `Reinstalled, but ${name}’s copy still differs from the marketplace’s. ${lastLines(added.output)}`.trim(), runs };
+  return { tool, outcome: 'failed', message: `Reinstalled, but ${name}’s copy still differs from the marketplace’s. ${addedSaid}`.trim(), runs };
 }
 
 /** Uninstalls through the tool's own command and reads its record again. The marketplace stays added there. */

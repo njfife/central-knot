@@ -48,7 +48,7 @@ import type { PluginEntry } from './pluginrecord.ts';
 import { readInTurn, readInto, type Read } from './reads.ts';
 import type { HarnessId, InstalledPlugin, MarketplaceView, PartKind, PartRef, PluginDetail, PluginScope, PluginTurn, PluginTurnResult, PluginView, PluginsView, TakeApartConfirm, YourName } from './types.ts';
 import { sameSource } from './values.ts';
-import { andList, toolNames } from './words.ts';
+import { andList, isGitSetupProblem, toolNames } from './words.ts';
 
 const api = () => window.centralKnot;
 
@@ -74,6 +74,7 @@ const startNav = (): { source?: string; tab: MarketTab; plugin?: string; find: s
 
 const runs = new Map<RunPlace, LastRun>();
 const problems = new Map<RunPlace, string>();
+const retryAdds = new Map<RunPlace, string>();
 
 /** The single open inline parts fold on the marketplaces list (pluginspage.ts), with button ids to restore focus on Escape. */
 export interface PluginFold {
@@ -147,7 +148,7 @@ export function resetMarket(): void {
   viewLocal = false;
   clickedLast = undefined;
   results = [];
-  resetPageData(market.read); runs.clear(); problems.clear(); market.working = undefined; market.addOpen = false; market.asking = undefined; market.fold = undefined; market.select = undefined;
+  resetPageData(market.read); runs.clear(); problems.clear(); retryAdds.clear(); market.working = undefined; market.addOpen = false; market.asking = undefined; market.fold = undefined; market.select = undefined;
   market.readmes.clear(); forgetDetails(); market.opened.clear(); market.nav = startNav();
   market.installed = false; market.installedFind = ''; market.skillResult = undefined; market.scope = undefined; market.review = undefined;
 }
@@ -205,6 +206,7 @@ const showsPluginsResult = (place?: RunPlace) => {
   return place !== undefined ? here === place : !!here;
 };
 const setProblem = (text: string | undefined, place: RunPlace = placeNow()) => {
+  retryAdds.delete(place);
   if (text) problems.set(place, text);
   else problems.delete(place);
 };
@@ -212,6 +214,8 @@ const setRun = (run: LastRun | undefined, place: RunPlace = run?.place ?? placeN
   if (run) runs.set(place, { ...run, place });
   else runs.delete(place);
 };
+/** The marketplace source whose failed Add can be retried in place (e.g. after accepting the Xcode license). */
+export const retryAddSource = (place: RunPlace = placeNow()): string | undefined => retryAdds.get(place);
 
 const outcomeAtPlace = (outcome: Outcome | undefined): boolean => !!outcome && !!pluginsResultPlace() && outcomeOnPage(outcome);
 
@@ -507,7 +511,12 @@ export async function readPlugins(fresh = false, readId?: number, local = false)
     viewLocal = local;
     // Refresh all reads every README and every plugin's files again, and tries again those that couldn't be read (see
     // markDetailsStale); a folder marketplace is read from disk every time, so its README may have changed.
-    if (fresh) { market.readmes.clear(); forgetDetails(); }
+    if (fresh) {
+      market.readmes.clear(); forgetDetails();
+      if (market.view?.marketplaces.some(entry => entry.kind === 'git' && !entry.problem)) {
+        for (const [place, text] of [...problems]) if (isGitSetupProblem(text)) setProblem(undefined, place);
+      }
+    }
     else for (const entry of market.view?.marketplaces ?? []) if (entry.kind === 'folder') market.readmes.delete(entry.source);
     if (!local) settleView();
   }
@@ -548,6 +557,8 @@ export const addMarketplace = (source: string) => {
   return act('adding', async () => {
     const result = await api().addMarketplace(source);
     setProblem(result.problem, place);
+    if (result.problem && result.retryable) retryAdds.set(place, source);
+    else retryAdds.delete(place);
     if (result.problem) { showView(result.view); announce(result.problem); return; }
     const added = result.view?.marketplaces.find(entry => entry.source === result.source);
     market.draftSource = '';
@@ -1376,7 +1387,7 @@ export const overRun = (outcome: Outcome | undefined): boolean => outcomeAtPlace
 /** Whether `outcome` renders in the header in place of `market.lastRun` (shared by pluginspage.ts and pluginparts.ts). */
 export const outcomeReplacesRun = (outcome: Outcome | undefined): boolean =>
   overRun(outcome) && (!outcome!.act || !!outcome!.rows?.length || !!outcome!.band);
-const clearRun = (place: RunPlace = placeNow()) => { runs.delete(place); problems.delete(place); };
+const clearRun = (place: RunPlace = placeNow()) => { runs.delete(place); problems.delete(place); retryAdds.delete(place); };
 /** Whether `place`'s run is said in the header with no problem line and no notes: the one that goes when he leaves it or reads again. */
 const cleanInHeader = (place: RunPlace): boolean => {
   const last = runs.get(place);
