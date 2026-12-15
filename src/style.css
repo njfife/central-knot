@@ -2664,9 +2664,11 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
  */
 .session-strip { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; }
 /* Dedicated hooks page (.hooks-page) and instruction card head folds (.hooks-fold): scoped so pluginpage.ts stays unchanged. */
-.hooks-page .hooks-top { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.hooks-page .hooks-head { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; min-width: 0; }
+.hooks-page .hooks-scope { margin: 0; min-width: 0; max-width: min(var(--measure), 100%); font-size: 12.5px; line-height: 1.5; color: var(--ink); overflow-wrap: anywhere; text-wrap: pretty; }
+.hooks-page .hooks-top { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; max-width: 100%; }
 .hooks-page .hooks-top > .empty { flex: 0 1 auto; min-height: 0; display: inline; padding: 0; text-align: left; color: var(--ink-soft); }
-.hooks-page > #hooks-scroll > .empty { min-height: 0; align-items: flex-start; justify-content: flex-start; padding: 0; text-align: left; color: var(--ink-soft); }
+.hooks-page .hooks-head > .empty, .hooks-page > #hooks-scroll > .empty { min-height: 0; align-items: flex-start; justify-content: flex-start; padding: 0; text-align: left; color: var(--ink-soft); }
 .hooks-page > #hooks-scroll > .session-strip.card { padding: 14px 16px; border-radius: 12px; gap: 8px; }
 .hooks-page .hooks-card-head { display: flex; flex-direction: column; gap: 4px; }
 .hooks-page .hooks-card-title { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }

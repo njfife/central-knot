@@ -284,3 +284,31 @@ test('the fold says what a tool’s hooks are, and HOOK_RUN_WARN_NAMED names the
   assert.deepEqual((hookFoldLabel as any)('claude-cli', one, {}, true), { text: '1 hook can also add text', warn: 'some couldn’t be read' });
   assert.deepEqual((hookFoldLabel as any)('claude-cli', undefined, {}, true), { warn: 'Hooks couldn’t be read' });
 });
+
+test('HOOKS_PAGE_SCOPE matches actual supported tools, text events, command-launch filter and Antigravity exclusion', async () => {
+  const { hookTools } = await import('../src/presence.ts');
+  const { addsText, ignoresText, isTextEvent } = await import('../src/pluginoutcomes.ts');
+  const { toolNames } = await import('../src/words.ts');
+  const scope = sessionHooks.HOOKS_PAGE_SCOPE;
+  // Supported tools in hookTools vs excluded Antigravity.
+  for (const tool of hookTools) assert.ok(scope.includes(toolNames[tool]), `names supported tool ${tool}`);
+  assert.equal(hookTools.includes('antigravity-cli'), false);
+  assert.deepEqual(await sessionSettings('antigravity-cli', '/nonexistent'), {});
+  assert.match(scope, /Not listed here: .*Antigravity\./);
+  // Claude Code & Codex take start + prompt hooks with commands; Copilot CLI takes start only and ignores prompt hooks.
+  assert.deepEqual(
+    [isTextEvent('claude-cli', 'SessionStart'), isTextEvent('claude-cli', 'UserPromptSubmit'),
+      isTextEvent('codex-cli', 'SessionStart'), isTextEvent('codex-cli', 'UserPromptSubmit'),
+      isTextEvent('copilot-cli', 'sessionStart'), isTextEvent('copilot-cli', 'userPromptSubmitted'),
+      ignoresText('copilot-cli', declared('userPromptSubmitted', './p.sh'))],
+    [true, true, true, true, true, false, true],
+  );
+  assert.deepEqual(
+    [addsText('claude-cli', declared('SessionStart', 'echo hi')), addsText('claude-cli', { declaredIn: '/h.json', event: 'SessionStart', at: 0 }),
+      addsText('claude-cli', declared('PreToolUse', 'echo hi'))],
+    [true, false, false],
+  );
+  assert.match(scope, /session-start and prompt hooks with commands \(Claude Code, Codex\); session-start hooks only \(Copilot CLI\); Pi’s packages and OpenCode’s plugins\./);
+  assert.match(scope, /user settings and enabled plugins/);
+  assert.match(scope, /Your own hooks aren’t copied between tools\./);
+});
