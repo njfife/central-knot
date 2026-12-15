@@ -9091,23 +9091,64 @@ async function sourcesFlow() {
   await a.click('#nav-plugins');
   same('the Plugins page’s title says Plugins', await a.text('.page-title'), 'Plugins');
   const LINK_CARD = `Any link to a repository, branch, folder or file; owner/repo or a git clone address works too. Uses this computer’s git sign-in.${process.platform === 'darwin' ? MAC_GIT_SETUP_CARD : ''}`;
-  const ADD_CARD = 'Each comes into Central Knot Off, in no tool, until you turn it on. Nothing is ever written to the source.';
+  const ADD_CARD = 'New items come into Central Knot Off, in no tool, until you turn them on. Nothing is ever written to the source.';
   const SYNC_CARD = 'Syncs from the link now, and once a day while Automatic sync is on: changed items update unless changed here; removed ones turn off, with Turn it on to put them back.';
   const WAIT_CARD = 'Merge: puts the source’s changes into yours and keeps yours as a version (with Undo), or changes nothing and names what clashes.\nReplace mine: takes the source’s version and keeps yours as a version (with Undo).\nKeep mine: leaves yours current and keeps the source’s as a version (with Undo); waits again only if the source changes further.';
-  const EMPTY_CARD = 'A link that skills, agents and MCP servers are read from. Each arrives Off.';
+  const LEAD_TEXT = 'Reads skills, agents and MCP servers from a Git link without writing to it. New items arrive Off.';
   const NOT_COMING_CARD = 'A whole plugin installs only from a marketplace that lists it.';
+
+  const setRail = async rail => { if ((await a.run(`document.body.classList.contains('rail')`)) !== rail) await a.click('#sidebar-toggle'); };
+  const sourcesShot = async (name, [width, height], theme, rail, ready = async () => {}) => {
+    if (!shots) return;
+    await sizeTo(a, width, height);
+    await setRail(rail);
+    await ready();
+    await a.run(`window.centralKnot.setAppearance(${JSON.stringify(theme)})`);
+    await wait(80);
+    await a.shot(name);
+    await a.run(`window.centralKnot.setAppearance('system')`);
+    await wait(80);
+    await fullSize(a);
+  };
 
   await a.click('#nav-sources');
   const emptyPage = await a.text('.page') ?? '';
-  same('the page’s title says Library sources, and the old link paragraph, empty essay and marketplace aside are gone', [
-    await a.text('.page-title'), await a.exists('.repo-aside'), await a.exists('#source-link-below'),
+  same('the page’s title says Library sources, and the old link paragraph, empty essay, empty tooltip and marketplace aside are gone', [
+    await a.text('.page-title'), await a.exists('.repo-aside'), await a.exists('#source-link-below'), await a.exists('#source-empty-info'),
     emptyPage.includes('A marketplace’s link isn’t a library source'), emptyPage.includes('A source is a GitHub or GitLab link'),
     await a.run(`document.querySelector('#source-link')?.getAttribute('aria-describedby')`),
-  ], ['Library sources', false, false, false, false, 'source-link-info-card']);
-  check('the Sources page opens empty, with its field and No sources yet', await a.exists('#source-link') && /No sources yet/.test(emptyPage), emptyPage);
+  ], ['Library sources', false, false, false, false, false, 'source-link-info-card']);
+  check('the Sources page opens empty with visible lead copy, link field and plain No sources yet without requiring a hover',
+    await a.exists('#source-link')
+    && (await a.text('#source-lead'))?.trim() === LEAD_TEXT
+    && (await a.text('#source-empty'))?.trim() === 'No sources yet', emptyPage);
   await checkCard(a, 'source-link-info', LINK_CARD, 'link field info card');
-  await checkCard(a, 'source-empty-info', EMPTY_CARD, 'No sources yet info card');
   same('Library sources submit button reads Preview source', (await a.text('#source-look'))?.trim(), 'Preview source');
+  for (const [label, [width, height], rail] of [
+    ['860×560 open', SMALLEST, false], ['860×560 rail', SMALLEST, true],
+    ['1316×819 open', [1316, 819], false], ['1316×819 rail', [1316, 819], true],
+  ]) {
+    await sizeTo(a, width, height);
+    await setRail(rail);
+    const fit = await a.run(`(() => {
+      const scroll = document.getElementById('sources-scroll'), lead = document.getElementById('source-lead'), empty = document.getElementById('source-empty');
+      const input = document.getElementById('source-link'), look = document.getElementById('source-look');
+      if (!scroll || !lead || !empty || !input || !look) return ['missing empty elements'];
+      const sr = scroll.getBoundingClientRect(), out = [];
+      for (const [name, el] of [['lead', lead], ['empty', empty], ['input', input], ['look', look]]) {
+        const r = el.getBoundingClientRect();
+        if (!el.checkVisibility({ visibilityProperty: true, opacityProperty: true }) || r.width <= 0 || r.height <= 0) out.push(name + ' not visible');
+        if (r.left < sr.left - 1 || r.right > sr.right + 1) out.push(name + ' clips horizontally');
+      }
+      if (scroll.scrollWidth > scroll.clientWidth + 1) out.push('sources-scroll overflows horizontally');
+      return out;
+    })()`);
+    same(`empty Library sources lead and controls fit cleanly at ${label}`, [...fit, ...await a.run(CUT_OFF), ...await a.run(SIDEBAR_CUT)], []);
+  }
+  await sourcesShot('ck15-sources-empty-860-open-light', SMALLEST, 'light', false);
+  await sourcesShot('ck15-sources-empty-860-rail-light', SMALLEST, 'light', true);
+  await sourcesShot('ck15-sources-empty-1316-open-dark', [1316, 819], 'dark', false);
+  await sourcesShot('ck15-sources-empty-1316-rail-dark', [1316, 819], 'dark', true);
   await sizeTo(a, ...SMALLEST);
   await a.run(`window.centralKnot.setAppearance('light')`);
   await wait(80);
@@ -9476,19 +9517,12 @@ async function sourcesFlow() {
     (await a.text('.source-confirm') ?? '').includes('Remove this source? Its skills, agents and MCP servers stay in Central Knot as they are')
     && await a.exists(`#source-${kitId} #source-sync-info-${kitId}`), await a.text('.source-rows'));
   await a.click(`#source-remove-cancel-${id}`);
-  const setRail = async rail => { if ((await a.run(`document.body.classList.contains('rail')`)) !== rail) await a.click('#sidebar-toggle'); };
-  const sourcesShot = async (name, [width, height], theme, rail, ready = async () => {}) => {
-    if (!shots) return;
-    await sizeTo(a, width, height);
-    await setRail(rail);
-    await ready();
-    await a.run(`window.centralKnot.setAppearance(${JSON.stringify(theme)})`);
-    await wait(80);
-    await a.shot(name);
-    await a.run(`window.centralKnot.setAppearance('system')`);
-    await wait(80);
-    await fullSize(a);
-  };
+  same('nonempty Library sources keeps one visible lead in Add a source and hides No sources yet', [
+    await a.run(`document.querySelectorAll('#source-lead').length`),
+    (await a.text('#source-lead'))?.trim(),
+    await a.exists('#source-empty'),
+    await a.exists('#source-empty-info'),
+  ], [1, LEAD_TEXT, false, false]);
   const sourcesSwitchFit = async (label, switchSelectors, { waitingSelector, expectWrap = false } = {}) => {
     for (const rail of [false, true]) {
       await sizeTo(a, ...SMALLEST);
@@ -9552,6 +9586,7 @@ async function sourcesFlow() {
   await sourcesShot('w17-sources-switches-860-open-light', SMALLEST, 'light', false);
   await sourcesShot('w17-sources-switches-860-rail-light', SMALLEST, 'light', true);
   await sourcesShot('w17-sources-switches-1316-dark', [1316, 819], 'dark', false);
+  await sourcesShot('ck15-sources-nonempty-1316-rail-dark', [1316, 819], 'dark', true);
   for (const [w, h] of [[860, 560], [1316, 819]]) {
     await withSidebarOpen(a, w, h, async () => { same(`two sources fit at ${w}×${h} with sidebar open`, await a.run(CUT_OFF), []); });
   }
@@ -28985,6 +29020,49 @@ esac
       'Can’t be run here', '“See what it adds” works only on this computer’s home. This lists session-start and prompt hooks, not URL, MCP, project or organisation. Pi’s packages and OpenCode’s plugins are listed because they can add text too. Copilot CLI ignores what prompt hooks print.',
       false,
       '', 'Codex runs a hook only after you trust it in its /hooks command.', [['release-helper', [['When a session starts or when a session resumes', 'node "${PLUGIN_ROOT}/hooks/remind.mjs" --days 2'], ['When a session starts or when a session resumes', long]], []]]]);
+  same('Instruction hooks explains what it affects and its supported scope visibly on the page with no hover needed',
+    await a.text('#hooks-scope'),
+    'Shows what else can add text to managed tools’ sessions from user settings and enabled plugins: session-start and prompt hooks with commands (Claude Code, Codex); session-start hooks only (Copilot CLI); Pi’s packages and OpenCode’s plugins. Not listed here: project, organisation, URL or MCP hooks, other events or Antigravity. Your own hooks aren’t copied between tools.');
+  for (const [width, height, rail, themes] of [
+    [860, 560, true, ['light', 'dark']],
+    [860, 560, false, ['light', 'dark']],
+    [1280, 800, false, ['light']],
+    [1316, 819, false, ['light', 'dark']],
+    [1316, 819, true, ['light']],
+    [1728, 1117, false, ['light']],
+    [2560, 1440, false, ['light']],
+  ]) {
+    await sizeTo(a, width, height);
+    const railed = await a.run(`document.body.classList.contains('rail') || document.querySelector('#sidebar')?.getBoundingClientRect().width < 100`);
+    if (railed !== rail) await a.click('#sidebar-toggle');
+    for (const theme of themes) {
+      await a.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: theme }] });
+      await a.run(`document.getElementById('hooks-scroll')?.scrollTo(0, 0)`);
+      await steady();
+      const scopeFit = await a.run(`(() => {
+        const sc = document.getElementById('hooks-scroll'), head = document.getElementById('hooks-head'), scope = document.getElementById('hooks-scope');
+        const main = document.getElementById('main'), firstCard = document.querySelector('#hooks-scroll > .session-strip.card');
+        if (!sc || !head || !scope || !main || !firstCard) return null;
+        const parseRgb = s => { const m = s.match(/rgba?\\((\\d+),\\s*(\\d+),\\s*(\\d+)/); return m ? [+m[1], +m[2], +m[3]] : null; };
+        const lum = ([r, g, b]) => { const f = v => { const c = v / 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b); };
+        const ratio = (fg, bg) => { const a = lum(fg), b = lum(bg); return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05); };
+        const st = getComputedStyle(scope);
+        const bg = parseRgb(getComputedStyle(main).backgroundColor), fg = parseRgb(st.color);
+        const sr = sc.getBoundingClientRect(), hr = head.getBoundingClientRect(), br = scope.getBoundingClientRect(), cr = firstCard.getBoundingClientRect();
+        return {
+          visible: br.height > 0 && br.width > 0 && st.display !== 'none' && st.visibility === 'visible' && parseFloat(st.opacity) === 1 && !scope.closest('[role="tooltip"], .info-card'),
+          noX: sc.scrollWidth <= sc.clientWidth + 1 && scope.scrollWidth <= scope.clientWidth + 1,
+          inside: br.left >= sr.left - 1 && br.right <= sr.right + 1 && br.top >= sr.top - 1 && br.bottom <= sr.bottom + 1 && hr.bottom <= cr.top + 1,
+          contrastOk: !!bg && !!fg && ratio(fg, bg) >= 4.5,
+        };
+      })()`);
+      same(`Instruction hooks visible scope at ${width}×${height}${rail ? ' (rail)' : ''} (${theme}): visible without hover, fits cleanly, AA contrast, zero CUT_OFF`,
+        [scopeFit, await a.run(CUT_OFF)], [{ visible: true, noX: true, inside: true, contrastOk: true }, []]);
+      if (shots) await a.shot(`hooks-scope-custom-${width}x${height}${rail ? '-rail' : ''}-${theme}`);
+    }
+  }
+  await a.send('Emulation.setEmulatedMedia', { features: [] });
+  await fullSize(a);
   same('Pi’s and OpenCode’s cards put the settings path once under the head and use View entry on named packages/plugins',
     [await a.text('#session-pi-cli .tool-title'), await names('pi-cli'), await a.text('#session-pi-cli .session-in'),
       await a.run(`document.querySelectorAll('#session-pi-cli .session-in').length`),
@@ -29780,6 +29858,27 @@ async function hookRunFlow() {
   same('Codex card draws its (?) with its trust note, and page (?) ends with Copilot CLI’s prompt-hook note',
     [await a.text('#session-hooks-info-codex-cli-card'), await a.text('#hooks-info-card')],
     [codexRunCard, `${helpCardText} Copilot CLI ignores what prompt hooks print.`]);
+  same('runnable Instruction hooks shows visible #hooks-scope above #hooks-run-warn with no hover needed',
+    await a.text('#hooks-scope'),
+    'Shows what else can add text to managed tools’ sessions from user settings and enabled plugins: session-start and prompt hooks with commands (Claude Code, Codex); session-start hooks only (Copilot CLI); Pi’s packages and OpenCode’s plugins. Not listed here: project, organisation, URL or MCP hooks, other events or Antigravity. Your own hooks aren’t copied between tools.');
+  for (const [width, height] of [[860, 560], [1316, 819]]) {
+    await sizeTo(a, width, height);
+    if (await a.run(`document.body.classList.contains('rail')`)) await a.click('#sidebar-toggle');
+    await a.run(`document.getElementById('hooks-scroll')?.scrollTo(0, 0)`);
+    await steady();
+    same(`runnable Instruction hooks top (visible scope + run warning + (?)) fits at ${width}×${height} with sidebar open and zero CUT_OFF`,
+      [await a.run(`(() => { const sc = document.getElementById('hooks-scroll'), scope = document.getElementById('hooks-scope'), warn = document.getElementById('hooks-run-warn'), info = document.getElementById('hooks-info'); if (!sc || !scope || !warn || !info) return false; const st = getComputedStyle(scope), wst = getComputedStyle(warn), sr = sc.getBoundingClientRect(), br = scope.getBoundingClientRect(), wr = warn.getBoundingClientRect(), ir = info.getBoundingClientRect(); return br.height > 0 && st.visibility === 'visible' && parseFloat(st.opacity) === 1 && wr.height > 0 && wst.visibility === 'visible' && ir.height > 0 && ir.width > 0 && br.top >= sr.top - 1 && br.bottom <= wr.top + 1 && wr.right <= sr.right + 1 && ir.right <= sr.right + 1 && sc.scrollWidth <= sc.clientWidth + 1; })()`),
+        await a.run(CUT_OFF)], [true, []]);
+    if (shots) {
+      for (const scheme of ['light', 'dark']) {
+        await a.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: scheme }] });
+        await steady();
+        await a.shot(`hooks-scope-runnable-${width}x${height}-${scheme}`);
+      }
+      await a.send('Emulation.setEmulatedMedia', { features: [] });
+    }
+  }
+  await fullSize(a);
   const helpInfo = await a.run(`(() => {
     const perCard = [...document.querySelectorAll('.session-strip')].map(s => s.querySelectorAll('.info-mark').length);
     const ids = [...document.querySelectorAll('#hooks-scroll .info-mark')].map(m => m.id);
@@ -29809,6 +29908,7 @@ async function hookRunFlow() {
   if (shots) {
     await sizeTo(a, 1316, 820);
     if (await a.run(`document.body.classList.contains('rail')`)) await a.click('#sidebar-toggle');
+    await a.run(`document.getElementById('hooks-scroll')?.scrollTo(0, 0)`);
     await steady();
     await a.click('#hooks-info');
     await steady();
@@ -30257,6 +30357,17 @@ async function hookRunFlow() {
   await wait(3300);
   same('Practice copy has no Run it and drops late result from previous home',
     [await a.run(`document.querySelectorAll('button[data-hook-run]').length`), await a.run(`document.querySelectorAll('.hook-run').length`)], [0, 0]);
+  for (const [width, height] of [[860, 560], [1316, 819]]) {
+    await sizeTo(a, width, height);
+    if (await a.run(`document.body.classList.contains('rail')`)) await a.click('#sidebar-toggle');
+    await a.run(`document.getElementById('hooks-scroll')?.scrollTo(0, 0)`);
+    await steady();
+    same(`no-hooks Practice copy keeps visible #hooks-scope above the empty line and secondary (?) at ${width}×${height} with zero CUT_OFF`,
+      [await a.run(`(() => { const sc = document.getElementById('hooks-scroll'), scope = document.getElementById('hooks-scope'), empty = document.querySelector('#hooks-head .empty'), info = document.getElementById('hooks-info'); if (!sc || !scope || !empty || !info) return false; const st = getComputedStyle(scope), sr = sc.getBoundingClientRect(), br = scope.getBoundingClientRect(), er = empty.getBoundingClientRect(), ir = info.getBoundingClientRect(); return br.height > 0 && st.visibility === 'visible' && parseFloat(st.opacity) === 1 && ir.height > 0 && ir.width > 0 && br.top >= sr.top - 1 && br.bottom <= er.top + 1 && ir.right <= sr.right + 1 && sc.scrollWidth <= sc.clientWidth + 1; })()`),
+        await a.run(CUT_OFF)], [true, []]);
+    if (shots) await a.shot(`hooks-scope-empty-${width}x${height}-light`);
+  }
+  await fullSize(a);
 
   // Switch back to actual home: two-lines.sh and prompt hook dup.sh kept results are in the card on first draw; editing on disk refuses Collect again.
   await a.click('#home-actual');

@@ -941,7 +941,7 @@ test('Look says Comes in, Off once, places Add’s (?) directly after Add and be
     assert.equal(textOf(findNode(preview, el => el.classList.contains('source-name-state'))), 'Comes in, Off');
     assert.equal(findNode(preview, el => el.classList.contains('source-note')), undefined, 'Look preview has no standing .source-note');
     assert.equal(findById(preview, 'source-add')?.attrs['aria-describedby'], 'source-add-info-card');
-    assert.equal(textOf(findById(preview, 'source-add-info-card')), 'Each comes into Central Knot Off, in no tool, until you turn it on. Nothing is ever written to the source.');
+    assert.equal(textOf(findById(preview, 'source-add-info-card')), 'New items come into Central Knot Off, in no tool, until you turn them on. Nothing is ever written to the source.');
     const actions = findNode(preview, el => el.classList.contains('source-preview-actions'));
     assert.equal('data-info-block' in actions!.attrs, true);
     const actionIds = allNodes(actions, el => el.tag === 'button' && !!el.attrs.id).map(el => el.attrs.id);
@@ -1629,4 +1629,50 @@ test('Library sources CSS keeps synced item switches inline in a top-aligned two
     'synced switch rows use a top-aligned two-column grid');
   assert.match(css, /\.source-name-state:has\(>\s*\.switch\)\s*\{[^}]*justify-self:\s*end[^}]*white-space:\s*nowrap/,
     'switch state stays flush-right and single-line');
+});
+
+test('Library sources states what a source does and that new items arrive Off visibly without hover in empty, nonempty and read-only states', async () => {
+  const box = await sandbox();
+  try {
+    await openOnBox(box);
+    const addSection = findNode(rendered, el => el.classList.contains('source-add'));
+    const lead = findById(addSection, 'source-lead');
+    const empty = findById(rendered, 'source-empty');
+    assert.ok(lead, 'visible lead renders inside Add a source');
+    assert.equal(textOf(lead), 'Reads skills, agents and MCP servers from a Git link without writing to it. New items arrive Off.');
+    assert.ok(empty, 'empty state renders #source-empty');
+    assert.equal(textOf(empty), 'No sources yet');
+    assert.equal('data-info-block' in empty!.attrs, false, 'empty state has no leftover data-info-block');
+    assert.equal(findById(rendered, 'source-empty-info'), undefined, 'empty state does not hide the explanation in a (?) tooltip');
+    assert.equal(findById(rendered, 'source-link')?.attrs['aria-describedby'], 'source-link-info-card');
+
+    // Nonempty state keeps the single visible lead in Add a source without duplicating it on source rows, and hides #source-empty.
+    const item: SourceName = { kind: 'skill', key: 'deslop', name: 'deslop', state: 'nothing', on: false, there: { folder: '', folderName: 'skill-deslop', files: ['SKILL.md'] } };
+    sources.view = { kinds: ['skill', 'agent', 'mcp'], access: { allowed: true, reason: '' }, sources: [sourceViewOf('s1', 'https://github.com/team/deslop', [item])] };
+    draw();
+    assert.equal(allNodes(rendered, el => el.attrs.id === 'source-lead').length, 1, 'nonempty state keeps one visible lead');
+    assert.equal(textOf(findById(rendered, 'source-lead')), 'Reads skills, agents and MCP servers from a Git link without writing to it. New items arrive Off.');
+    assert.equal(findById(rendered, 'source-empty'), undefined, 'nonempty state hides #source-empty');
+    assert.doesNotMatch(textOf(findById(rendered, 'source-s1')), /New items arrive Off/, 'source row does not repeat the page lead');
+
+    // Read-only home keeps the visible lead accurate while disabling input controls.
+    sources.view = { kinds: ['skill', 'agent', 'mcp'], access: { allowed: false, reason: 'Preview only.' }, sources: [] };
+    draw();
+    assert.equal(textOf(findById(rendered, 'source-lead')), 'Reads skills, agents and MCP servers from a Git link without writing to it. New items arrive Off.');
+    assert.equal('disabled' in findById(rendered, 'source-link')!.attrs, true);
+
+    // Lead adapts dynamically to view.kinds and handles an empty kinds list without broken grammar.
+    sources.view = { kinds: ['skill'], access: { allowed: true, reason: '' }, sources: [] };
+    draw();
+    assert.equal(textOf(findById(rendered, 'source-lead')), 'Reads skills from a Git link without writing to it. New items arrive Off.');
+    sources.view = { kinds: [], access: { allowed: true, reason: '' }, sources: [] };
+    draw();
+    assert.equal(textOf(findById(rendered, 'source-lead')), 'Reads items from a Git link without writing to it. New items arrive Off.');
+
+    // CSS uses block wrapping prose for .source-lead and .source-empty and bounds .source-actions on narrow widths.
+    const css = await readFile(new URL('../src/style.css', import.meta.url), 'utf8');
+    assert.match(css, /\.source-lead\s*\{[^}]*max-width:\s*var\(--measure\)/, '.source-lead caps reading width with --measure');
+    assert.doesNotMatch(css, /\.source-empty\s*\{[^}]*display:\s*inline-flex/, '.source-empty is no longer inline-flex');
+    assert.match(css, /\.source-actions\s*\{[^}]*max-width:\s*100%/, '.source-actions bounds width for narrow cards');
+  } finally { await box.cleanup(); }
 });

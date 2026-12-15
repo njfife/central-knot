@@ -2672,9 +2672,11 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
  */
 .session-strip { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; }
 /* Dedicated hooks page (.hooks-page) and instruction card head folds (.hooks-fold): scoped so pluginpage.ts stays unchanged. */
-.hooks-page .hooks-top { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.hooks-page .hooks-head { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; min-width: 0; }
+.hooks-page .hooks-scope { margin: 0; min-width: 0; max-width: min(var(--measure), 100%); font-size: 12.5px; line-height: 1.5; color: var(--ink); overflow-wrap: anywhere; text-wrap: pretty; }
+.hooks-page .hooks-top { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; max-width: 100%; }
 .hooks-page .hooks-top > .empty { flex: 0 1 auto; min-height: 0; display: inline; padding: 0; text-align: left; color: var(--ink-soft); }
-.hooks-page > #hooks-scroll > .empty { min-height: 0; align-items: flex-start; justify-content: flex-start; padding: 0; text-align: left; color: var(--ink-soft); }
+.hooks-page .hooks-head > .empty, .hooks-page > #hooks-scroll > .empty { min-height: 0; align-items: flex-start; justify-content: flex-start; padding: 0; text-align: left; color: var(--ink-soft); }
 .hooks-page > #hooks-scroll > .session-strip.card { padding: 14px 16px; border-radius: 12px; gap: 8px; }
 .hooks-page .hooks-card-head { display: flex; flex-direction: column; gap: 4px; }
 .hooks-page .hooks-card-title { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
@@ -3658,13 +3660,15 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .page.sources-page > .bands > .band { padding-right: 16px; }
 .sources-scroll { display: flex; flex-direction: column; gap: 24px; padding: 16px calc(16px + var(--overlay-gutter, 0px)) 24px 16px; }
 .sources-scroll > * { flex: none; }
-.source-empty { display: inline-flex; align-items: center; gap: 4px; max-width: 80ch; margin: 0; font-size: 13px; line-height: 20px; color: var(--ink-soft); }
+.source-empty { max-width: var(--measure); min-width: 0; margin: 0; font-size: 13px; line-height: 20px; color: var(--ink-soft); }
 .source-empty strong { color: var(--ink); font-weight: 600; }
 .source-add { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.source-add-head { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.source-lead { max-width: var(--measure); min-width: 0; margin: 0; font-size: 13px; line-height: 20px; color: var(--ink-soft); text-wrap: pretty; }
 .source-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .source-label-row { display: inline-flex; align-items: center; gap: 4px; }
-.source-field-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.source-field-row .market-add-input { flex: 1 1 auto; width: auto; min-width: 0; }
+.source-field-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
+.source-field-row .market-add-input { flex: 1 1 220px; width: auto; min-width: 0; }
 .source-field-row .btn { flex: none; }
 .source-preview { display: flex; flex-direction: column; gap: 10px; padding: 12px 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); box-shadow: var(--lift); min-width: 0; }
 .source-preview-head, .source-row-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; min-width: 0; }
@@ -3716,7 +3720,7 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .source-row-head { align-items: center; justify-content: space-between; }
 .source-row-title { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
 .source-row-title > svg { flex: none; }
-.source-actions { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; flex: none; }
+.source-actions { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; flex: none; max-width: 100%; }
 .source-sync-wrap { display: inline-flex; align-items: center; gap: 2px; }
 .source-confirm { border: 1px solid var(--line); border-radius: 8px; flex-wrap: wrap; }
 .source-confirm .btn { flex: none; height: 24px; padding: 0 10px; }

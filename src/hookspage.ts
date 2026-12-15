@@ -4,15 +4,16 @@
 // run band beneath them via runUnder), and the closed fold an instruction card carries in its head (hooksFold, drawn by
 // instructionspage.ts instructionCard on Instructions and a tool's Instructions tab). Opening the page reads only (no base
 // recovery, no plugins.json write, no catalog fetch, no hook run); entering loads kept results and Refresh rereads both own
-// hooks and installed plugins' hooks. While the page stays open, a hand edit to a tool's own hooks file can leave its rows
-// stale until Refresh or coming back, and a failed reread keeps the last read with rereadBand.
+// hooks and installed plugins' hooks. The page shows its scope visibly at the top (sessionhooks.ts HOOKS_PAGE_SCOPE)
+// alongside secondary details in its (?) card. While the page stays open, a hand edit to a tool's own hooks file can
+// leave its rows stale until Refresh or coming back, and a failed reread keeps the last read with rereadBand.
 // Not here: what is listed and its words (sessionhooks.ts), what a control runs (hooksourceview.ts, hookrun.ts), the plugin
 // switch (pluginstate.ts turnPlugin), and a plugin's own page (pluginpage.ts sessionHookStrip).
 import { harnessTabShown, rerender, savingOff, shownPath, state } from './app.ts';
 import { button, h, icon, infoMark, pathText, rereadBand } from './dom.ts';
 import { brandMark, outcomeBand, showInFolder } from './matrix.ts';
 import { canRun, hookCantRunReason, hookRow, hookSourceControls, stripCantRunReason } from './hooksourceview.ts';
-import { HOOK_RUN_WARN_NAMED, hookFoldLabel, hooksPageHelp, hookStripCard, hooksTurnedOff, sessionStrip, type SessionGroup, type SessionStrip } from './sessionhooks.ts';
+import { HOOK_RUN_WARN_NAMED, HOOKS_PAGE_SCOPE, hookFoldLabel, hooksPageHelp, hookStripCard, hooksTurnedOff, sessionStrip, type SessionGroup, type SessionStrip } from './sessionhooks.ts';
 import type { LineBox } from './pluginline.ts';
 import { DIRECTORY, FROM_DIRECTORY } from './pluginstatus.ts';
 import { installedImpact } from './pluginswitch.ts';
@@ -186,13 +187,16 @@ function hooksBands(): HTMLElement | null {
   return reread || done || run ? h('div.bands', {}, reread, done, run) : null;
 }
 
+const scopeNote = (): HTMLElement => h('p.hooks-scope', { id: 'hooks-scope' }, HOOKS_PAGE_SCOPE);
+
 /** The dedicated page listing every tool's hooks, packages and plugins that can add text to sessions. */
 export function hooksPage(): HTMLElement {
   const files = state.instructions.data;
   if (!files) {
     return h('div.page.hooks-page', {}, hooksBands(),
       h('div.scroll.cards-scroll', { id: 'hooks-scroll' },
-        h('p.empty', {}, state.instructions.state === 'failed' ? 'Hooks couldn’t be read.' : 'Reading…')));
+        h('div.hooks-head', { id: 'hooks-head' }, scopeNote(),
+          h('p.empty', {}, state.instructions.state === 'failed' ? 'Hooks couldn’t be read.' : 'Reading…'))));
   }
   const items = state.home?.pluginItems ?? [];
   const entries = files.map(file => ({ file, strip: sessionStrip(file.tool, items, file) }));
@@ -205,7 +209,7 @@ export function hooksPage(): HTMLElement {
   const unreadPlugins = state.home?.pluginRecordsUnread ?? [];
   const emptyText = hasExtensions ? 'No hooks, packages or plugins that can add text were found in this home.' : 'No hooks that can add text were found in this home.';
   const helpText = hooksPageHelp(anyRunnable, copilotPromptOnly, hasExtensions);
-  const topSlot = !cards.length && !unreadPlugins.length
+  const topRow = !cards.length && !unreadPlugins.length
     ? h('div.hooks-top', { 'data-info-block': true }, h('p.empty', {}, emptyText),
       infoMark('hooks-info', `About ${kindNouns.hooks.many}`, helpText))
     : anyRunnable
@@ -218,6 +222,7 @@ export function hooksPage(): HTMLElement {
         : h('div.hooks-top', { 'data-info-block': true },
           infoMark('hooks-info', `About ${kindNouns.hooks.many}`, helpText,
             { face: ['What is listed here', icon('circle-question-mark', 14)], look: 'session-cant-cue' }));
+  const topSlot = h('div.hooks-head', { id: 'hooks-head' }, scopeNote(), topRow);
   return h('div.page.hooks-page', {}, hooksBands(),
     h('div.scroll.cards-scroll', { id: 'hooks-scroll' }, topSlot, ...unreadPlugins.map(unreadRecordLine), ...cards.map(({ file, strip }) => {
       const isHooks = strip.kind === 'hooks', off = hooksOff(file), runnable = stripHasRunnable(strip);
