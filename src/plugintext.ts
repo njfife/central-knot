@@ -27,7 +27,7 @@ import { lstat, mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises
 import { dirname, join, posix, relative } from 'node:path';
 import { searchedFile, searchedParts } from './catalogdetail.ts';
 import { plural } from './model.ts';
-import { catalogFolder, eachLimited, gitFailure, parseCatalog, runGit, sameSource, sourceKey, type RunOptions, type RunResult } from './plugins.ts';
+import { catalogFolder, eachLimited, gitFailure, gitSetupFailure, parseCatalog, runGit, sameSource, sourceKey, type RunOptions, type RunResult } from './plugins.ts';
 import { errorCode, writeDurably } from './share.ts';
 import { githubRepo, isFolder, record } from './values.ts';
 import type { CatalogPlugin, PluginContents, PluginTextFailure, PluginTextView } from './types.ts';
@@ -167,7 +167,16 @@ export function stepFailure(
     const message = `${what} exceeded the ${formatByteLimit(limitBytes)} output limit and was cut. Automatic retries will keep hitting this limit unless the command outputs less.`;
     return { step, cause: 'output-limit', reason: message, logText: message, truncated: { what, limitBytes, stream } };
   }
+  let cleaned = stripPackets ? ran.output.split('\n').filter(line => !line.includes('packet:')).join('\n') : ran.output;
+  if (stripRef && stripRef !== 'HEAD') cleaned = cleaned.split(stripRef).join('<ref>');
+  if (ran.reason === 'missing' || ran.code === 'missing') {
+    const fail = gitSetupFailure('missing', '', 'repository')!;
+    return { step, cause: fail.state, reason: fail.message, logText: fail.message };
+  }
   if (ran.reason === 'timeout' || ran.code === 'timeout') {
+    // A macOS developer-tools dialog can hang until timeout while printing xcrun/xcode-select output; preserve that setup diagnosis.
+    const setup = gitSetupFailure('timeout', cleaned, 'repository');
+    if (setup) return { step, cause: setup.state, reason: setup.message, logText: setup.message };
     if (step === 'probe') {
       const fail = gitFailure('timeout', '', 'repository');
       return { step, cause: fail.state, reason: fail.message, logText: fail.message };
@@ -175,14 +184,13 @@ export function stepFailure(
     const message = `Git timed out after ${Math.round(GIT_MS / 1000)} seconds during this step.`;
     return { step, cause: 'timeout', reason: message, logText: message };
   }
-  if (ran.reason === 'missing' || ran.code === 'missing') {
-    const fail = gitFailure('missing', '', 'repository');
-    return { step, cause: fail.state, reason: fail.message, logText: fail.message };
-  }
   if (ran.reason === 'error') {
     const message = ran.spawnError || 'Git could not be started.';
     return { step, cause: 'spawn-error', reason: message, logText: message };
   }
+  // Local Git/Xcode setup blockers take precedence over post-probe ref/folder fallbacks.
+  const setup = gitSetupFailure(ran.code, cleaned, 'repository');
+  if (setup) return { step, cause: setup.state, reason: setup.message, logText: setup.message };
   // After the probe already proved repository access, a missing branch/tag or unadvertised commit must not fall through to "No access, or no repository there".
   if (step === 'tree') {
     if (/couldn't find remote ref\b/i.test(ran.output)) {
@@ -194,8 +202,6 @@ export function stepFailure(
       return { step, cause: 'missing-commit', reason: message, logText: message };
     }
   }
-  let cleaned = stripPackets ? ran.output.split('\n').filter(line => !line.includes('packet:')).join('\n') : ran.output;
-  if (stripRef && stripRef !== 'HEAD') cleaned = cleaned.split(stripRef).join('<ref>');
   const fail = gitFailure(ran.code, cleaned, 'repository');
   return { step, cause: fail.state, reason: fail.message, logText: fail.message };
 }
@@ -392,7 +398,10 @@ async function fetchRepository(fetch: Fetch, stage: string, signal: AbortSignal,
     const laid: Laid[] = [];
     for (const want of fetch.plugins) {
       const listed = await listFolder(git, commit, want, join(dir, 'plugins', String(laid.length)), limits.readBytes, fetch.at);
-      if ('step' in listed) failures.set(want.key, listed); else laid.push(listed);
+      if ('step' in listed) {
+        if (listed.cause === 'git-missing' || listed.cause === 'xcode-license' || listed.cause === 'xcode-tools') throw new StepError(listed);
+        failures.set(want.key, listed);
+      } else laid.push(listed);
     }
     // The manifests and the links first: they name the rest.
     currentStep = 'fetch-files';
@@ -493,14 +502,14 @@ export function logSuccessBatch(entries: SuccessEntry[], log: (line: string) => 
 // ---------- The job ----------
 
 export interface PluginTextJob {
-  /** A home was opened (at launch, or switched to) or the switch turned on: what is under way stops, the listing is asked for again, and a run begins. `fresh` clears waiting backoff timers too. */
+  /** A home was opened (at launch, or switched to) or the switch turned on: what is under way stops, the listing is asked for again, and a run begins. With `fresh`, waiting repositories are tried at once. */
   restart(fresh?: boolean): void;
   /**
    * The marketplaces were listed again (marketplaces.ts look): what is outstanding follows, even in a run under way. `fresh` (a
    * Refresh, the four-hour read): each Git catalog was fetched just before, and a repository that failed is tried again at once.
    */
   listed(listing: Listed, fresh: boolean): void;
-  /** Tries waiting failed reads again now while the switch is on (keeping backoff tries). With `onlyWaiting`, returns early when nothing is waiting or running. */
+  /** Clears backoff waits (keeping each repository’s failure count) and runs immediately while enabled; with `onlyWaiting`, does nothing unless a repository is waiting or a run is active. */
   retry(onlyWaiting?: boolean): void;
   /** Quit, or the switch turned off: git is stopped, with every process it started; what had finished is saved, the count pushed, and then the promise ends. */
   stop(): Promise<void>;
@@ -710,7 +719,7 @@ export function pluginTextJob(host: PluginTextHost): PluginTextJob {
     return [...fetches.values()];
   }
 
-  /** A fetch's result, kept for each plugin still listed with the same `from` as when it was fetched; a failure waits, doubling. */
+  /** A fetch's result, kept for each plugin still listed with the same `from` as when it was fetched; a failure waits, doubling (or retries immediately when superseded by a newer retry/refresh generation). */
   async function keep(fetch: Fetch, got: Fetched, signal: AbortSignal, startedGen: number) {
     if (signal.aborted) return;
     const now = await listing();
@@ -719,7 +728,7 @@ export function pluginTextJob(host: PluginTextHost): PluginTextJob {
     if (!stillWanted.length) return;
     // Only treat this fetch as recovering if the repo itself had failed or one of these specific plugins had failed at this `from`.
     const hadFailed = !!waits.get(fetch.key)?.problem || stillWanted.some(want => failed.get(want.key)?.from === want.from);
-    // Check retryGen AFTER awaiting listing() so a retry() arriving during listing() is never blocked by a stale wait.
+    // Check retryGen AFTER awaiting listing() so a retry()/refresh arriving during listing() is never blocked by a stale wait.
     const supersededRetry = () => startedGen < retryGen;
     const waitMarkets = (plugins: Wanted[]) => new Set([...(waits.get(fetch.key)?.markets ?? []), ...plugins.map(want => sourceKey(want.source))]);
     if ('failure' in got) {
@@ -729,7 +738,7 @@ export function pluginTextJob(host: PluginTextHost): PluginTextJob {
         waits.set(fetch.key, { tries, until, url: fetch.url, at: fetch.at, markets: waitMarkets(stillWanted), problem: got.failure });
         retry = { waitMs: wait, at: until };
       }
-      const tail = retry ? ` Tried again in ${Math.round(retry.waitMs / 60_000)} minutes.` : '';
+      const tail = retry ? ` Tried again in ${Math.round(retry.waitMs / 60_000)} minutes.` : ' Retrying now.';
       host.log(`plugin text: ${fetch.url} at ${fetch.at}: ${got.failure.logText}${tail} ${failureTag({ ...fetch, plugins: stillWanted }, got.failure, retry)}`);
       for (const want of stillWanted) {
         failed.set(want.key, { source: want.source, from: want.from!, fetchKey: fetch.key, url: fetch.url, at: fetch.at, problem: got.failure });
@@ -768,7 +777,7 @@ export function pluginTextJob(host: PluginTextHost): PluginTextJob {
         const lead = status === 'recovered' ? `recovered ${fetch.url}` : fetch.url;
         host.log(`plugin text: ${lead} at ${fetch.at}: read ${succeededPlugins.length} of ${plural(totalHere, 'plugin')}. [ck op=plugin-text status=${status} partial=1 repo=${encodeTag(fetch.url)} ref=${encodeTag(fetch.at)} read=${succeededPlugins.length} of=${totalHere} plugins=${succeededPlugins.map(encodePart).sort().join(',')}]`);
       }
-      const tail = retry ? ` Tried again in ${Math.round(retry.waitMs / 60_000)} minutes.` : '';
+      const tail = retry ? ` Tried again in ${Math.round(retry.waitMs / 60_000)} minutes.` : ' Retrying now.';
       for (const { want, problem } of failedPlugins) {
         host.log(`plugin text: ${fetch.url} at ${fetch.at}: ${want.plugin}: ${problem.logText}${tail} ${failureTag(fetch, problem, retry, want.plugin)}`);
       }
@@ -861,7 +870,13 @@ export function pluginTextJob(host: PluginTextHost): PluginTextJob {
     const next = Math.min(...due);
     if (host.on() && next < Infinity) later = setTimeout(start, Math.min(DAY_MS, Math.max(1000, next - nowMs))).unref();
   }
+  function wakeWaits() {
+    retryGen += 1;
+    for (const wait of waits.values()) wait.until = 0;
+    clearTimeout(later);
+  }
   function start() {
+    clearTimeout(later);
     if (running) { again = true; return; }
     const signal = (cancel = new AbortController()).signal;
     running = run(signal).catch(error => host.log(`plugin text: stopped: ${error instanceof Error ? error.message : String(error)}`))
@@ -870,15 +885,14 @@ export function pluginTextJob(host: PluginTextHost): PluginTextJob {
 
   return {
     restart(fresh = false) {
-      if (fresh) { retryGen++; for (const wait of waits.values()) wait.until = 0; }
-      clearTimeout(later);
+      if (fresh) wakeWaits(); else clearTimeout(later);
       told = undefined;
       lastDone = undefined;
       if (running) { again = true; cancel.abort(); } else start();
     },
     listed(next, fresh) {
       // Refresh: every existing wait is due now; how often each repository failed is kept, so the next wait still doubles.
-      if (fresh) for (const wait of waits.values()) wait.until = 0;
+      if (fresh) wakeWaits();
       const was = told?.said, same = was?.complete === next.complete && was.sources.length === next.sources.length && next.sources.every(source => was.sources.some(other => sameSource(source, other)));
       // The same listing, already read, with no catalog arrived since: nothing new. Told while it is still being read, it is read again.
       if (!fresh && same && told?.done && !catalogArrived()) return;
@@ -887,9 +901,7 @@ export function pluginTextJob(host: PluginTextHost): PluginTextJob {
     },
     retry(onlyWaiting = false) {
       if (!host.on() || (onlyWaiting && !waits.size && !running)) return;
-      retryGen++;
-      for (const wait of waits.values()) wait.until = 0;
-      clearTimeout(later);
+      wakeWaits();
       start();
     },
     stop() { again = false; cancel.abort(); clearTimeout(later); return (running ?? Promise.resolve()).then(() => save()).then(() => show(false)); },

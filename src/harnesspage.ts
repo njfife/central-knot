@@ -11,13 +11,13 @@ import { absentKinds, baseDraftTyped, claimWaitingOutcome, forgetHarnessInsUi, n
 import { baseReviewBox } from './basecard.ts';
 import { HARNESS_MANAGE, forgetManageQuestion, manageHarnessFile, manageQuestion, manageRow } from './managecard.ts';
 import { HARNESS_TABS, resolveHarness, restoring, syncHarnessPlace } from './places.ts';
-import { FIND_FROM, MARK_WORDS, blocked, installId, itemsAllIn, itemsOnWords, matches, notInWhy, pluginsInstalled, recordUnread, summaryOf, takenItems, takesItemsOnly, versionDiffers, versionToCompare, viewStopped, whyNoneIn, type InstalledMarketPlugin } from './pluginstatus.ts';
+import { FIND_FROM, MARK_WORDS, blocked, installId, itemsAllIn, itemsOnWords, marketTitle, matches, notInWhy, pluginsInstalled, recordUnread, summaryOf, takenItems, takesItemsOnly, versionDiffers, versionToCompare, viewStopped, whyNoneIn, type InstalledMarketPlugin } from './pluginstatus.ts';
 import { pluginKey } from './pluginplan.ts';
 import { inTool, pluginItemCount, rowCount, throughPluginHere } from './pluginrows.ts';
 import { addBox, boxDoes, itemsThere, pluginTitle, pluginsForTool, suggestions, uninstallControl, updateButton, updateOps, type AvailableMarketPlugin, type ToolPlugins } from './pluginparts.ts';
 import { button, emptyState, findInput, fold, h, icon, infoMark, pathText, rereadBand, section, toggle } from './dom.ts';
 import { fullToolName, plural } from './model.ts';
-import { andList, byToolOrder, coworkWords, kindNouns, pageNames, toolNames as names } from './words.ts';
+import { andList, byToolOrder, coworkWords, isGitSetupProblem, kindNouns, pageNames, toolNames as names } from './words.ts';
 import { agentsKeptIn, hasCowork, holds, takesPlugins, type AgentTool } from './presence.ts';
 import { brandMark } from './brand.ts';
 import { shortBuild } from './values.ts';
@@ -396,7 +396,20 @@ function pluginsTab(tool: HarnessId) {
   const staleRead = ready ? undefined : market.read.state === 'reading' ? 'Reading marketplaces…' : 'Marketplaces could not be read again; click Try again first.';
   // What could not be checked is said, so the list is never taken for everything installed.
   const unknownLine = plugins.unknown.length ? `Not known for ${plural(plugins.unknown.length, 'plugin')}: ${plugins.unknown.map(({ plugin, reason }) => `${pluginTitle(plugin)}: ${reason}`).join(' ')}` : '';
-  const unsureLines = [unknownLine, ...plugins.unreadable.map(name => `${name} could not be read.`)].filter(Boolean);
+  const setupProblems = new Map<string, string>();
+  for (const entry of view.marketplaces) {
+    if (entry.problem && !entry.plugins.length && isGitSetupProblem(entry.problem)) {
+      setupProblems.set(marketTitle(entry) || entry.source, entry.problem);
+    }
+  }
+  const seenSetup = new Set<string>();
+  const unreadLines = plugins.unreadable.map((name, at) => {
+    const reason = setupProblems.get(name);
+    const showReason = !!reason && !seenSetup.has(reason) && !plugins.unreadable.slice(at + 1).some(other => setupProblems.get(other) === reason);
+    if (showReason) seenSetup.add(reason);
+    return showReason ? `${name} could not be read. ${reason}` : `${name} could not be read.`;
+  });
+  const unsureLines = [unknownLine, ...unreadLines].filter(Boolean);
   const unsureNotes = unsureLines.map((line, at) => h('p.tools-note', { role: 'status' }, icon('circle-alert', 14, 'tone-warning'),
     h('span', {}, at === unsureLines.length - 1 ? [line, ' ', retry('harness-plugins-unsure-retry', 'link', 'micro', plugins.unreadable.length > 0)] : line)));
   const shownIds = new Set(active.map(item => item.installId));

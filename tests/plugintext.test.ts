@@ -797,6 +797,20 @@ test('stepFailure inspects structured RunResult.reason before Git text matching 
   }, 'tree', thirtyTwoMb, { stripRef: 'fix-404' });
   assert.equal(strippedRef.cause, 'unclassified');
   assert.doesNotMatch(strippedRef.reason, /No access, or no repository there/i);
+
+  // macOS Xcode setup blockers flow through on exit and dialog-induced timeout, while structured overflow still wins first.
+  const xcodeTimeout = stepFailure({
+    code: 'timeout', reason: 'timeout',
+    output: 'xcode-select: note: no developer tools were found, requesting install.',
+    stdout: Buffer.alloc(0), stderr: Buffer.alloc(0),
+  }, 'probe', fourMb, true);
+  assert.equal(xcodeTimeout.cause, 'xcode-tools');
+  const xcodeOverflow = stepFailure({
+    code: 1, reason: 'overflow',
+    output: 'You have not agreed to the Xcode license agreements\n(output cut: more than 4 MB)',
+    stdout: Buffer.alloc(0), stderr: Buffer.alloc(fourMb),
+  }, 'probe', fourMb, true);
+  assert.equal(xcodeOverflow.cause, 'output-limit');
 });
 
 test('logSuccessBatch formats single repos, compact batched repos=, mixed statuses, and the 20-to-21 chunk boundary', () => {
@@ -1251,35 +1265,51 @@ test('Mixed multi-plugin unread and kept-text refresh failures report exact sepa
   } finally { await w.close(); }
 });
 
-test('Refresh during an active fetch keeps a post-Refresh failure backoff, while retry() supersedes pre-retry failures and restart(true) clears waits', { skip: noPosix }, async () => {
+test('Refresh during an active fetch supersedes pre-Refresh failures without double-counting backoff, post-Refresh fetches run once, and restart(true)/retry() clear waits', { skip: noPosix }, async () => {
   const w = await world();
   try {
     const clock = Date.UTC(2026, 11, 15, 16, 0, 0);
     await put(join(w.market, '.claude-plugin/marketplace.json'), JSON.stringify({ name: 'made-up', plugins: [
-      { name: 'alpha', source: { source: 'url', url: 'https://example.test/tools.git', path: 'plugins/alpha', sha: w.pin } },
+      { name: 'gone', source: { source: 'url', url: 'https://example.test/missing.git' } },
     ] }));
-    const kept = jobOver(w.dataDir, () => [w.market], () => clock);
+    const extraMarket = join(w.base, 'post-refresh-market');
+    await put(join(extraMarket, '.claude-plugin/marketplace.json'), JSON.stringify({ name: 'extra', plugins: [
+      { name: 'also-gone', source: { source: 'url', url: 'https://example.test/also-missing.git' } },
+    ] }));
+    let sources = [w.market];
+    const kept = jobOver(w.dataDir, () => sources, () => clock);
 
-    // 1. Refresh (`listed(next, true)`) while tools.git is held on request 1 and its 2nd probe request will 502: its new 10-minute wait must NOT be double-cleared by the queued pass.
-    w.proxy.hold = 'tools.git';
-    w.proxy.failNext.set('tools.git', 1);
+    // 1. Refresh (`listed(next, true)`) while missing.git is held: pre-Refresh failure logs "Retrying now." without incrementing tries,
+    //    the queued Refresh pass retries missing.git once (ending at 10 minutes, NOT 20), and newly added also-missing.git runs once with a 10-minute wait.
+    w.proxy.hold = 'missing.git';
     kept.job.restart();
-    await until(() => w.proxy.waiting.length > 0, 'tools.git held before Refresh');
+    await until(() => w.proxy.waiting.length > 0, 'missing.git held before Refresh');
+    sources = [w.market, extraMarket];
     kept.tell(true);
     const beforeRefreshEnd = kept.ended();
     w.proxy.release();
     await until(() => kept.ended() > beforeRefreshEnd, 'post-Refresh run ends');
-    const askedAfterRefresh = w.proxy.asked.get('tools.git')!;
-    assert.equal(askedAfterRefresh, 2, 'post-Refresh failure is not immediately re-fetched (only the probe’s two requests)');
-    assert.equal(kept.job.view().failures?.[0]?.retryAt, clock + 10 * 60_000, 'first wait remains 10 minutes');
+    assert.equal(w.proxy.asked.get('missing.git'), 2, 'superseded pre-Refresh attempt plus one Refresh pass');
+    assert.equal(w.proxy.asked.get('also-missing.git'), 1, 'post-Refresh failure is not re-fetched');
+    assert.ok(kept.logs.some(line => line.includes('missing.git') && line.includes('Retrying now.')), 'superseded failure logs Retrying now.');
+    assert.equal(kept.job.view().failures?.find(f => f.sourceLabel === 'example.test/missing')?.retryAt, clock + 10 * 60_000, 'superseded failure did not double-count tries to 20 minutes');
+    assert.equal(kept.job.view().failures?.find(f => f.sourceLabel === 'example.test/also-missing')?.retryAt, clock + 10 * 60_000, 'post-Refresh failure keeps 10-minute wait');
 
     // 2. restart(true) clears the 10-minute wait immediately while keeping tries (next failure doubles to 20 minutes).
-    w.proxy.failNext.set('tools.git', askedAfterRefresh);
+    sources = [w.market];
+    await put(join(w.market, '.claude-plugin/marketplace.json'), JSON.stringify({ name: 'made-up', plugins: [
+      { name: 'alpha', source: { source: 'url', url: 'https://example.test/tools.git', path: 'plugins/alpha', sha: w.pin } },
+    ] }));
+    w.proxy.failNext.set('tools.git', 0);
+    await kept.run();
+    assert.equal(kept.job.view().failures?.[0]?.retryAt, clock + 10 * 60_000);
+    const askedAfterFirst = w.proxy.asked.get('tools.git')!;
+    w.proxy.failNext.set('tools.git', askedAfterFirst);
     const beforeFreshRestart = kept.ended();
     kept.job.restart(true);
     await until(() => kept.ended() > beforeFreshRestart, 'fresh restart run ends');
     const askedAfterFreshRestart = w.proxy.asked.get('tools.git')!;
-    assert.equal(askedAfterFreshRestart, askedAfterRefresh + 1, 'restart(true) cleared wait and tried immediately');
+    assert.equal(askedAfterFreshRestart, askedAfterFirst + 1, 'restart(true) cleared wait and tried immediately');
     assert.equal(kept.job.view().failures?.[0]?.retryAt, clock + 20 * 60_000, 'second failure doubles wait to 20 minutes');
 
     // 3. retry() while a pre-retry fetch is held on request 1 and its 2nd probe request fails 502: the superseded failure does not arm a wait, so the queued retry pass immediately reads tools.git cleanly.
