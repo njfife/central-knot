@@ -65,6 +65,56 @@ test('A skill found in one tool is taken in by its switch and goes into every to
   } finally { await box.cleanup(); }
 });
 
+for (const state of ['found', 'Codex only']) for (const when of ['before clicking', 'before rename']) {
+  test(`Add to all (${state}) preserves a personal Pi skill that arrived ${when}, including on later sync`, async () => {
+    const box = await sandbox(['codex-cli', 'pi-cli', 'copilot-cli']);
+    try {
+      await put(box, 'codex-cli');
+      if (state === 'Codex only') await send(box, rowClicks.scope((await seen(box)).row, undefined, ['codex-cli']));
+      const { row, item } = await seen(box);
+      const change: Change = { ...rowClicks.scope(row, item, box.tools), on: true, addOnly: ['pi-cli', 'copilot-cli'] };
+      const pi = folderOf(box, 'pi-cli'), file = join(pi, 'SKILL.md');
+      // Even identical content must not turn an unexpected copy into a managed destination.
+      const personal = !item && when === 'before clicking' ? skillText() : skillText('My copy.');
+      const arrive = () => { fs.mkdirSync(pi); fs.writeFileSync(file, personal); };
+      if (when === 'before clicking') arrive();
+      const done = await send(box, change, { ...box.context, fault(step) {
+        if (when === 'before rename' && step === 'before-rename' && !fs.existsSync(pi)) arrive();
+      } });
+      assert.equal(await readFile(file, 'utf8'), personal);
+      assert.ok(done.results.some(result => result.outcome === 'held'));
+      await pass(box);
+      assert.equal(await readFile(file, 'utf8'), personal);
+      assert.equal(await readFile(join(folderOf(box, 'codex-cli'), 'SKILL.md'), 'utf8'), skillText());
+      const after = await itemOf(box);
+      assert.ok(!after || after.except.includes('pi-cli'));
+      assert.equal(after?.applied['pi-cli'], undefined);
+      if (when === 'before clicking') assert.equal(done.made?.length, 0);
+      else {
+        assert.ok(after?.applied['copilot-cli']);
+        assert.equal((await restore(box, done.made![0])).stopped, undefined);
+        assert.equal(await bytes(folderOf(box, 'copilot-cli')), undefined);
+        assert.equal(await readFile(file, 'utf8'), personal);
+      }
+    } finally { await box.cleanup(); }
+  });
+}
+
+test('Add to all keeps a blocked destination out of the saved scope even if the write is interrupted', async () => {
+  const box = await sandbox(['codex-cli', 'pi-cli']);
+  try {
+    await put(box, 'codex-cli');
+    const { row } = await seen(box);
+    const change: Change = { ...rowClicks.scope(row, undefined, box.tools), addOnly: ['pi-cli'] };
+    await assert.rejects(send(box, change, { ...box.context, fault(step) {
+      if (step === 'before-rename') throw new Error('interrupted');
+    } }), /interrupted/);
+    await put(box, 'pi-cli', { 'SKILL.md': skillText('My copy.') });
+    await pass(box);
+    assert.equal(await readFile(join(folderOf(box, 'pi-cli'), 'SKILL.md'), 'utf8'), skillText('My copy.'));
+  } finally { await box.cleanup(); }
+});
+
 test('Off takes the folder out of every tool and Central Knot keeps it; On puts back the same folder in each, byte for byte', async () => {
   const box = await sandbox();
   try {

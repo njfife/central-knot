@@ -171,7 +171,10 @@ export function pluginToolsCard(plugin: string, about: { item: string; kind: str
   const wholeOnly = wholeSwitch ? `This ${kind}${wholeWhere}: the switch turns the whole plugin ${plugin} off in that tool.` : '';
   const takeApartLine = takeApart ? `This ${kind}, in Claude Code: switching ${item} off asks first, then uninstalls ${plugin} there and puts the parts Claude Code can load separately back with their own switches.` : '';
   const aloneLine = alone ? `This ${kind}${switching || wholeSwitch || takeApart ? ', elsewhere' : ''}: the switch puts only ${item} in that tool or takes it out; a copy put in alone follows ${plugin}’s updates, and a change you make to it there makes it your own.` : '';
-  const lines = [shared ?? '', whole, own, wholeOnly, takeApartLine, aloneLine, withPlugin ? 'With plugin: that tool loads it only with the whole plugin.' : '', ...switchNotes, ...notes].filter(Boolean);
+  const overview = kind === 'skill'
+    ? alone ? `Add more… reviews the whole ${plugin} plugin or the items the tool can use. Add to all adds only ${item} to eligible tools.` : ''
+    : whole;
+  const lines = [shared ?? '', overview, own, wholeOnly, takeApartLine, aloneLine, withPlugin ? 'With plugin: that tool loads it only with the whole plugin.' : '', ...switchNotes, ...notes].filter(Boolean);
   return lines.filter((line, at) => lines.indexOf(line) === at);
 }
 

@@ -1,20 +1,21 @@
 // Connection management (mcpsignin route). One set of pinned, filterable servers, shown with their Library controls
-// and one result per tool, or as a compact comparison grid. Both use mcpconnections.ts for explicit checks
-// and sign-in, mcpsignin.ts for each copy’s answer and filepanel.ts for the entries. No command runs on open.
-import { pinnedRows, rerender, showPage, state, whyKindReadOnly } from './app.ts';
+// and one result per tool, or as a compact comparison grid. Both use mcpconnections.ts for checks
+// and sign-in, mcpsignin.ts for each copy’s answer and filepanel.ts for the entries. Sign-in is always explicit.
+import { acting, applyClick, pinnedRows, readAgain, rerender, showPage, state, whyKindReadOnly, writeOff } from './app.ts';
 import { brandMark } from './brand.ts';
 import { afterLayout, button, emptyState, findInput, fold, h, icon, infoMark } from './dom.ts';
 import { itemFile, pagePlace, placePanel, pluginEntryFile, type FileMark } from './filepanel.ts';
-import { asksWhichCopy } from './libraryrow.ts';
-import { pin } from './itemrow.ts';
+import { asksWhichCopy, canAdd, rowClicks, switchDrawn } from './libraryrow.ts';
+import { destinationResult } from './destinations.ts';
+import { pin, type ItemRow } from './itemrow.ts';
 import { cellNow, cellTools, checkLine, columnCheckedAt, columnUnconfirmed, connectedCard, grouped, IN_SESSION, inSessionWhy, isLocalRow, LOCAL_CARD, offersSignin,
   needsUnknown, rowNeedsSignin, SAID, signinColumns, signinRows, signinsNeeded, snapshotVersion, summaryCheckedAt, UNCONFIRMED, type SigninChecks, type SigninRow } from './mcpsignin.ts';
 import { pagePlatform } from './machine.ts';
-import { isPluginRow, outcomeBand, pluginTag, rowOf, serverPlacement } from './matrix.ts';
+import { endsOnHover, flipInHarness, isPluginRow, outcomeBand, pluginTag, rowByKey, rowOf, serverPlacement } from './matrix.ts';
 import { plural, timeOrDay } from './model.ts';
 import { copyButton, noToolsState, notRead } from './pages.ts';
 import { toolList, toolNames } from './words.ts';
-import { actButton, checkColumns, connectionLines, checkScope, hiddenSignin, reloadHelp, signingIn, waitsFor } from './mcpconnections.ts';
+import { actButton, checkColumns, checkOnOpen, checkOnOpenSwitch, connectionLines, checkScope, hiddenSignin, reloadHelp, signingIn, waitsFor } from './mcpconnections.ts';
 import { pageRows } from './pluginrows.ts';
 import type { HarnessId, HomeView } from './types.ts';
 
@@ -39,11 +40,13 @@ function inPlace(rows: SigninRow[], checkable: readonly HarnessId[]): SigninRow[
  * whether Local servers is open. Never stored.
  */
 const initialRows = (of: SigninChecks) => ({
-  of, neededOnly: false, kept: new Set<string>(), localOpen: false, reseedAlpha: false, find: '',
-  managing: new Set<string>(), choosing: undefined as string | undefined,
+  of, neededOnly: false, incompleteOnly: false, kept: new Set<string>(), localOpen: false, reseedAlpha: false, find: '',
+  choosing: undefined as string | undefined,
 });
 let rowsShown: ReturnType<typeof initialRows> | undefined;
 const rowsShownNow = () => rowsShown?.of === state.mcpSignin ? rowsShown : (rowsShown = initialRows(state.mcpSignin));
+
+afterLayout(checkOnOpen);
 
 // A window preference, like the sidebar rail. No check, sign-in, filter or entry is carried between homes.
 let comparing = false;
@@ -57,6 +60,7 @@ export function openPendingServers(starting = false) {
   if (starting) comparing = false;
   const shown = rowsShownNow();
   shown.find = '';
+  shown.incompleteOnly = false;
   if (!comparing) {
     shown.neededOnly = true;
     shown.kept.clear();
@@ -65,7 +69,7 @@ export function openPendingServers(starting = false) {
 }
 
 /** Every row again (automatic fallback when held rows vanish). */
-const showAll = () => Object.assign(rowsShownNow(), { neededOnly: false, kept: new Set<string>(), find: '' });
+const showAll = () => Object.assign(rowsShownNow(), { neededOnly: false, incompleteOnly: false, kept: new Set<string>(), find: '' });
 
 /**
  * The rows drawn, in their places (inPlace). While needed-only is on: the rows it holds, each that comes to have a sign-in in hand
@@ -75,18 +79,18 @@ const showAll = () => Object.assign(rowsShownNow(), { neededOnly: false, kept: n
  */
 function rowGroups(home: HomeView, rows: SigninRow[], checkable: readonly HarnessId[]): { main: SigninRow[]; local?: SigninRow[] } {
   const now = rowsShownNow(), inHand = (row: SigninRow) => rowNeedsSignin(state.mcpSignin, row, checkable);
+  if (now.incompleteOnly) {
+    const main = rows.filter(row => row.incomplete?.length);
+    if (main.length) return { main };
+    showAll();
+  }
   if (now.neededOnly) {
     for (const row of rows) if (inHand(row)) now.kept.add(row.id);
     const main = rows.filter(row => now.kept.has(row.id));
     if (main.length) return { main };
     showAll();
   }
-  const hasEntryProblem = (row: SigninRow) => {
-    if (Object.values(row.cells).some(cell => !!cell && !cell.off && !!cell.launchProblem)) return true;
-    if (row.plugin) return false;
-    const fact = home.mcp.items.find(item => item.key === row.id);
-    return !!fact?.namedIn?.some(tool => !home.mcp.unread?.includes(tool) && !!fact.unseen?.[tool]);
-  };
+  const hasEntryProblem = (row: SigninRow) => !!row.incomplete?.length || hasEntryUnseen(home, row);
   const local = rows.filter(row => isLocalRow(row) && !inHand(row) && !hasEntryProblem(row));
   return local.length && local.length < rows.length ? { main: rows.filter(row => !local.includes(row)), local } : { main: rows };
 }
@@ -96,7 +100,7 @@ const exitNeededOnly = () => Object.assign(showAll(), { reseedAlpha: true });
 /** The Needs sign-in chip pressed: only the rows with a sign-in in hand (rowGroups), or every row again in alphabetical order. */
 function toggleNeeded() {
   if (rowsShownNow().neededOnly) exitNeededOnly();
-  else Object.assign(rowsShownNow(), { neededOnly: true, find: '' });
+  else Object.assign(showAll(), { neededOnly: true });
   rerender();
 }
 /**
@@ -176,16 +180,28 @@ function entryUnseenIn(home: HomeView, row: SigninRow, tool: HarnessId): { why: 
 }
 const hasEntryUnseen = (home: HomeView, row: SigninRow) => home.mcp.tools.some(tool => !!entryUnseenIn(home, row, tool));
 
+/** Go straight from a broken comparison cell to that tool’s entry and its controls. */
+function fixEntry(row: SigninRow, tool: HarnessId) {
+  return button({ id: `signin-fix-${tool}-${row.id}`, variant: 'link', size: 'micro', label: 'Fix entry',
+    name: `Fix entry for ${row.name} in ${toolNames[tool]}`, onclick: () => {
+      comparing = false;
+      rowsShownNow().find = '';
+      rerender();
+      const view = document.getElementById(`connection-repair-${tool}-${row.id}`)?.querySelector<HTMLButtonElement>('.row-file-btn');
+      view?.focus();
+      view?.click();
+    } });
+}
+
 /** A cell, its id and its buttons' by its row's id, so none follows a place in the list. */
 function cellView(tool: HarnessId, row: SigninRow, offers: boolean, checkable: boolean, summaryAt?: string, onUnchecked?: () => void) {
   if (!cellTools(state.mcpSignin, row).includes(tool)) {
     const unseen = state.home ? entryUnseenIn(state.home, row, tool) : undefined;
     if (unseen) {
       const id = `${tool}-${row.id}`;
-      const card = unseen.incomplete ? `${unseen.why} Fix or remove it in ${toolNames[tool]}’s settings file.` : unseen.why;
-      const whyMark = infoMark(`signin-why-${id}`, `why ${toolNames[tool]}’s entry wasn’t taken in`, card);
+      const whyMark = infoMark(`signin-why-${id}`, `why ${toolNames[tool]}’s entry wasn’t taken in`, unseen.why);
       return h('td.signin-cell.tone-warning', { id: `signin-cell-${id}`, 'data-info-block': '' },
-        h('span.signin-words', {}, keep('Not taken in', whyMark)));
+        h('span.signin-words', {}, keep('Not taken in', whyMark)), unseen.incomplete ? fixEntry(row, tool) : null);
     }
     return h('td.signin-cell', { title: `Not in ${toolNames[tool]}`, 'aria-label': `Not in ${toolNames[tool]}` });
   }
@@ -217,6 +233,7 @@ function cellView(tool: HarnessId, row: SigninRow, offers: boolean, checkable: b
     h('span.signin-words', says.why ? {} : block, face,
       says.when ? [' ', h('span.signin-when', {}, says.when)] : null, says.act ? null : copy),
     says.act ? h('span.signin-acts', {}, says.note ? h('span.signin-when', {}, says.note) : null, actButton(tool, row, says.act, `signin-act-${id}`), copy) : null,
+    row.cells[tool]?.launchProblem && !row.cells[tool]?.off ? fixEntry(row, tool) : null,
     shown ? h('code.signin-command', {}, shown) : null);
 }
 
@@ -245,10 +262,39 @@ const localFold = (count: number, columns: number, card: HTMLElement | null) => 
     h('div.signin-local-head', {}, fold({ id: 'signin-local-fold', toggleId: 'signin-local-toggle', label: `Local servers (${count})`, open: rowsShownNow().localOpen,
       controls: 'signin-local-rows', onToggle: open => { rowsShownNow().localOpen = open; rerender(); } }), card))));
 
-/**
- * A server's configuration, with the actual per-tool entries and their reports below. Manage tools adds
- * the Library's tool switches to those same lines. The scope picker can share this slot with the Library.
- */
+// Removal uses the Library’s single-tool change. A held definition cannot be
+// written, but an exact copy we applied can still be withdrawn. Recheck ownership after the fresh look.
+function removeBroken(home: HomeView, target: ItemRow, row: SigninRow, tool: HarnessId) {
+  const item = home.mcp.library[row.id], copy = home.mcp.items.find(fact => fact.key === row.id)?.copies[tool];
+  if (!item?.on || item.deleted || item.except.includes(tool) || !copy?.launchProblem || item.applied[tool] !== copy.hash) return null;
+  const name = `Remove ${row.name} from ${toolNames[tool]} only. Central Knot can’t restore an incomplete definition.`;
+  return button({ id: `connection-remove-${tool}-${row.id}`, label: 'Remove', size: 'small', name,
+    disabled: writeOff(!!whyKindReadOnly(home, 'mcp')),
+    attrs: endsOnHover(name, () => [{ kind: 'mcp', changes: [rowClicks.inHarness(target, item, tool, true)] }]),
+    onclick: () => flipInHarness('mcp', row.id, row.name, tool, switchDrawn(target, item, tool), {
+      line: true,
+      said: failed => failed.includes(tool) ? `Couldn’t remove ${row.name} from ${toolNames[tool]}.`
+        : `Removed ${row.name} from ${toolNames[tool]}.`,
+      still: async () => {
+        const now = state.home, entry = now?.mcp.items.find(fact => fact.key === row.id)?.copies[tool];
+        return !!now && now.home === home.home && !whyKindReadOnly(now, 'mcp') && now.mcp.library[row.id]?.applied[tool] === copy.hash
+          && !!entry?.launchProblem && entry.hash === copy.hash && entry.ownHash === copy.ownHash && entry.directory === copy.directory;
+      },
+    }) });
+}
+
+/** The same choice as Only in… with a single destination, for an unambiguous found server. */
+function addHere(home: HomeView, target: ItemRow, row: SigninRow, tool: HarnessId) {
+  const change = rowClicks.scope(target, undefined, [tool]);
+  const name = `Sync ${row.name} to ${toolNames[tool]} only. Other copies stay outside sync.`;
+  const click = { kind: 'mcp' as const, changes: [change] };
+  return h('div.connection-placement', {}, button({ id: `connection-add-${tool}-${row.id}`, label: 'Add here', size: 'small', name,
+    disabled: writeOff(!!whyKindReadOnly(home, 'mcp')), attrs: endsOnHover(name, () => [click]),
+    onclick: () => void applyClick({ ...click, items: [row.name], rows: [{ kind: 'mcp', key: row.id }],
+      said: (failed, wrote, recorded) => destinationResult(row.name, change, rowByKey('mcp', row.id), home.mcp.tools, failed, wrote, recorded?.[0]) }) }));
+}
+
+/** Each affected tool opens its own live entry, even when several tools hold identical copies. */
 function serverList(home: HomeView, rows: SigninRow[], visible: SigninRow[]) {
   const now = rowsShownNow(), lines = connectionLines(home, rows), files: (FileMark | undefined)[] = [];
   const draw = visible.map(row => {
@@ -261,12 +307,41 @@ function serverList(home: HomeView, rows: SigninRow[], visible: SigninRow[]) {
     const folded = pageRows(home, 'mcp').folded.get(row.id) ?? [];
     const supplied = folded.map(part => pluginEntryFile(signinFiles, part, `via-${row.id}`));
     const marks = [mark, ...placement.marks, ...supplied];
-    files.push(...marks);
-    const managing = now.managing.has(row.id);
-    const manage = () => {
-      if (managing) now.managing.delete(row.id); else now.managing.add(row.id);
-      rerender();
+    const affected = row.incomplete ?? [];
+    let settings = false, installed = false, removable = false;
+    const perTool = (tool: HarnessId) => {
+      if (!affected.includes(tool)) {
+        const control = placement.perTool(tool);
+        if (!control && !stored && !plugin && !row.cells[tool] && !target.unseen?.[tool] && !target.cannot?.[tool]
+          && canAdd(target) && !asksWhichCopy(target)) return addHere(home, target, row, tool);
+        return control;
+      }
+      const via = !plugin && !target.copies[tool] && !target.namedIn?.includes(tool) && target.plugin?.[tool];
+      const source = via && folded.find(each => each.plugin === via.plugin && each.marketName === via.marketplace && each.copies[tool]);
+      const occurrence = `repair-${tool}`;
+      const entry = source ? pluginEntryFile(signinFiles, { ...source, copies: { [tool]: source.copies[tool] } }, occurrence)
+        : itemFile(signinFiles, 'mcp', row.id, occurrence, true, tool);
+      if (entry) {
+        marks.push(entry);
+        entry.mark.append('View entry');
+        const label = `View entry for ${row.name} in ${toolNames[tool]}`;
+        entry.mark.setAttribute('aria-label', label);
+        entry.mark.setAttribute('title', label);
+      }
+      if (plugin || via) installed = true;
+      else settings = true;
+      const action = plugin || via ? placement.perTool(tool) : removeBroken(home, target, row, tool);
+      if (!plugin && !via && action) removable = true;
+      return h('div.connection-placement.connection-repair', { id: `connection-repair-${tool}-${row.id}` }, entry?.mark, action);
     };
+    const list = lines(row, perTool);
+    files.push(...marks);
+    const help = affected.length ? h('div.connection-fix', {},
+      h('span', {}, [settings && (!stored ? 'Fix or remove the entry in the tool’s settings file.'
+        : row.transport === 'stdio' ? 'Use the server provider’s full command and arguments in the settings file.'
+        : 'Correct the entry in the tool’s settings file.'), installed && 'Update the plugin or switch its server off.',
+        'Then refresh and check again.', removable && 'Remove affects one tool. Incomplete entries can’t be restored.'].filter(Boolean).join(' ')),
+      button({ label: 'Refresh', id: `connection-refresh-${row.id}`, size: 'small', disabled: acting(), onclick: () => void readAgain() })) : null;
     const actual = Object.keys(row.cells).length;
     const notTaken = plugin ? [] : home.mcp.tools.filter(tool => target.unseen?.[tool] && !home.mcp.unread?.includes(tool) && target.namedIn?.includes(tool));
     const fileUnread = plugin ? [] : home.mcp.tools.filter(tool => target.unseen?.[tool] && !notTaken.includes(tool));
@@ -287,14 +362,13 @@ function serverList(home: HomeView, rows: SigninRow[], visible: SigninRow[]) {
         h('h3.connection-name', {}, row.name, mark?.mark),
         plugin ? pluginTag(`${target.plugin} · ${target.marketName}`, target.description) : null,
         supplied.map((file, i) => h('span.connection-source', {}, `${folded[i].plugin} · ${folded[i].marketName}`, file?.mark)),
-        h('span.connection-rule', { title: tip }, scope), placement.chooseTools,
-        placement.canManage || blocked.length || unread.length ? button({ label: managing ? 'Done' : 'Manage tools', size: 'small', variant: 'link', id: `server-tools-${row.id}`,
-          attrs: { 'aria-expanded': String(managing) }, name: `${managing ? 'Done managing' : 'Manage'} tools for ${row.name}`, onclick: manage }) : null),
+        h('span.connection-rule', { title: tip }, scope), placement.chooseTools),
       h('div.connection-summary', {}, summary),
+      help,
       placement.effects.map(text => h('div.connection-effect', {}, text)),
       placement.question,
       panel ? h('div.connection-file', {}, panel) : null,
-      lines(row, managing ? placement.perTool : undefined));
+      list);
     return { marks, render };
   });
   const file = placePanel(signinFiles, files);
@@ -329,9 +403,21 @@ export function mcpSigninPage() {
   const unreadBand = unread.length ? h('div.band.band-danger', { role: 'alert' },
     h('span.band-text', {}, `Couldn’t read MCP settings for ${toolList(unread)}. Fix the settings and press Refresh.`,
       unread.map(tool => home.mcp.unreadReasons?.[tool] ? h('div', {}, home.mcp.unreadReasons[tool]) : null))) : null;
-  const blockedReasons = Object.values(launchBlocked);
-  const launchBlockedBand = blockedReasons.length
-    ? h('div.band.band-quiet', { id: 'signin-launch-blocked', role: 'status' }, icon('triangle-alert', 14), h('span.band-text', {}, blockedReasons.join(' ')))
+  const broken = rows.filter(row => row.incomplete?.length);
+  const affected = home.mcp.tools.filter(tool => broken.some(row => row.incomplete!.includes(tool)));
+  const issue = broken.length === 1 ? `${broken[0].name} is incomplete` : 'Incomplete entries';
+  const paused = checked.filter(tool => launchBlocked[tool]);
+  const showBroken = () => {
+    comparing = false;
+    showAll().incompleteOnly = true;
+    rerender();
+    document.querySelector<HTMLButtonElement>('.connection-repair .row-file-btn')?.focus();
+  };
+  const launchBlockedBand = affected.length
+    ? h('div.band.band-quiet', { id: 'signin-launch-blocked', role: 'status' }, icon('triangle-alert', 14),
+      h('span.band-text', {}, `${issue} in ${toolList(affected)}.`, paused.length ? ` Checks paused for ${toolList(paused)}.` : ''),
+      now.incompleteOnly ? button({ variant: 'link', size: 'small', label: 'Show all', id: 'signin-show-all', onclick: showAllRows })
+        : broken.length > 1 || !visible.includes(broken[0]) ? button({ variant: 'link', size: 'small', label: `Show incomplete (${broken.length})`, id: 'signin-show-incomplete', onclick: showBroken }) : null)
     : null;
   const notices = [band, stop, reason, unreadBand, launchBlockedBand, ...failedBands];
   const pageBands = notices.some(Boolean) ? h('div.bands', {}, notices) : null;
@@ -346,7 +432,7 @@ export function mcpSigninPage() {
     !grid ? findInput({ id: 'signin-find', label: 'Find servers', placeholder: 'Find servers', value: now.find,
       onInput: text => {
         // A search starts a new task, including after a sign-in opened from the event feed.
-        if (text.trim() && now.neededOnly) exitNeededOnly();
+        if (text.trim() && (now.neededOnly || now.incompleteOnly)) exitNeededOnly();
         now.find = text;
         rerender();
       } }) : null,
@@ -355,6 +441,7 @@ export function mcpSigninPage() {
         disabled: waitsFor() || (checked.every(tool => !!launchBlocked[tool]) ? checked.map(tool => launchBlocked[tool]!).join(' ') : false),
         onclick: () => void checkColumns(checked, true) }),
       lineCard ? infoMark('signin-line-mark', 'what Check does', lineCard) : null) : null,
+    checked.length ? checkOnOpenSwitch(home) : null,
     checkedLabel && grid ? h('span.signin-when', { id: 'signin-checked' }, checkedLabel) : null, legend,
     needed ? neededFilter(needed, neededServers, now.neededOnly) : now.neededOnly ? neededDone(needsUnknown(rows, state.mcpSignin, runs, checked)) : null,
     now.neededOnly ? button({ variant: 'link', size: 'micro', label: 'Show all', name: 'Show all servers', id: 'signin-show-all', onclick: showAllRows }) : null,

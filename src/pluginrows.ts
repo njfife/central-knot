@@ -152,7 +152,9 @@ export function pageRows(home: Pick<HomeView, 'pluginItems' | Page>, page: Page)
     const claimed = new Map<string, PluginRow['copies']>();
     const foldedTools: Partial<Record<HarnessId, string>> = {};
     for (const [tool, copy] of Object.entries(row.copies) as [HarnessId, PluginItem][]) {
-      const own = facts.find(fact => ownsCopy(fact, row, tool));
+      // A broken installed server needs its own definition and switch if a direct entry would hide it.
+      const own = facts.find(fact => ownsCopy(fact, row, tool) && !(copy.launchProblem
+        && (fact.copies[tool] || fact.namedIn?.includes(tool) || fact.plugin?.[tool]?.plugin !== row.plugin || fact.plugin[tool]?.marketplace !== row.marketName)));
       if (own) {
         (claimed.get(own.key) ?? claimed.set(own.key, {}).get(own.key)!)[tool] = copy;
         foldedTools[tool] = own.name || own.key;

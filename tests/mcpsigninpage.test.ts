@@ -4,7 +4,8 @@
 // no-managed-tools draw.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { applyCopilotFallback, cellKey, followView, neededInHome, signinKey, signinRows } from '../src/mcpsignin.ts';
+import { applyCopilotFallback, cellKey, followView, launchBlockedTools, neededInHome, signinKey, signinRows } from '../src/mcpsignin.ts';
+import { entriesNow, libraryAction } from '../src/historyactions.ts';
 import { timeOrDay } from '../src/model.ts';
 import type { HarnessId, HomeView, LibraryFacts, SigninAnswer, SigninSaid } from '../src/types.ts';
 import { findById, findNode, installDom, makeElement, textOf, type FakeNode } from './domstub.ts';
@@ -1382,21 +1383,161 @@ const byServer = () => {
   return draw();
 };
 
-test('Connections opens on actual entries with configuration separate from the last tool report and never checks on open', () => {
+test('Connections checks on entry once, including folded tools, with manual override and a per-copy freshness window', async () => {
+  const { runAfterLayout } = await import('../src/dom.ts');
+  const settle = async () => { runAfterLayout(); await new Promise(done => setImmediate(done)); };
   const home = makeHome();
+  home.mcp.items = [fact('OAuth'), localFact('notes')];
+  home.pluginItems = [];
+  delete home.mcp.items[0].copies['claude-cli'];
   state.home = home;
   state.mcpSignin = { home: home.home, columns: {} };
   const calls: string[] = [];
-  checkHandler = async tool => { calls.push(tool); return null; };
+  checkHandler = async tool => { calls.push(tool); return { servers: {} }; };
   const page = byServer();
   const oauth = findById(page, 'server-oauth');
   assert.ok(oauth);
   assert.match(textOf(oauth), /All tools/);
   assert.match(textOf(oauth), /Not checked/);
   assert.ok(findById(oauth, 'connection-check-codex-cli-oauth'));
-  assert.ok(findById(page, 'server-issues'));
-  assert.ok(findById(page, 'server-tracker@probe-market/issues'));
-  assert.deepEqual(calls, []);
+  assert.ok(findById(page, 'enable-mcp-oauth-codex-cli'));
+  assert.equal(findById(page, 'server-tools-oauth'), undefined);
+  assert.equal(findById(page, 'server-notes'), undefined);
+  assert.equal(findById(page, 'signin-auto')?.attrs['aria-checked'], 'true');
+  await settle();
+  assert.deepEqual(calls, tools);
+  await settle();
+  state.visit++;
+  await settle();
+  assert.deepEqual(calls, tools, 'redraw and quick return reuse both reports');
+  const saved = state.mcpSignin.saved;
+  state.mcpSignin = { home: home.home, saved, columns: {} };
+  await settle();
+  assert.deepEqual(calls, tools, 'a reopened home also uses recent saved reports');
+  for (const entry of saved!) if (entry.tool === 'codex-cli') entry.checkedAt = new Date(Date.now() - 16 * 60_000).toISOString();
+  state.visit++;
+  await settle();
+  assert.deepEqual(calls.splice(2), ['codex-cli'], 'only the expired tool runs');
+  home.mcp.items[0].copies['codex-cli']!.hash += '-edited';
+  followView(state.mcpSignin, home);
+  checkHandler = async tool => { calls.push(tool); throw new Error('unavailable'); };
+  state.visit++;
+  await settle();
+  state.visit++;
+  await settle();
+  assert.deepEqual(calls.splice(2), ['codex-cli'], 'an edited server is checked but a failed request is not retried on a quick revisit');
+  findById(draw(), 'signin-check-all')!.click();
+  await settle();
+  assert.deepEqual(calls.splice(2), tools, 'Check all always forces a fresh run');
+  findById(draw(), 'signin-auto')!.click();
+  state.mcpSignin = { home: home.home, columns: {} };
+  state.visit++;
+  await settle();
+  assert.deepEqual(calls, tools, 'preference off');
+  findById(draw(), 'signin-auto')!.click();
+});
+
+test('Automatic checks skip unsupported and unsafe copies, keep fresh results for siblings and stop on navigation or home change', async () => {
+  const { runAfterLayout } = await import('../src/dom.ts');
+  const settle = async () => { byServer(); runAfterLayout(); await new Promise(done => setImmediate(done)); };
+  const home = makeHome();
+  const calls: string[] = [];
+  state.home = home;
+  state.mcpSignin = { home: home.home, columns: {}, all: new Date().toISOString() };
+  checkHandler = async tool => { calls.push(tool); return { failed: 'timeout' }; };
+  home.pluginItems![0].items[0].launchProblem = 'It starts bare node with no script or arguments.';
+  followView(state.mcpSignin, home);
+  await settle();
+  assert.equal(state.mcpSignin.all, undefined);
+  assert.deepEqual(calls, ['codex-cli'], 'a broken installed plugin blocks even a healthy sibling’s Claude check');
+  const plugin = findById(draw(), 'server-tracker@probe-market/issues')!;
+  assert.match(textOf(plugin), /Update the plugin/);
+  assert.ok(findById(plugin, 'enable-mcp-tracker@probe-market/issues-claude-cli'));
+  findById(plugin, 'connection-repair-claude-cli-tracker@probe-market/issues')!.querySelector('.row-file-btn')!.click();
+  await new Promise(done => setImmediate(done));
+  assert.match(textOf(findById(draw(), 'file-panel-mcpsignin')), /plugin.example/);
+  state.visit++;
+  await settle();
+  assert.deepEqual(calls.splice(0), ['codex-cli'], 'the timeout also has a cooldown');
+  for (const mode of ['fixture', 'custom'] as const) {
+    const other = makeHome();
+    other.mode = mode;
+    if (mode === 'custom') other.sync.access = { allowed: false, reason: 'Preview only' };
+    state.home = other;
+    state.mcpSignin = { home: other.home, columns: {} };
+    await settle();
+    assert.deepEqual(calls, []);
+  }
+  const current = makeHome();
+  state.home = current;
+  state.mcpSignin = { home: current.home, columns: {} };
+  let release!: () => void;
+  checkHandler = tool => new Promise(resolve => { calls.push(tool); release = () => resolve({ servers: {} }); });
+  await settle();
+  await settle();
+  assert.deepEqual(calls, ['claude-cli'], 'one at a time');
+  state.page = 'library';
+  state.visit++;
+  release();
+  await settle();
+  assert.deepEqual(calls, ['claude-cli'], 'no new requests on the Library');
+  state.page = 'mcpsignin';
+  state.visit++;
+  await settle();
+  assert.deepEqual(calls, tools, 'only the remaining tool on return');
+  state.home = { ...current, home: '/tmp/other-home' };
+  state.mcpSignin = { home: state.home.home, columns: {} };
+  release();
+  await new Promise(done => setImmediate(done));
+  assert.deepEqual(state.mcpSignin.columns, {}, 'a late answer never appears in another home');
+});
+
+test('A healthy direct copy cannot hide a linked plugin’s malformed launch command', () => {
+  const home = makeHome(), direct = home.mcp.items.find(item => item.key === 'issues')!;
+  direct.fromSource = { link: 'plugin:tracker@probe-market' };
+  home.pluginItems![0].items[0].launchProblem = 'It starts bare node with no script or arguments.';
+  const rows = signinRows(home);
+  assert.ok(launchBlockedTools(home, rows.filter(row => !row.plugin))['claude-cli'], 'launch checks are independent of row folding');
+  state.home = home;
+  state.mcpSignin = { home: home.home, columns: {} };
+  const page = byServer();
+  assert.ok(findById(page, 'connection-repair-claude-cli-tracker@probe-market/issues'));
+  assert.ok(findById(page, 'connection-check-claude-cli-issues')!.disabled);
+  assert.equal(findById(page, 'connection-remove-claude-cli-issues'), undefined);
+  home.pluginItems![0].serversOff = ['issues'];
+  assert.deepEqual(launchBlockedTools(home, []), {});
+});
+
+test('Undo never promises to re-install a broken definition and returns after repair', () => {
+  const home = makeHome(), fact = home.mcp.items[0];
+  home.mcp.library.oauth.except = ['claude-cli'];
+  const event = { id: 'test', at: '', of: 'mcp', key: 'mcp:oauth', item: 'OAuth', kind: 'off', cause: 'switch', only: 'claude-cli', losers: [], orderProved: true } as const;
+  const offer = () => {
+    const entry = { ...event, losers: [] }, { item, now } = entriesNow(home)(entry);
+    return libraryAction(entry, item, now);
+  };
+  fact.storedLaunchProblem = 'It has no URL.';
+  assert.equal(offer(), undefined);
+  delete fact.storedLaunchProblem;
+  assert.ok(offer());
+});
+
+test('A changed copy while another tool answers cannot earn a fresh Check all time', async () => {
+  const home = makeHome();
+  state.home = home;
+  state.mcpSignin = { home: home.home, columns: {} };
+  checkHandler = async tool => {
+    if (tool === 'codex-cli') {
+      home.mcp.items[0].copies['claude-cli']!.hash += '-edited';
+      followView(state.mcpSignin, home);
+    }
+    return { servers: {} };
+  };
+  findById(byServer(), 'signin-check-all')!.click();
+  await new Promise(done => setImmediate(done));
+  assert.ok(state.mcpSignin.columns['codex-cli']);
+  assert.equal(state.mcpSignin.all, undefined);
+  assert.match(textOf(findById(draw(), 'connection-result-claude-cli-oauth')), /Not checked/);
 });
 
 test('A removed server’s pending login still offers Stop, including when it was the last server', () => {
@@ -1460,7 +1601,7 @@ test('A direct name shaped like a plugin key keeps its own entry, switch and com
 test('An exclusion whose removal is waiting still shows a configured entry, not an independent copy', () => {
   const home = makeHome(), item = home.mcp.library.oauth, row = home.mcp.items[0];
   item.except = row.except = ['codex-cli'];
-  row.plan = { current: ['claude-cli'], remove: ['codex-cli'], ownCopy: [], write: [] } as unknown as LibraryFacts['plan'];
+  row.plan = { current: ['claude-cli'], remove: ['codex-cli'], ownCopy: [], write: [], keep: [] } as unknown as LibraryFacts['plan'];
   state.home = home;
   state.mcpSignin = { home: home.home, columns: {} };
   const held = textOf(findById(byServer(), 'server-oauth'));

@@ -48,7 +48,7 @@ import type { PluginEntry } from './pluginrecord.ts';
 import { readInTurn, readInto, type Read } from './reads.ts';
 import type { HarnessId, InstalledPlugin, MarketplaceView, PartKind, PartRef, PluginDetail, PluginScope, PluginTurn, PluginTurnResult, PluginView, PluginsView, TakeApartConfirm, YourName } from './types.ts';
 import { sameSource } from './values.ts';
-import { andList, isGitSetupProblem, toolNames } from './words.ts';
+import { andList, byToolOrder, isGitSetupProblem, toolList, toolNames } from './words.ts';
 
 const api = () => window.centralKnot;
 
@@ -1457,8 +1457,10 @@ export function wantView(readId: number | undefined, local = false): void {
  * Undo switch. Where it was pressed is the click's (LineClick `at`).
  */
 export interface LineAim {
-  home: string; source: string; marketName: string; plugin: string; tool: HarnessId; act: 'install' | 'place' | 'keep-out' | 'let-in' | 'uninstall' | 'take-apart'; item: PartRef; yours?: PartRef[];
+  home: string; source: string; marketName: string; plugin: string; tool: HarnessId; act: 'install' | 'place' | 'place-items' | 'keep-out' | 'let-in' | 'uninstall' | 'take-apart'; item: PartRef; yours?: PartRef[];
   only?: Pick<YourName, 'kind' | 'key'>;
+  /** PluginDetail.reviewRevision shown before confirming a broader placement or install. */
+  reviewed?: string;
   /** Installed non-placeable parts that stop on take-apart ("2 hooks and 1 command"), captured before uninstall removes the copy. */
   stoppedParts?: string;
   /** Confirmed take-apart material consequences verified by main immediately before uninstall. */
@@ -1482,11 +1484,12 @@ export type CompletionOutcome =
   | { kind: 'deferred-line'; stored: LineResult; prepare: () => void; reveal: () => Promise<boolean> }
   | { kind: 'reopen'; reopen: () => void; reveal?: () => void };
 export interface OutcomeCompletion { outcome: CompletionOutcome; focusTarget?: FocusTarget }
-interface LineClick extends Turn { aim: LineAim; opts?: LineOptions; at: ActionPlace }
+interface LineClick extends Turn { aim: LineAim; tools?: HarnessId[]; opts?: LineOptions; at: ActionPlace }
 const isLineClick = (turn: Turn): turn is LineClick => 'aim' in turn;
 const LINE_WORDS: Record<LineAim['act'], { waiting: string; running: string; done: string; not: string }> = {
   install: { waiting: 'Waiting to install', running: 'Installing', done: 'Installed', not: 'Not installed in' },
   place: { waiting: 'Waiting to put its items', running: 'Putting its items', done: 'Put', not: 'Not put in' },
+  'place-items': { waiting: 'Waiting to put compatible items', running: 'Putting compatible items', done: 'Put', not: 'Not put in' },
   'keep-out': { waiting: 'Waiting to turn off', running: 'Turning off', done: 'Turned off', not: 'Not turned off in' },
   'let-in': { waiting: 'Waiting to turn on', running: 'Turning on', done: 'Turned on', not: 'Not turned on in' },
   uninstall: { waiting: 'Waiting to uninstall', running: 'Uninstalling', done: 'Uninstalled', not: 'Not uninstalled from' },
@@ -1494,7 +1497,7 @@ const LINE_WORDS: Record<LineAim['act'], { waiting: string; running: string; don
 };
 /** What a line's click acts on, and where: "alpha in Copilot CLI", "alpha from Claude Code" (Uninstall…), "triage in Pi" (Put only), "of alpha in Pi" (a placement running). */
 const lineWhat = (aim: LineAim, running: boolean) => {
-  const what = aim.only && aim.act !== 'take-apart' ? aim.item.name : aim.act !== 'place' ? aim.plugin : running ? `of ${aim.plugin}` : '';
+  const what = aim.only && aim.act !== 'take-apart' ? aim.item.name : aim.act !== 'place' && aim.act !== 'place-items' ? aim.plugin : running ? `of ${aim.plugin}` : '';
   return [what, aim.act === 'uninstall' ? 'from' : 'in', toolNames[aim.tool]].filter(Boolean).join(' ');
 };
 
@@ -1573,9 +1576,9 @@ export function retire(plugin: string, from?: { source?: string; marketName?: st
 
 /** What a tool's line says while a click on its plugin in its tool waits or runs, on every row of the plugin's items. */
 export function lineBusy(plugin: string, marketName: string, tool: HarnessId): string | undefined {
-  const click = clickList.turns.filter(isLineClick).findLast(turn => turn.state !== 'ended' && turn.aim.plugin === plugin && turn.aim.marketName === marketName && turn.aim.tool === tool);
+  const click = clickList.turns.filter(isLineClick).findLast(turn => turn.state !== 'ended' && turn.aim.plugin === plugin && turn.aim.marketName === marketName && (turn.tools?.includes(tool) ?? turn.aim.tool === tool));
   if (!click) return undefined;
-  const { aim } = click, words = LINE_WORDS[aim.act];
+  const aim = { ...click.aim, tool }, words = LINE_WORDS[aim.act];
   // Put only <item> here waits and runs as "Waiting to put triage in Pi…": its own words, not a placement's.
   const [waiting, running] = aim.only && aim.act !== 'take-apart' ? ['Waiting to put', 'Putting'] : [words.waiting, words.running];
   if (click.state === 'waiting') return `${waiting} ${lineWhat(aim, false)}…`;
@@ -1587,7 +1590,26 @@ export function lineBusy(plugin: string, marketName: string, tool: HarnessId): s
  * it joins the page's list as a run of its own, run in its turn by main as the plugin's box on its page is (marketplaces.ts turn).
  */
 export function turnFromLine(aim: LineAim, opts?: LineOptions): void {
-  const click: LineClick = { state: 'waiting', run: { place: 'line', lastAt: 0 }, aim, opts, at: actionPlace(), work: () => runLine(click) };
+  if (aim.act === 'place-items' && (aim.only || !takesPlugins(aim.tool) || app.home?.home !== aim.home || pluginBusy(aim.source, aim.plugin) || lineBusy(aim.plugin, aim.marketName, aim.tool))) return;
+  queueLine(aim, opts);
+}
+
+/** All lines for one skill share a click, a before-image and one Undo. Never infer other destinations from a stale click. */
+export function addPluginSkillToAll(aims: readonly LineAim[], opts?: LineOptions): void {
+  const aim = aims[0], home = app.home, view = market.view;
+  if (!aim || acting() || !home || home.home !== aim.home || whyKindReadOnly(home, 'skills')
+    || !viewCurrent() || !view?.canWrite || view.home !== aim.home || view.switchProblem
+    || !view.marketplaces.some(entry => entry.source === aim.source && entry.name === aim.marketName && entry.plugins.some(p => p.name === aim.plugin))) return;
+  const tools = aims.map(each => each.tool);
+  if (new Set(tools).size !== tools.length || !aims.every(each =>
+    each.home === aim.home && each.source === aim.source && each.marketName === aim.marketName && each.plugin === aim.plugin
+    && each.act === 'place' && each.only?.kind === 'skill' && each.only.key === aim.only?.key && each.item.kind === 'skill' && each.item.name === aim.item.name
+    && home.sync.managed.includes(each.tool) && home.skills.tools.includes(each.tool) && view.tools.includes(each.tool))) return;
+  queueLine(aim, { placement: 'header', ...opts }, tools);
+}
+
+function queueLine(aim: LineAim, opts?: LineOptions, tools?: HarnessId[]): void {
+  const click: LineClick = { state: 'waiting', run: { place: 'line', lastAt: 0 }, aim, opts, tools, at: actionPlace(), work: () => runLine(click) };
   join(click);
   rerender();
 }
@@ -1597,29 +1619,33 @@ export function turnFromLine(aim: LineAim, opts?: LineOptions): void {
  * its result (`applyOutcome`) with its one Undo (`undoLine`), as the Plugins page says them.
  */
 async function runLine(click: LineClick): Promise<void> {
-  const { aim, opts } = click, atStart = profilesBefore();
+  const { aim, opts, tools } = click, atStart = profilesBefore();
   // An earlier act's result on this plugin in another tool goes with its Undo (one result a plugin per marketplace: retire), and this one says so.
-  const earlier = results.find(each => samePluginTarget(each.aim, aim) && each.aim.tool !== aim.tool && each.undo);
+  const earlier = !tools && results.find(each => samePluginTarget(each.aim, aim) && each.aim.tool !== aim.tool && each.undo);
   const before = aim.act === 'keep-out' ? app.home?.pluginItems?.find(each => each.tool === aim.tool && each.plugin === aim.plugin && each.marketName === aim.marketName) : undefined;
   const also = before ? wholeAlso({ ...aim.item, tool: aim.tool, install: before }).words : '';
   retire(aim.plugin, aim);
   rerender();
-  const turnWhat: PluginTurn = aim.act === 'keep-out' || aim.act === 'uninstall' || aim.act === 'take-apart' ? aim.act : 'let-in';
-  const req = aim.confirm
-    ? api().turnPlugin(aim.source, aim.plugin, turnWhat, aim.tool, aim.home, aim.only, aim.confirm)
+  const turnWhat: PluginTurn = aim.act === 'install' || aim.act === 'place' ? 'let-in' : aim.act;
+  const req = tools ? api().turnPlugin(aim.source, aim.plugin, turnWhat, undefined, aim.home, aim.only, undefined, tools)
+    : aim.reviewed !== undefined ? api().turnPlugin(aim.source, aim.plugin, turnWhat, aim.tool, aim.home, aim.only, undefined, undefined, aim.reviewed)
+    : aim.confirm ? api().turnPlugin(aim.source, aim.plugin, turnWhat, aim.tool, aim.home, aim.only, aim.confirm)
     : api().turnPlugin(aim.source, aim.plugin, turnWhat, aim.tool, aim.home, aim.only);
   const result = await req
     .catch((): PluginTurnResult => ({ stopped: 'That could not finish. Click Refresh to see where things stand.', done: [] }));
   if (!clickList.turns.includes(click)) return;
   // Every failure in its tool is said, once each (a Put only whose cleanup failed too has two).
-  const mine = result.done.filter(step => step.tool === aim.tool), failures = [...new Set(mine.filter(step => !succeeded(step.report)).map(step => step.report.message))];
+  const mine = tools ? result.done : result.done.filter(step => step.tool === aim.tool);
+  const failures = [...new Set(mine.filter(step => !succeeded(step.report)).map(({ tool, report }) =>
+    tools && !report.message.includes(toolNames[tool]) ? `${toolNames[tool]}: ${report.message}` : report.message))];
   const problem = result.stopped ?? (failures.length ? failures.join(' ') : undefined);
   const tookApart = aim.act === 'take-apart' && mine.some(step => step.action === 'remove' && succeeded(step.report));
-  const committed = tookApart || (!result.stopped && mine.some(step => succeeded(step.report)));
+  const batch = !!tools || aim.act === 'place-items' || (aim.act === 'place' && !!aim.reviewed);
+  const committed = tookApart || (batch ? mine.some(step => step.report.changed) : !result.stopped && mine.some(step => succeeded(step.report)));
   // The home and this page's view read again. On a drift refusal (`result.changed`), stay strictly read-only so refusing
   // never triggers a sync pass or write. A read that fails is said beside the result, so the line never stays "running".
   let read = true;
-  if (result.changed) {
+  if (result.changed || (batch && !committed && !!problem)) {
     try {
       const home = await api().look();
       if (home) setHome(home, { reload: false });
@@ -1631,7 +1657,7 @@ async function runLine(click: LineClick): Promise<void> {
         settleNav();
       }
     } catch { read = false; }
-    const reopened = opts?.onChanged?.();
+    const reopened = result.changed && opts?.onChanged?.();
     if (reopened) { applyOutcome(reopened); return; }
   } else {
     try {
@@ -1642,7 +1668,7 @@ async function runLine(click: LineClick): Promise<void> {
     } catch { read = false; }
   }
   const where = toolNames[aim.tool], words = LINE_WORDS[aim.act], ran = mine.length > 0 || !!result.stopped;
-  const already = aim.act !== 'uninstall' && aim.act !== 'take-apart' && (!ran || (!problem && aim.act === 'keep-out' && !mine.some(step => step.report.changed)));
+  const already = !batch && aim.act !== 'uninstall' && aim.act !== 'take-apart' && (!ran || (!problem && aim.act === 'keep-out' && !mine.some(step => step.report.changed)));
   // The record as the plugin's page reads it now: a click that ran nothing (the tool was already as it asked, since the line was
   // drawn) may still have changed which tools the plugin is kept out of.
   const now = market.view?.marketplaces.find(each => each.source === aim.source)?.switches?.[aim.plugin]?.entry;
@@ -1653,7 +1679,13 @@ async function runLine(click: LineClick): Promise<void> {
   const placedOnly = !already && !problem && !!aim.only && aim.act !== 'take-apart';
   let lineLead: string | undefined;
   let said: string;
-  if (tookApart) {
+  if (tools) {
+    const on = mine.filter(step => succeeded(step.report)).map(step => step.tool);
+    said = [on.length ? `${aim.item.name} is on in ${toolList(on)}.` : `${aim.item.name} wasn’t added.`,
+      ...failures, result.stopped].filter(Boolean).join(' ');
+  } else if (batch) {
+    said = [`${aim.plugin}: ${mine[0]?.report.message ?? result.stopped ?? 'Nothing changed.'}`, mine.length ? result.stopped : ''].filter(Boolean).join(' ');
+  } else if (tookApart) {
     const placedSteps = mine.filter(step => step.action === 'install-items' && succeeded(step.report));
     const failedSteps = mine.filter(step => step.action === 'install-items' && !succeeded(step.report));
     const placedNames = placedSteps.map(step => step.part?.name).filter((n): n is string => !!n);
@@ -1697,20 +1729,20 @@ async function runLine(click: LineClick): Promise<void> {
   const kept = !earlier ? '' : there.length ? resultSentence(resultLines(there), false)
     : stood ? `${toolNames[earlier.aim.tool]} stays ${stood}${undoes ? `; Undo is for ${where}` : ''}.`
     : undoes ? `Undo is for ${where}.` : '';
-  const headerNote = problem ? lineBox(aim.plugin, aim.marketName, aim.source, aim.tool).words : undefined;
+  const headerNote = problem && !batch ? lineBox(aim.plugin, aim.marketName, aim.source, aim.tool).words : undefined;
   // An install's or turn-on's notes: what it couldn't do beside it (marketplaces.ts promote: a copy placed alone there still in place).
-  const notes = aim.act === 'install' || aim.act === 'let-in' ? mine.flatMap(step => (succeeded(step.report) ? step.report.notes ?? [] : [])) : [];
+  const notes = tools || aim.act === 'install' || aim.act === 'let-in' ? mine.flatMap(step => (succeeded(step.report) ? step.report.notes ?? [] : [])) : [];
   const advice = reloadAdvice(settleReloads(pluginReloads(mine)), toolWays());
   const bound = reachedOthers(result.done, aim);
   const rest = [kept, ...notes, read ? '' : 'The page couldn’t be read again after it: Refresh shows where things stand.'];
-  const shortLine = lineLead ?? (placedOnly ? `Put in ${where}.` : undefined);
+  const shortLine = lineLead ?? (placedOnly && !tools ? `Put in ${where}.` : undefined);
   applyOutcome({
     outcome: {
       kind: opts?.placement ?? 'line',
       result: {
         aim, ...(bound ? { bound } : {}), words: [said, ...rest].filter(Boolean).join(' '),
         ...(shortLine ? { lineWords: [shortLine, ...rest].filter(Boolean).join(' ') } : {}),
-        next: advice.text, ...(advice.items.length ? { reloads: advice.items } : {}), failed: !!problem,
+        next: advice.text, ...(advice.items.length ? { reloads: advice.items } : {}), failed: !!problem || !read,
         ...(undoes ? { undo: undoOpts => void undoLine(aim, result.before ?? null, back, bound, undoOpts, opts?.placement, opts?.headerUndoTarget) } : {}),
       },
       at: click.at, done: mine, check: { checkProfile: did, before: atStart }, headerNote,
@@ -1929,10 +1961,12 @@ const undoLine = (aim: LineAim, before: PluginEntry | null, back: PluginOp[], wa
     if (view) viewFor = app.home?.readId;
     showView(view);
   } catch { read = false; }
-  const worked = !result.stopped && result.done.every(step => succeeded(step.report)), where = toolNames[aim.tool];
+  const worked = !result.stopped && result.done.every(step => succeeded(step.report));
+  const restored = result.done.filter(step => step.action === 'items-back' && succeeded(step.report));
+  const where = aim.only && restored.length ? toolList(restored.map(step => step.tool).sort(byToolOrder)) : toolNames[aim.tool];
   // An Undo with no step to run put only the record back (a click that ran nothing); one of Put only names its item, as its act did.
   const failures = resultLines(result.done, true).filter(line => !line.ok).map(line => line.text);
-  const outOnly = !!aim.only && aim.act !== 'take-apart' && worked && result.done.length > 0;
+  const outOnly = !!aim.only && aim.act !== 'take-apart' && worked && restored.length > 0;
   const reinstalled = aim.act === 'take-apart' && !result.stopped ? result.done.find(step => step.action === 'install' && step.tool === aim.tool && succeeded(step.report)) : undefined;
   const asVersion = reinstalled ? restoredVersion(reinstalled) : undefined;
   const restoredWhole = reinstalled ? `Undone: ${aim.plugin} is installed in ${where} again, whole${asVersion ? ` as ${asVersion}` : ''}.${reinstalled.deleted === true ? ' Without its saved options.' : reinstalled.deleted === 'unknown' ? ` Claude Code’s record of its plugins couldn’t be read, so it isn’t known whether ${aim.plugin}’s saved options are still there.` : ''}` : undefined;

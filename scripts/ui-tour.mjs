@@ -1449,25 +1449,31 @@ if (wanted('plugin-items')) {
   await a.theme('light'); await shot(a, 'skill-open-860-light', 'The same at 860×560, light.'); await a.theme('dark');
   await size(1728, 1117); await shot(a, 'skill-open-1728', 'The open file panel at 1728×1117.'); await size(1280, 800);
   await a.click(`${byId(rowPart('file-details', 'skills', 'document-tools@team-tools/pdf-reader'))}`); await a.settle();
-  // The row's own switch turns it off in every tool that has it. Copilot CLI and Codex have it off already, and Claude Code has
-  // no switch for one skill of a plugin, so there it turns the whole plugin off, as the switch's name and tooltip say first.
-  const pdfSwitch = `${byId(rowPart('switch', 'skills', 'document-tools@team-tools/pdf-reader'))}`;
-  await shot(a, 'main-switch-before', `Before the row's switch is clicked (pdf-reader open, on in Claude Code only): its name and tooltip say “${await a.run(`document.querySelector('${pdfSwitch}').getAttribute('aria-label')`)}”`);
-  await a.click(pdfSwitch); await waitFor(a, `!!document.querySelector('#outcome-undo-plugin')`, 15000);
-  await shot(a, 'main-switch-whole', 'Clicked pdf-reader’s own switch: the whole plugin document-tools is off in Claude Code, with Claude Code’s own command, and the band says pdf-reader is off there and names what went with it, with one Undo and no second button.');
+  // The skill switch opens the tool controls. Claude Code's whole-plugin change needs its own review.
+  const pdfKey = 'document-tools@team-tools/pdf-reader', pdfSwitch = byId(rowPart('switch', 'skills', pdfKey));
+  await shot(a, 'main-switch-before', 'With pdf-reader selected, review the tool controls before changing the whole plugin.');
+  await a.click(pdfSwitch);
+  const whole = '.details .line-cell-whole [aria-haspopup="dialog"][id$="-claude-cli"]';
+  await waitFor(a, `!!document.querySelector('${whole}')`, 15000);
+  await a.click(whole);
+  await a.click(byId(rowPart('scope-all', 'skills', pdfKey, 'claude-cli')));
+  const undo = `${byId(rowPart('line-undo', 'skills', pdfKey, 'claude-cli'))}, #outcome-undo`;
+  await waitFor(a, `!!document.querySelector('${undo}')`, 15000);
+  await shot(a, 'main-switch-whole', 'Confirmed turning off document-tools in Claude Code, including its other skill.');
   await size(860, 560); await shot(a, 'main-switch-whole-860', 'The same at 860×560.'); await size(1280, 800);
-  await a.click('#outcome-undo-plugin'); await a.settle();
+  await a.click(undo); await a.settle();
   await shot(a, 'main-switch-whole-undone', 'Clicked Undo: document-tools is on in Claude Code again.');
-  await a.click(`${byId(rowPart('open', 'skills', 'document-tools@team-tools/pdf-reader'))}`);
-  // spreadsheet is on in all three: its switch turns it off in Copilot CLI and Codex with their own switches and the whole
-  // plugin in Claude Code, and its one Undo turns them all back on.
-  await a.click(`${byId(rowPart('switch', 'skills', 'document-tools@team-tools/spreadsheet'))}`); await waitFor(a, `!!document.querySelector('#outcome-undo-plugin')`, 15000);
-  await shot(a, 'main-switch-changed', 'Clicked spreadsheet’s own switch: off in Copilot CLI and Codex at once, each with its own switch, and in Claude Code, which has no switch for one skill of a plugin, with the whole plugin document-tools; the band names what went with it, with Undo.');
+  await a.click(byId(rowPart('open', 'skills', pdfKey)));
+  const sheetKey = 'document-tools@team-tools/spreadsheet';
+  await a.click(byId(rowPart('switch', 'skills', sheetKey)));
+  await a.click(byId(rowPart('enable', 'skills', sheetKey, 'codex-cli')));
+  await waitFor(a, `!!document.querySelector('#outcome-undo-plugin')`, 15000);
+  await shot(a, 'main-switch-changed', 'Turned off spreadsheet in Codex alone. The plugin and its other skill keep their settings.');
   await size(860, 560); await a.click('#sidebar-toggle');
-  await shot(a, 'main-switch-changed-860-sidebar', 'The same at 860×560 with the sidebar open: the sentence keeps the width, Undo beside or under it.');
+  await shot(a, 'main-switch-changed-860-sidebar', 'The same at 860×560 with the sidebar open and Undo in view.');
   await a.click('#sidebar-toggle'); await size(1280, 800);
   await a.click('#outcome-undo-plugin'); await a.settle();
-  await shot(a, 'main-switch-changed-undone', 'Clicked Undo: “Undone: spreadsheet is back on in Claude Code, Copilot CLI and Codex.”');
+  await shot(a, 'main-switch-changed-undone', 'Undo turns spreadsheet back on in Codex.');
   if (await a.has(`#${rowPart('open', 'skills', 'triage')}`)) {
     await a.click(`#${rowPart('open', 'skills', 'triage')}`); await shot(a, 'copy-and-plugin', 'Opened triage: the copy in Pi and the plugin installed in Codex share the row, its SKILL.md being the same; Codex’s line has its switch.');
     // Each tool's switch for the item is in its opened row, and applies at once. issue-tracker is off in Codex: its switch

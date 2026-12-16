@@ -65,7 +65,8 @@ function pluginResult(a: Extract<Activity, { kind: 'plugin' }>): Description {
   const whereScope = Array.isArray(change?.scope) ? list(change.scope.map(toolName)) : where;
   const choice = change && {
     on: Array.isArray(change.scope) ? 'Only in ' + list(change.scope.map(toolName)) : change.scope === 'all' ? 'Sync to all' : 'Turned on',
-    off: 'Turned off', add: 'Added', 'keep-out': 'Kept out of ' + where, 'let-in': 'Allowed in ' + where,
+    off: 'Turned off', add: 'Added', 'keep-out': 'Kept out of ' + where,
+    'let-in': Array.isArray(change.scope) ? 'Added one skill in ' + whereScope : 'Allowed in ' + where,
     uninstall: where ? 'Uninstalled from ' + where : 'Uninstalled', 'tool-off': 'Turned off in ' + where,
     'take-apart': 'Split into items', 'place-items': whereScope ? 'Put compatible items in ' + whereScope : 'Put compatible items',
     'remove-items': whereScope ? 'Removed individual items from ' + whereScope : 'Removed individual items',

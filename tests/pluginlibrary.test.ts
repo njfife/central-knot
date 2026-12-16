@@ -982,7 +982,7 @@ test('itemsView carries hasCopy on each YourName from the same disk read: set fo
 });
 
 test('Pi reads his own found copy only from the shared skills folder: clashes and notIn/report carry shared, and Take over clears it', async () => {
-  const SHARED = 'notes: Pi reads yours from the shared skills folder, which Central Knot never writes. Take it over on its Library row to use the plugin’s.';
+  const SHARED = 'notes: Pi reads yours from the shared skills folder. Choose Manage on its Library row to use the plugin’s.';
   const box = await kitHome();
   try {
     await put(join(box.home, '.agents/skills/notes/SKILL.md'), skill('notes', 'mine in shared'));
@@ -1365,7 +1365,7 @@ test('A skill he has in Pi and OpenCode only through the shared folder: no Use t
     const clashes = (await box.view()).items!.kit!.yours!;
     assert.deepEqual([clashes['pi-cli']!, clashes['opencode-cli']!].map(names => names.find(name => name.key === 'mapper')?.held?.shared), [true, true]);
     const { yourSaid } = await import('../src/pluginstatus.ts');
-    assert.equal(yourSaid(clashes['pi-cli']!.find(name => name.key === 'mapper')!, 'pi-cli'), 'mapper: Pi reads yours from the shared skills folder, which Central Knot never writes. Take it over on its Library row to use the plugin’s.');
+    assert.equal(yourSaid(clashes['pi-cli']!.find(name => name.key === 'mapper')!, 'pi-cli'), 'mapper: Pi reads yours from the shared skills folder. Choose Manage on its Library row to use the plugin’s.');
   } finally { await box.cleanup(); }
 });
 

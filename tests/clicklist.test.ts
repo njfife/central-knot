@@ -2685,7 +2685,7 @@ test('The copy question says once what any choice does, naming only the tools ev
   assert.deepEqual(effects(question), ['Codex keeps reading its copy from elsewhere, which Central Knot doesn’t write.', 'Codex keeps reading its copy from elsewhere, which Central Knot doesn’t write.', '']);
 });
 
-test('Choosing a copy on a row runs the plugin switch for another tool holding that skill off through a plugin', async t => {
+test('Choosing a found skill’s copy leaves another tool’s matching plugin skill off', async t => {
   onLibrary();
   const { switched, takeIn } = differingPluginHome(t);
   const question = copyQuestion({ kinds: ['skills'], view: { filter: 'all', order: 'name', from: 'anywhere', find: '' } } as any, 'skills', 'draft', () => {});
@@ -2695,8 +2695,9 @@ test('Choosing a copy on a row runs the plugin switch for another tool holding t
   await settled();
   takeIn();
   await main.pass({ results: [{ item: 'draft', harness: 'claude-cli', outcome: 'written', message: '' }], writes: 1, made: ['chosen-draft'], reloads: [] });
-  assert.equal(switched.length, 1);
-  assert.deepEqual(switched[0]?.slice(0, 6), ['/market', 'team', 'kit', 'draft', 'codex-cli', true]);
+  assert.deepEqual(switched, []);
+  assert.deepEqual(app.home!.pluginItems![0]!.skillsOff, ['draft']);
+  assert.deepEqual(main.sent, ['draft on, seen off']);
 });
 
 test('Manual Add on a folded Found agent matching a disabled multi-item Copilot CLI plugin leaves the plugin disabled and its companion agent untouched', async t => {
@@ -2752,7 +2753,7 @@ test('Manual Add on a folded Found agent matching a disabled multi-item Copilot 
     `outcome must not claim Copilot CLI has it on while plugin stayed off: ${app.outcome?.text}`);
 });
 
-test('Use the latest for the rest runs the plugin switch for chosen items held off through a plugin', async t => {
+test('Use the latest for the rest leaves matching plugin skills off', async t => {
   onLibrary();
   const { switched, takeIn } = differingPluginHome(t);
   openWalkthrough();
@@ -2766,17 +2767,16 @@ test('Use the latest for the rest runs the plugin switch for chosen items held o
   await settled();
   takeIn();
   await main.pass({ results: [{ item: 'draft', harness: 'claude-cli', outcome: 'written', message: '' }], writes: 1, made: ['chosen-draft'], reloads: [] });
-  assert.equal(switched.length, 1);
-  assert.deepEqual(switched[0]?.slice(0, 6), ['/market', 'team', 'kit', 'draft', 'codex-cli', true]);
+  assert.deepEqual(switched, []);
+  assert.deepEqual(app.home!.pluginItems![0]!.skillsOff, ['draft']);
+  assert.deepEqual(main.sent, ['draft on, seen off']);
 });
 
-test('Use the latest for the rest carries reloads from both its chosen library writes and its plugin switches through tellWritten', async t => {
+test('Use the latest for the rest reports only the chosen library writes, leaving matching plugin skills and unrelated reloads out', async t => {
   onLibrary();
-  const { takeIn } = differingPluginHome(t);
-  const pluginReload = { tool: 'codex-cli' as const, kind: 'skill' as const, key: 'draft', on: true, plugin: 'kit@team' };
+  const { switched, takeIn } = differingPluginHome(t);
   const chosenReload = { tool: 'pi-cli' as const, kind: 'skill' as const, key: 'draft', on: true };
   const bystanderReload = { tool: 'opencode-cli' as const, kind: 'skill' as const, key: 'unrelated', on: true };
-  t.mock.method(api, 'setPluginSkill', async () => ({ reports: [{ ...report('skill-off', 'Turned on.'), tool: 'codex-cli' as const, reloads: [pluginReload] }] }));
   undatedSecond();
   openWalkthrough();
   const band = walkthroughBand(['skills'], () => null);
@@ -2784,7 +2784,8 @@ test('Use the latest for the rest carries reloads from both its chosen library w
   await settled();
   takeIn();
   await main.pass({ results: [{ item: 'draft', harness: 'pi-cli', outcome: 'written', message: '' }], writes: 1, made: ['chosen-draft'], reloads: [chosenReload, bystanderReload] });
-  assert.deepEqual(app.outcome?.reloads, [chosenReload, pluginReload]);
+  assert.deepEqual(switched, []);
+  assert.deepEqual(app.outcome?.reloads, [chosenReload]);
 });
 
 test('Use the latest for the rest in the walkthrough passes dated and undated items and advances to what still waits', async t => {
@@ -2822,7 +2823,7 @@ test('Use the latest for the rest in the walkthrough passes dated and undated it
   assert.deepEqual([walkingAt(), textOf(doneBand).includes('done'), textOf(doneBand).includes('1 skipped item still waits for a choice')], [undefined, true, true]);
 });
 
-test('Walkthrough Use the latest for the rest replaces the History hover, keeps its Undo in header with plugin-switch scope, and drops “Every item has a copy chosen” after Undo until Restore', async t => {
+test('Walkthrough Use the latest for the rest replaces the History hover, keeps its Undo in the header scoped to chosen copies, and drops “Every item has a copy chosen” after Undo until Restore', async t => {
   onLibrary();
   const { takeIn } = differingPluginHome(t);
   const live = (key: string) => ({
@@ -2866,7 +2867,7 @@ test('Walkthrough Use the latest for the rest replaces the History hover, keeps 
   assert.deepEqual([app.outcome?.text, app.outcome?.history, textOf(drawnUndo), focusedId],
     ['Used the latest copy for 2 items.', undefined, 'Undo all 2', 'outcome-undo']);
   assert.equal(drawnUndo?.attrs.title,
-    'Take draft and second out of Central Knot again: each tool gets back what it had before. Plugin switches turned on with this press stay on.');
+    'Take draft and second out of Central Knot again: each tool gets back what it had before.');
   assert.ok(textOf(walkthroughBand(['skills'], () => null)).includes('Every item has a copy chosen.'));
 
   const undoCalls: unknown[][] = [];
@@ -2886,7 +2887,7 @@ test('Walkthrough Use the latest for the rest replaces the History hover, keeps 
   assert.deepEqual(undoCalls[0], ['skills', ['ch-draft', 'ch-second'], '/home', false, 'chosen']);
   const drawnRestore = findById(listResult()[0], 'outcome-undo');
   assert.deepEqual([app.outcome?.text, textOf(drawnRestore)],
-    ['draft and second are out of Central Knot again. Each tool has what it had before. Plugin switches turned on with this press stay on.', 'Restore all 2']);
+    ['draft and second are out of Central Knot again. Each tool has what it had before.', 'Restore all 2']);
   const afterUndoWalk = textOf(walkthroughBand(['skills'], () => null));
   assert.equal(afterUndoWalk.includes('Every item has a copy chosen.'), false);
   assert.ok(afterUndoWalk.includes('No found item waits for a choice of copy now.'));
@@ -3567,7 +3568,7 @@ test('Bulk Turn failure, differing Add, and already-on plugin row say exact fact
         const cancelBtn = findById(busyActions, 'take-over-cancel-skills-charlie-claude-cli');
         const confirmBtn = findById(busyActions, 'take-over-confirm-skills-charlie-claude-cli');
         assert.equal(clearBtn.attrs.title.startsWith('Clear Claude Code’s own switch'), true);
-        assert.equal(confirmBtn.attrs.title.startsWith('Remove the copy'), true);
+        assert.equal(confirmBtn.attrs.title.startsWith('Manage the shared copy'), true);
         assert.equal(cancelBtn.attrs.disabled, '');
         const item = { ...newItem('charlie', 'charlie'), on: true, versions: [
           { hash: 'h2', at: '2026-11-25T10:00:00Z', from: { how: 'found', in: 'claude-cli' } },

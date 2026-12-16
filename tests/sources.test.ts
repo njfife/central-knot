@@ -18,6 +18,7 @@ import { DAY_MS } from '../src/model.ts';
 import { applyServers } from '../src/servers.ts';
 import { addSource, checkDue, checkSource, compareItem, createSourceUndo, lookItemFile, previewSource, removeSource, restoreSource, rowClick, SOURCE_CHECK_EVERY_MS, SOURCE_RESTORE_GONE, sourcesView } from '../src/sources.ts';
 import { copyOf, lookOf, readSources, saveSources, sourcesFolder } from '../src/sourcestore.ts';
+import { sourceIssues } from '../src/sourceissues.ts';
 import { chooseTools } from '../src/toolchoice.ts';
 import type { SourceCompare, SourcePreview } from '../src/types.ts';
 import { bytes, everywhere, folderOf, historyActions, itemOf, put, sandbox, seen, skillText, type Box } from './skillclicks.ts';
@@ -94,6 +95,46 @@ async function oneSkill(box: Box, name: string, { skill = name, body = 'First.',
 }
 const bodyOf = async (box: Box, key: string) => { const item = (await itemOf(box, key))!; return (await readFile(join(box.home, '.central-knot/items/skills', key, 'versions', item.hash, 'SKILL.md'), 'utf8')).trim().split('\n').at(-1); };
 const toolBody = async (box: Box, tool: string, key: string) => (await readFile(join(folderOf(box, tool as never, key), 'SKILL.md'), 'utf8').catch(() => undefined))?.trim().split('\n').at(-1);
+
+test('Saved source issues are independent of the source record, manual sync, last-read content and History', async () => {
+  const box = await sandbox();
+  try {
+    let saved: string[] = [];
+    const open = () => sourceIssues(box.home, saved, async ids => { saved = ids; }, error => assert.fail(String(error)));
+    const context = Object.assign(box.context, { sourceIssues: open() });
+    const a = await oneSkill(box, 'first'), b = await oneSkill(box, 'second');
+    await rename(a.repo.dir, a.repo.dir + '-away');
+    await rename(b.repo.dir, b.repo.dir + '-away');
+    await check(box, a.id);
+    const before = (await check(box, b.id)).view!.sources;
+    const issue = before[0].issues!.problem!.issueId;
+    const record = await readSources(box.home), history = await readHistory(context);
+    await context.sourceIssues.set(issue, true);
+    assert.deepEqual(await readSources(box.home), record);
+    assert.deepEqual(await readHistory(context), history);
+    context.sourceIssues = open();
+    const again = await check(box, a.id);
+    assert.ok(again.stopped, 'a manual retry still reports its failure');
+    assert.deepEqual(again.view!.sources.map(s => [s.problem, !!s.issues?.problem?.dismissed]), [[before[0].problem, true], [before[1].problem, false]]);
+
+    await rm(copyOf(box.home, a.id), { recursive: true });
+    const missing = (await sourcesView(context, box.tools)).sources[0];
+    assert.ok(missing.unread && missing.issues?.unread && !missing.issues.unread.dismissed);
+    await context.sourceIssues.set(missing.issues.unread.issueId, true);
+    await context.sourceIssues.set(issue, false);
+    const restored = (await sourcesView(context, box.tools)).sources[0];
+    assert.equal(restored.issues?.problem?.dismissed, undefined);
+    assert.equal(restored.issues?.unread?.dismissed, true);
+    await context.sourceIssues.set(issue, true);
+    await rename(a.repo.dir + '-away', a.repo.dir);
+    const recovered = await check(box, a.id);
+    assert.equal(recovered.view!.sources[0].issues, undefined);
+    assert.deepEqual(saved, []);
+    await rename(a.repo.dir, a.repo.dir + '-away');
+    const recurred = (await check(box, a.id)).view!.sources[0];
+    assert.ok(recurred.problem && !recurred.issues?.problem?.dismissed);
+  } finally { await box.cleanup(); }
+});
 
 test('S = seen: Check now with nothing new at the source changes nothing, and tells History nothing', async () => {
   const box = await sandbox();

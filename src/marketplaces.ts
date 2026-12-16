@@ -7,7 +7,8 @@ import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { inside, installedContents, marketplacePage, pluginDetail, pluginFiles, projectOfferedItems, readmeIn, sourceLabel, type PluginFiles, type ReadAs } from './catalogdetail.ts';
 import { cannotHold } from './mcp.ts';
-import { readShape } from './skillfiles.ts';
+import { readShape, rootOf } from './skillfiles.ts';
+import { isDisabled, readSwitchFile } from './skillswitch.ts';
 import { skillCannotLoad } from './skills.ts';
 import { searchPath } from './platform.ts';
 import { installedPartKey, installedStoppedParts, sameTakeApartConfirm, takeApartConfirm, takeApartSiblings } from './pluginline.ts';
@@ -953,7 +954,7 @@ export function createMarketplaces(host: MarketplaceHost, use: MarketplaceEngine
    * ItemsAsk `only`), checked first by onlyRefused, which reads the plugin's items once for the look and the run to read too; its
    * entry is recorded once the item is in its tool, so a refusal, or an item that doesn't land (what the run did put back), leaves
    * the record as it was, byte for byte, or none where there was none: nothing to undo. In a tool that takes plugins it never
-   * installs the plugin: its entry only marks the item placed alone there (aloneEntry), and the table is not asked.
+   * installs the plugin: its entry only marks the item placed alone there (placedEntry), and the table is not asked.
    * Off reaches the items placed alone too, by its switch or an untick of the last tool it is in (their marks stay, for its Undo).
    * A tool's install that goes in clears its marks there once Central Knot's copies there are gone (install's promote).
    * Off from a tool's own page (`tool-off`) acts in that tool alone: where it takes plugins, its copy turned off by its own setting
@@ -962,11 +963,26 @@ export function createMarketplaces(host: MarketplaceHost, use: MarketplaceEngine
    * ItemsAsk `toolOff`). A box ticked for one tool, Put only and that Off write their items in that tool alone, their Undo too
    * (`heldTo`: ItemsAsk and PluginOp `writeIn`).
    */
-  const turn = (source: string, plugin: string, what: PluginTurn, tool: HarnessId | undefined, home: unknown, only?: Pick<YourName, 'kind' | 'key'>, confirm?: TakeApartConfirm, scope?: PluginScope): Promise<PluginTurnResult> =>
-    turnInternal(source, plugin, what, tool, home, only, confirm, undefined, scope);
-  async function turnInternal(source: string, plugin: string, what: PluginTurn, tool: HarnessId | undefined, home: unknown, only?: Pick<YourName, 'kind' | 'key'>, confirm?: TakeApartConfirm, collectFresh?: FreshCandidate[], scope?: PluginScope): Promise<PluginTurnResult> {
+  const turn = (source: string, plugin: string, what: PluginTurn, tool: HarnessId | undefined, home: unknown, only?: Pick<YourName, 'kind' | 'key'>, confirm?: TakeApartConfirm, scope?: PluginScope, reviewed?: string): Promise<PluginTurnResult> =>
+    turnInternal(source, plugin, what, tool, home, only, confirm, undefined, scope, reviewed);
+  async function turnInternal(source: string, plugin: string, what: PluginTurn, tool: HarnessId | undefined, home: unknown, only?: Pick<YourName, 'kind' | 'key'>, confirm?: TakeApartConfirm, collectFresh?: FreshCandidate[], scope?: PluginScope, reviewed?: string): Promise<PluginTurnResult> {
+    if (reviewed !== undefined) {
+      const away = notOpen(home);
+      if (away) return { stopped: away, done: [] };
+      if (!tool || only || scope || (what !== 'let-in' && what !== 'place-items')) return { stopped: 'That request was malformed, so nothing ran.', done: [] };
+      // A placement adds copies at their linked versions. Updating existing versions belongs to Update.
+      if (what === 'let-in' && !takesPlugins(tool)) return placeItems(source, plugin, home, [tool], undefined, reviewed);
+      if (what === 'place-items') return placeItems(source, plugin, home, nativeBatchTargets(tool), undefined, reviewed);
+      if (await reviewChanged(source, plugin, reviewed)) return reviewAgain();
+    }
+    // A scoped Put only never enters the whole-plugin table, even for a single native destination.
+    if (what === 'let-in' && scope !== undefined) {
+      if (tool !== undefined || !skillBatch(only, scope)) return { stopped: 'That request was malformed, so nothing ran.', done: [] };
+      // Place Claude Code's copy before its folder readers, even when the click came from one of their tabs.
+      return placeItems(source, plugin, home, harnessIds.filter(each => scope.includes(each)), only!.key);
+    }
     if (what === 'take-apart') return takeApart(source, plugin, tool, home, only, confirm);
-    if (what === 'place-items') return placeItems(source, plugin, tool, home, scope);
+    if (what === 'place-items') return placeItems(source, plugin, home, nativeBatchTargets(tool, scope));
     if (what === 'remove-items') return removeItems(source, plugin, tool, home, scope);
     const checked = only && await onlyRefused(home, source, plugin, what, tool, only);
     if (checked && 'refused' in checked) return { stopped: checked.refused, done: [] };
@@ -1004,7 +1020,8 @@ export function createMarketplaces(host: MarketplaceHost, use: MarketplaceEngine
     const aloneHeld = alone && (known.unknown.includes(alone) ? recordUnread(alone) : heldAlone(stateOf(entry, plugin, alone), alone, plugin, only!.key));
     if (aloneHeld) return { stopped: aloneHeld, done: [] };
     // Uninstall, and Off from the own page of a tool that takes no plugins, record what an untick does.
-    let after = alone ? aloneEntry(before, alone, only!, fresh) : turnedEntry(before, what === 'uninstall' || what === 'tool-off' ? 'keep-out' : what, tool, fresh, has, shown.tools);
+    let after = checked && tool ? placedEntry(before ?? initialPlacement(fresh(), shown, entry), tool, only!)
+      : turnedEntry(before, what === 'uninstall' || what === 'tool-off' ? 'keep-out' : what, tool, fresh, has, shown.tools);
     if (!after) return { stopped: 'That doesn’t apply to this plugin now, so nothing was changed. Read the page again.', done: [] };
     // Only in and Sync to all are single turns, with one before-image, even when they add and remove
     // destinations at once. Never briefly turn a plugin on everywhere before narrowing its scope.
@@ -1015,14 +1032,7 @@ export function createMarketplaces(host: MarketplaceHost, use: MarketplaceEngine
       }
       after = scopedEntry(after, scope, entry.items?.[plugin]?.lines);
     }
-    if (!alone && tool && !takesPlugins(tool)) {
-      if (only) {
-        const followedWhole = !!before?.on && !before.except.includes(tool) && !before.selective?.includes(tool);
-        if (!followedWhole) after = withSelective(after, tool);
-      } else if (what === 'let-in' || what === 'keep-out' || what === 'tool-off') {
-        after = withoutSelective(after, tool);
-      }
-    }
+    if (!only && tool && !takesPlugins(tool) && (what === 'let-in' || what === 'keep-out' || what === 'tool-off')) after = withoutSelective(after, tool);
     const record = withEntry(known.record, source, plugin, after);
     const ops: PluginOp[] = [], held: PluginDone[] = [], itemsIn: HarnessId[] = alone ? [alone] : [];
     const marketName = entry.name || after.marketName;
@@ -1169,7 +1179,7 @@ export function createMarketplaces(host: MarketplaceHost, use: MarketplaceEngine
     // (PluginEntry keptOut); the plugin's On, which lets them back (pluginlibrary.ts clickOn), and a tick of that tool clear it.
     // Applied to the current record on disk so cleared `alone` marks from `promote` are never overwritten by a pre-promote snapshot.
     const addKept = what === 'tool-off' && items?.kept?.length ? items.kept : undefined;
-    const clearKept = (what === 'on' && !!after.keptOut) || (what === 'let-in' && !!tool && !!after.keptOut?.[tool]);
+    const clearKept = (what === 'on' && !!after.keptOut) || (what === 'let-in' && !only && !!tool && !!after.keptOut?.[tool]);
     if (!saveError && (addKept || clearKept)) {
       try {
         await changeRecord(shown.home, now => {
@@ -1203,14 +1213,17 @@ export function createMarketplaces(host: MarketplaceHost, use: MarketplaceEngine
     return scope.every(each => takesPlugins(each)) ? [...scope] : undefined;
   }
 
+  const reviewChanged = async (source: string, plugin: string, reviewed: string) =>
+    (await readDetail(source, plugin, true, false))?.reviewRevision !== reviewed;
+  const reviewAgain = (): PluginTurnResult => ({ changed: true, stopped: 'The plugin changed. Review its items again. Nothing was added.', done: [] });
+
   /**
-   * Batch standalone placement (`place-items`) for one or more native plugin tools in one turn:
+   * Standalone placement of compatible items in one reviewed tool or blocked native tools, or one skill in all requested tools:
    * reads offered items once (`offeredFrom`), classifies every part per target tool against live disk/Library state
    * (never raw manifest counts), skips personal/other-source conflicts and incompatible items, verifies landing before
    * updating `plugins.json`, and returns reverse-ordered Undo ops plus guarded fresh-item cleanup.
    */
-  async function placeItems(source: string, plugin: string, tool: HarnessId | undefined, home: unknown, scope?: PluginScope): Promise<PluginTurnResult> {
-    const targets = nativeBatchTargets(tool, scope);
+  async function placeItems(source: string, plugin: string, home: unknown, targets: HarnessId[] | undefined, skill?: string, reviewed?: string): Promise<PluginTurnResult> {
     if (!targets) return { stopped: 'That request was malformed, so nothing ran.', done: [] };
     const stopped = await guard(home, targets);
     if (stopped) return { stopped, done: [] };
@@ -1221,6 +1234,7 @@ export function createMarketplaces(host: MarketplaceHost, use: MarketplaceEngine
     if (!entry || !listed || targets.some(each => !shown.tools.includes(each))) {
       return { stopped: 'It is no longer listed here, so nothing was changed. Read the page again.', done: [] };
     }
+    if ((skill || reviewed) && !known.partsKnown) return { stopped: shown.partsWait ?? firstReadWaits([], false), done: [] };
     if (waitsToMove(entry, plugin)) {
       return { stopped: 'Wait for this plugin’s earlier parts to finish moving first. Nothing was changed.', done: [] };
     }
@@ -1245,6 +1259,7 @@ export function createMarketplaces(host: MarketplaceHost, use: MarketplaceEngine
         heldDone.push({ source: entry.source, marketName, plugin, tool: each, action: 'install-items', report: { tool: each, outcome: 'held', message: why, runs: [], changed: false } });
         continue;
       }
+      if (skill || !takesPlugins(each)) { eligibleTools.push(each); continue; }
       const blk = blocked(shown, entry, each);
       const unavail = unavailable(shown, entry, plugin, each);
       if (!blk || unavail !== blk) {
@@ -1260,20 +1275,41 @@ export function createMarketplaces(host: MarketplaceHost, use: MarketplaceEngine
 
     const files = await parseItems(await itemFiles(await context(), entry.source, plugin), plugin);
     if (!files.files || !files.parsed) return { stopped: files.problem ? `${files.problem} Nothing was changed.` : 'Its files can’t be read. Nothing was changed.', done: [] };
-    const offered = await offeredFrom(files.files, files.parsed);
+    const offered = await offeredFrom(files.files, skill ? {
+      skill: { items: files.parsed.skill.items.filter(item => item.key === skill) }, agent: { items: [] }, mcp: { items: [] },
+    } : files.parsed);
+    if (reviewed !== undefined && await reviewChanged(source, plugin, reviewed)) return reviewAgain();
     const share = host.share?.();
     if (!share) return { stopped: 'That doesn’t apply to this plugin now, so nothing was changed. Read the page again.', done: [] };
+    if (skill) {
+      const part = offered[0];
+      if (offered.length !== 1 || !part || part.unreadable || part.leftOut) return { stopped: `${skill} can’t be read from ${plugin} now. Nothing changed.`, done: [] };
+      // Disk.switchedOff knows copies already on disk. A tool can also disable a name or path before its first copy.
+      const shape = await readShape(join(files.files.folder, part.path));
+      for (const each of eligibleTools) {
+        const target = { folder: part.name, name: shape?.name ?? part.name, skillFile: join(rootOf(share, each), part.name, 'SKILL.md') };
+        if (isDisabled(share, await readSwitchFile(share, each), target)) {
+          part.cannot = { ...part.cannot, [each]: `${toolName(each)}’s own settings keep it off` };
+        }
+      }
+    }
 
     const fresh = () => newEntry(entry.source, marketName, plugin, false);
-    // Keep `except: []` when creating a new Off entry so turning the plugin On later (master switch, bulk Turn on, Find Install, Only in…) still reaches compatible tools.
-    const baseEntry: PluginEntry = before ?? { ...fresh(), on: false, except: [] };
+    const explicit = !!skill || eligibleTools.some(each => !takesPlugins(each));
+    const baseEntry = before ?? (explicit ? initialPlacement(fresh(), shown, entry) : fresh());
 
-    const ran = await runBatchAlone(share, shown.tools, baseEntry, eligibleTools, offered, files, { source: entry.source, marketName, plugin, action: 'install-items' });
+    const ran = await runBatchAlone(share, shown.tools, baseEntry, eligibleTools, offered, files, { source: entry.source, marketName, plugin, action: 'install-items' }, !!skill);
     for (const told of ran.notices) host.notices?.(told.kind, told.notices);
     if (!ran.anyLanded || !ran.entry) {
       return { done: [...ran.done, ...heldDone], before: before ?? null, back: [], ...(ran.stopped ? { stopped: ran.stopped } : {}) };
     }
 
+    if (explicit) {
+      // Only landed copies earn a mark. A skipped destination never becomes owed to the next sync.
+      for (const { tool: each } of ran.backOps.toReversed()) {
+        ran.entry = placedEntry(ran.entry, each, skill ? { kind: 'skill', key: skill } : undefined);
+      }
+    }
     let written: PluginRecord | undefined;
     let saveError: string | undefined;
     try { written = await changeRecord(shown.home, now => withEntry(now, source, plugin, ran.entry!), known.record); }
@@ -1511,14 +1547,21 @@ export function createMarketplaces(host: MarketplaceHost, use: MarketplaceEngine
     return Object.keys(alone).length ? { ...rest, alone } : rest;
   }
 
-  /**
-   * Put only's entry in a tool that takes plugins (library.ts A PLUGIN, PLACED ALONE): the item marked placed alone there, and the
-   * whole plugin owed nothing new: where there is no entry, Off and kept out of every tool; where it was wanted in that tool, kept
-   * out of it now; else as it was.
-   */
-  function aloneEntry(before: PluginEntry | undefined, tool: HarnessId, only: Pick<YourName, 'kind' | 'key'>, fresh: () => PluginEntry): PluginEntry {
-    const base = before ?? { ...fresh(), on: false, except: [...harnessIds] };
-    return withAlone({ ...base, except: base.on && !base.except.includes(tool) ? [...base.except, tool] : base.except }, tool, only);
+  /** Keep confirmed active installations, without making a tool that joins later a destination for the plugin. */
+  function initialPlacement(base: PluginEntry, shown: PluginsView, entry: MarketplaceView): PluginEntry {
+    const active = shown.tools.filter(each => {
+      const copy = stateOf(entry, base.plugin, each);
+      return copy.state === 'installed' && !copy.off;
+    });
+    return { ...base, on: !!active.length, except: harnessIds.filter(tool => !active.includes(tool)) };
+  }
+
+  /** Native tools own a standalone item. Items-only tools follow their selection unless the whole set was requested. */
+  function placedEntry(base: PluginEntry, tool: HarnessId, only?: Pick<YourName, 'kind' | 'key'>): PluginEntry {
+    if (takesPlugins(tool)) return withAlone({ ...base, except: wantedIn(base, tool) ? [...base.except, tool] : base.except }, tool, only!);
+    const next = { ...base, on: true, except: (base.on ? base.except : harnessIds).filter(other => other !== tool) };
+    if (!only) return withoutKeptOut(withoutSelective(next, tool), tool);
+    return wantedIn(base, tool) ? next : withSelective(next, tool);
   }
   /** Why an item can't be put alone in `tool` for what the tool has of the plugin (`state`), if it can't: anything but not installed. */
   const heldAlone = (state: InstallState, tool: HarnessId, plugin: string, key: string) => {
@@ -1859,7 +1902,14 @@ const isItemState = (value: unknown): value is ItemState => {
     && everySlot(state.except, tool => harnessIds.includes(tool as HarnessId)) && (state.entry === undefined || isText(state.entry, 100))
     && (state.unplaced === undefined || state.unplaced === true) && (state.placedIn === undefined || takesPlugins(state.placedIn));
 };
-/** Validates cleanup-items pairing across a turn's Undo steps: at most one cleanup op, matching marketplace across companions, paired items-back ops (multiple allowed only for distinct native `alone` tools), and never with toolOff. */
+/** Scoped Put only names exactly one skill and a nonempty, explicit list of distinct destinations. */
+function skillBatch(only: unknown, scope: unknown): scope is HarnessId[] {
+  const pick = record(only);
+  return pick?.kind === 'skill' && isText(pick.key, 300) && itemKey(pick.key) === pick.key
+    && Array.isArray(scope) && scope.length > 0 && scope.length <= harnessIds.length
+    && everySlot(scope, each => harnessIds.includes(each as HarnessId)) && new Set(scope).size === scope.length;
+}
+/** One cleanup handle paired with distinct per-tool placement reversals, never with toolOff. */
 const badCleanup = (back: PluginOp[]) => {
   const cleanOps = back.filter(op => op.action === 'cleanup-items');
   if (!cleanOps.length) return false;
@@ -1868,7 +1918,7 @@ const badCleanup = (back: PluginOp[]) => {
   const itemOps = back.filter(op => op.action === 'items-back');
   if (itemOps.some(op => op.created !== clean.cleanup)) return true;
   if (itemOps.length <= 1) return false;
-  return itemOps.some(op => !op.alone || !takesPlugins(op.tool) || op.writeIn !== op.tool)
+  return itemOps.some(op => !op.alone || op.writeIn !== op.tool)
     || new Set(itemOps.map(op => op.tool)).size !== itemOps.length;
 };
 
@@ -1974,18 +2024,20 @@ export function registerMarketplaces({ handle, handleNow }: { handle: Handle; ha
     }
     return result;
   }
-  handle('plugins:turn', async (source, plugin, what, tool, home, only, confirm, scope) => {
+  handle('plugins:turn', async (source, plugin, what, tool, home, only, confirm, scope, reviewed) => {
     const batchTurn = what === 'place-items' || what === 'remove-items';
+    const targets = batchTurn ? isBatchScope(what, tool, scope)
+      : (tool == null ? what !== 'tool-off' && what !== 'take-apart' : harnessIds.includes(tool as HarnessId))
+        && (scope == null || (what === 'on' && tool == null && (scope === 'all' || (Array.isArray(scope) && scope.length > 0
+          && scope.length <= harnessIds.length && onlyAllowed(scope, harnessIds).length === scope.length))));
+    const putSkill = what === 'let-in' && tool == null && skillBatch(only, scope);
     if (!(open() && isText(source) && isName(plugin) && TURNS.includes(what as PluginTurn)
-      && (batchTurn ? isBatchScope(what, tool, scope)
-        : (tool == null ? what !== 'tool-off' && what !== 'take-apart' : harnessIds.includes(tool as HarnessId))
-          && (scope == null || (what === 'on' && tool == null && (scope === 'all' || (Array.isArray(scope) && scope.length > 0
-            && scope.length <= harnessIds.length && onlyAllowed(scope, harnessIds).length === scope.length)))))
-      && isOnly(what, tool, only)
+      && (putSkill || (targets && isOnly(what, tool, only)))
+      && (reviewed == null || (isText(reviewed, 64) && (what === 'let-in' || what === 'place-items') && tool != null && only == null && scope == null))
       && (what === 'take-apart' ? isTakeApartConfirm(confirm) : confirm == null))) return { stopped: 'That request was malformed, so nothing ran.', done: [] };
     const change = { turn: what as PluginTurn, tool: (tool ?? undefined) as HarnessId | undefined, scope: (scope ?? undefined) as PluginScope | undefined };
     const result = await markets.turn(source, plugin, change.turn, change.tool, home,
-      (only ?? undefined) as Pick<YourName, 'kind' | 'key'> | undefined, (confirm ?? undefined) as TakeApartConfirm | undefined, change.scope);
+      (only ?? undefined) as Pick<YourName, 'kind' | 'key'> | undefined, (confirm ?? undefined) as TakeApartConfirm | undefined, change.scope, reviewed ?? undefined);
     return reportTurn(source, plugin, home, change, result);
   });
   const isBack = (source: string, plugin: string) => (op: unknown): op is PluginOp => {

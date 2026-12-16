@@ -253,7 +253,7 @@ test('A skill’s entries from before the library that no click can say again sh
   // cleared switch's Undo sets it again (tests/skills.test.ts, Clear the switch).
   assert.equal(librarySentence(entry({ key: 'notes', kind: 'switched', switched: [{ tool: 'codex-cli', disabled: false }] }), libraryWords.skills, tools)?.text, 'Codex’s own switch for it was cleared: Codex loads it again.');
   assert.equal(librarySentence(entry({ key: 'notes', kind: 'switched', switched: [{ tool: 'codex-cli', disabled: true }] }), libraryWords.skills, tools), undefined, 'a Disable from before the library keeps the general sentence');
-  assert.match(librarySentence(entry({ key: 'notes', kind: 'took-over', losers: [{ tool: 'codex-cli', hash: 'x', path: '/h/.agents/skills/notes' }] }), libraryWords.skills, tools)!.text, /^Took over the copy at \/h\/\.agents\/skills\/notes: Codex has Central Knot’s copy now/);
+  assert.match(librarySentence(entry({ key: 'notes', kind: 'took-over', losers: [{ tool: 'codex-cli', hash: 'x', path: '/h/.agents/skills/notes' }] }), libraryWords.skills, tools)!.text, /^Replaced the copy at \/h\/\.agents\/skills\/notes with a managed copy in Codex/);
 });
 
 test('An action leaves the rest of the agent as it is: one kept out of a tool stays kept out of it', () => {

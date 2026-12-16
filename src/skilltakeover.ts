@@ -115,11 +115,11 @@ export async function takeOver(context: ShareContext, tools: HarnessId[], key: s
   if (!tools.includes(tool)) return stop(`${toolName(tool)} isn’t managed here now. ${NOTHING}`);
   const { look, live } = await lookFor(skillKind, context, tools);
   const item = live.find(entry => entry.key === key);
-  if (!item?.on) return stop('Turn it on first: Central Knot takes over a copy only of a skill it has on.');
+  if (!item?.on) return stop('Turn it on first to manage this copy.');
   const held = pluginsRecordHold(item, look.recorded);
   if (held) return stop(held);
   const disk = look.disk, way = disk.ways.get(key)?.[tool];
-  const none = `${toolName(tool)} has no copy of ${item.name} for Central Knot to take over now. ${NOTHING}`;
+  const none = `${toolName(tool)} has no copy of ${item.name} for Central Knot to manage now. ${NOTHING}`;
   if (!way?.take || !way.copy) return stop(none);
   const pending = pendingChanges(plan(item, copiesOf(look, item)));
   if (pending.length) return stop(`${andList(pending.map(toolName))} ${pending.length === 1 ? 'holds' : 'hold'} a change to ${item.name} no pass has taken in yet: click Refresh first. ${NOTHING}`);
@@ -129,7 +129,7 @@ export async function takeOver(context: ShareContext, tools: HarnessId[], key: s
   if (!at || (at.linkTo ?? undefined) !== way.linkTo) return stop(none);
   const links = way.take === 'shared' ? linksThrough(disk, way.path) : [];
   const seen: TakeOverExpected = { kind: way.take, path: way.path, hash: at.hash, ...(way.linkTo !== undefined ? { linkTo: way.linkTo } : {}), ...(way.take === 'shared' ? { links } : {}) };
-  if (expected && !sameExpected(expected, seen)) return stop(`${item.name}’s copy at ${pathWords(context, way.path)} changed since you looked at it. ${NOTHING} Look again before taking it over.`);
+  if (expected && !sameExpected(expected, seen)) return stop(`${item.name}’s copy at ${pathWords(context, way.path)} changed since you looked at it. ${NOTHING} Look again before managing it.`);
   const id = randomUUID(), record = await recordFor(context, look, item, tool, seen, id);
   if (typeof record === 'string') return stop(`${record} ${NOTHING}`);
   // The current version, which each tool is to be given, must read back from the store as it is before anything moves.
@@ -166,8 +166,8 @@ export async function takeOver(context: ShareContext, tools: HarnessId[], key: s
     if (history.some(each => each.id === event.id)) await replaceHistory(context, history.map(each => (each.id === event.id ? event : each)));
   }
   const said = way.take === 'link' ? `Replaced the link in ${toolName(tool)}’s skills folder with Central Knot’s copy.`
-    : way.linkTo !== undefined ? `Took out the link at ${pathWords(context, way.path)} (what it leads to stays as it is); other apps that read that folder won’t find it there until you undo this.`
-      : `Moved the folder at ${pathWords(context, way.path)} into Central Knot’s keeping; other apps that read that folder won’t find it there until you undo this.`;
+    : way.linkTo !== undefined ? `Removed the shared link at ${pathWords(context, way.path)}. Its target is unchanged.`
+      : `Moved the folder at ${pathWords(context, way.path)} into Central Knot. Undo puts it back.`;
   const reloads = done.reloads.filter(entry => !heldOff.some(each => each.tool === entry.tool) && !carried.failed.some(each => each.harness === entry.tool));
   const main: DestinationResult = { item: item.name, harness: tool, outcome: 'written', message: [said, ...(known ? [] : ['It is kept as a version.']), ...carried.said].join(' ') };
   return { ...done, results: [main, ...carried.failed, ...done.results], made: [event.id], reloads };
@@ -360,15 +360,15 @@ async function rollBack(context: ShareContext, record: TakenOver, entry: string,
   // The entry, where this take-over moved it, must be back where it was (one it never moved is no part of what is put back).
   if (shared && moved.done > record.links.length && !(shared.linkTo !== undefined ? await isLink(shared.path, shared.linkTo) : await isEntry(shared.path, shared.id))) back = false;
   if (moved.made && back) await emptyTaken(context, entry);
-  if (!back) return { said: `Could not take it over: ${moved.why} Part of it moved; its Undo puts it back.`, kept: true };
+  if (!back) return { said: `Could not manage this copy. ${moved.why} Part of it moved; its Undo puts it back.`, kept: true };
   const history = await readHistory(context);
   if (history.some(each => each.id === entry)) await replaceHistory(context, history.filter(each => each.id !== entry));
   const { library, problem } = await skillKind.open(context, true);
-  if (problem) return { said: `Could not take it over: ${moved.why} What moved is back; Central Knot’s record of it couldn’t be put back (${problem})`, kept: false };
+  if (problem) return { said: `Could not manage this copy. ${moved.why} What moved is back; Central Knot’s record of it couldn’t be put back (${problem})`, kept: false };
   library.items[before.item.key] = before.item;
   await saveLibrary(context.home, library);
   if (before.created) await rm(versionPath(context, before.item.key, before.hash), { recursive: true, force: true }).catch(() => undefined);
-  return { said: `Could not take it over: ${moved.why} ${NOTHING}`, kept: false };
+  return { said: `Could not manage this copy. ${moved.why} ${NOTHING}`, kept: false };
 }
 
 // ---------- Its Undo ----------
@@ -382,8 +382,8 @@ interface UndoPlan { copies: { tool: HarnessId; directory: string; root: FolderI
  */
 export async function undoTakeOver(context: ShareContext, tools: HarnessId[], eventId: string): Promise<PassResult> {
   const history = await readHistory(context), past = history.find(event => event.id === eventId), record = past?.takenOver;
-  if (!past || past.kind !== 'took-over' || !record || past.cause === 'take-over-undo') return stop(`That take-over has no Undo. ${NOTHING}`);
-  if (past.undoneBy) return stop(`That take-over was undone already. ${NOTHING}`);
+  if (!past || past.kind !== 'took-over' || !record || past.cause === 'take-over-undo') return stop(`That change has no Undo. ${NOTHING}`);
+  if (past.undoneBy) return stop(`That change was undone already. ${NOTHING}`);
   const { look, live } = await lookFor(skillKind, context, tools);
   const item = live.find(entry => entry.key === past.key);
   const todo = await undoRefusal(context, look, past, item);
@@ -456,7 +456,7 @@ async function undoRefusal(context: ShareContext, look: SkillLook, event: Histor
     // Central Knot's copy as the take-over put it, `applied` there or let go by an Undo that stopped. One that differs is refused,
     // except after that Undo let go of it: then it is his own, and stays.
     const applied = item.applied[tool], ours = copy.hash === record.placed && (applied === record.placed || (record.undoing && applied === undefined));
-    if (!ours && !record.undoing) return `${toolName(tool)}’s copy changed since it was taken over.`;
+    if (!ours && !record.undoing) return `${toolName(tool)}’s copy changed since Central Knot started managing it.`;
     if (!ours) continue;
     if (!(await exactlyVersion(context, item.key, record.placed, copy.directory))) return `${toolName(tool)}’s copy holds something Central Knot didn’t put there, so it stays.`;
     todo.copies.push({ tool, directory: copy.directory, root });

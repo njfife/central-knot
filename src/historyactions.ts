@@ -265,14 +265,14 @@ export function librarySentence(
       // One without `takenOver` is from before a take-over could be undone: said as it was then.
       if (!event.takenOver && event.cause !== 'take-over-undo') {
         const was = copy.linkTo !== undefined ? `the link in ${toolName(copy.tool)}’s skills folder (to ${copy.linkTo})` : `the copy at ${copy.path}`;
-        return { glyph: 'arrow-right-left', text: `Took over ${was}: ${toolName(copy.tool)} has Central Knot’s copy now, and what that copy held is a version. This has no Undo.` };
+        return { glyph: 'arrow-right-left', text: `Replaced ${was} with a managed copy in ${toolName(copy.tool)}. The original is saved as a version. This has no Undo.` };
       }
       const shared = !!event.takenOver?.shared;
       const what = !shared ? `the link in ${toolName(copy.tool)}’s skills folder (to ${copy.linkTo})` : `the ${copy.linkTo !== undefined ? 'link' : 'folder'} at ${copy.path}`;
-      if (event.cause === 'take-over-undo') return { glyph: 'undo-2', text: `Put back ${what}, as it was before it was taken over; Central Knot’s copies it had put in its place were taken out.` };
-      const given = event.takenOver!.tools.map(each => each.tool), kept = shared && copy.linkTo === undefined ? '; the folder is kept as it was, for Undo' : '';
-      const has = given.length ? `: ${formatTools(given, homeTools)} ${given.length === 1 ? 'has' : 'have'} Central Knot’s copy now` : '';
-      return { glyph: 'arrow-right-left', text: `Took over ${what}${has}${kept}. What it held is a version.` };
+      if (event.cause === 'take-over-undo') return { glyph: 'undo-2', text: `Restored ${what} and removed the managed copies added in its place.` };
+      const given = event.takenOver!.tools.map(each => each.tool), folder = shared && copy.linkTo === undefined;
+      const has = given.length ? ` ${formatTools(given, homeTools)} ${given.length === 1 ? 'has a managed copy' : 'have managed copies'}.` : '';
+      return { glyph: 'arrow-right-left', text: `${folder ? 'Moved' : 'Removed'} ${what}${folder ? ' into Central Knot' : ''}.${has} The original is saved as a version.` };
     }
     case 'kept-edit': {
       // One with a `winner` is from before the library (an edit kept over a deletion): the general sentence says it.
@@ -324,7 +324,7 @@ export function takeOverHeld(event: HistoryEvent, item: LibraryItem | undefined,
   if (!record || event.cause === 'take-over-undo') return 'It has no Undo.';
   if (!item || item.deleted) return 'It isn’t in Central Knot now.';
   if (!item.on) return 'It is off now: turn it on first.';
-  if (item.hash !== record.placed) return 'Its current version changed since it was taken over.';
+  if (item.hash !== record.placed) return 'Its current version changed since Central Knot started managing this copy.';
   if (now.pending.length) return `${andList(now.pending.map(toolName))} ${now.pending.length === 1 ? 'holds' : 'hold'} a change no pass has taken in yet: click Refresh first.`;
   const away = [...new Set([...record.tools, ...record.links].map(each => each.tool))].filter(tool => !now.managed.includes(tool));
   if (away.length) return `${andList(away.map(toolName))} ${away.length === 1 ? 'isn’t' : 'aren’t'} managed here now.`;
@@ -396,6 +396,8 @@ export function libraryAction(event: HistoryEvent, item: LibraryItem | undefined
     return { label: 'Undo', help, change: { ...now, except: [...event.wasExcept], ...scope, ...givenBack(event, item) } };
   }
   if (event.kind === 'off' || event.kind === 'on') {
+    // Undo would ask the MCP writer to reinstall a definition it cannot launch.
+    if (event.kind === 'off' && itemNow.storedLaunchProblem) return undefined;
     const action = switchAction(event.kind === 'off', event.only, item);
     if (!action) return undefined;
     const exact = !!(event.wasExcept && event.nowExcept && sameTools(item.except, event.nowExcept));
@@ -450,7 +452,7 @@ function takeBack(event: HistoryEvent, took: NonNullable<HistoryEvent['took']>, 
  * copy deleted by hand (library.ts pendingChanges). A take-in's Undo is decided on it (takeInHeld), not on the library's record alone.
  * `linked`: the item is linked to a source the home records (library.ts linkedSource), which Keep mine's Undo needs.
  */
-export interface ItemNow { managed: readonly HarnessId[]; pending: readonly HarnessId[]; linked?: true; copilotCleared?: string }
+export interface ItemNow { managed: readonly HarnessId[]; pending: readonly HarnessId[]; linked?: true; copilotCleared?: string; storedLaunchProblem?: string }
 /** An entry's item as History decides its action: the library's record (deleted or not), and what the tools hold of it now. */
 export type EntryItem = (entry: HistoryEvent) => { item: LibraryItem | undefined; now: ItemNow };
 
@@ -459,7 +461,8 @@ export const entriesNow = (home: Pick<HomeView, 'skills' | 'mcp' | 'agents' | 's
   const at = libraryEntry(entry), row = at && home[at.kind].items.find(fact => fact.key === at.key);
   const linked = !!row?.fromSource && !row.fromSource.removed ? { linked: true as const } : {};
   const copilotCleared = at?.kind === 'mcp' && row?.copilotCleared && row.copies['copilot-cli']?.folder === row.copilotCleared ? { copilotCleared: row.copilotCleared } : {};
-  return { item: at && home[at.kind].library[at.key], now: { managed: home.sync.managed, pending: row?.plan ? pendingChanges(row.plan) : [], ...linked, ...copilotCleared } };
+  const blocked = row?.storedLaunchProblem ? { storedLaunchProblem: row.storedLaunchProblem } : {};
+  return { item: at && home[at.kind].library[at.key], now: { managed: home.sync.managed, pending: row?.plan ? pendingChanges(row.plan) : [], ...linked, ...copilotCleared, ...blocked } };
 };
 
 /**
@@ -605,7 +608,7 @@ const leftWords: Record<LeftIn['why'], [string, string]> = {
   deleted: ['deleted from Central Knot since', 'deleted from Central Knot since'], off: ['turned off since', 'turned off since'],
   changed: ['changed since', 'changed since'], 'left-out': ['a tool it was found in is left out', 'a tool they were found in is left out'],
   'kept-out': ['kept out of a tool since', 'kept out of a tool since'],
-  'taken-over': ['a copy it was found in taken over since', 'copies they were found in taken over since'],
+  'taken-over': ['Central Knot now manages a copy where it was found', 'Central Knot now manages copies where they were found'],
   'claude-code': ['found in Claude Code: no Undo', 'found in Claude Code: no Undo'],
   chosen: ['you chose its copy: it has its own Undo', 'you chose their copies: each has its own Undo'],
 };

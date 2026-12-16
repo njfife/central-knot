@@ -12,7 +12,7 @@ import { compareSkillFiles, market, toggleOpened, wantView } from './pluginstate
 import { pluginMarketOf, pluginOf } from './sourcelink.ts';
 import { sameSource, sourceKey } from './values.ts';
 
-export function skillSupplier(t: FilePlace, row: PluginRow | ItemRow, id: string, item?: LibraryItem) {
+export function skillSupplier(t: FilePlace, row: PluginRow | ItemRow, id: string, item?: LibraryItem, canPlace = false) {
   if (row.kind !== 'skill' && row.kind !== 'skills') return null;
   const native = 'installs' in row;
   const link = !native && row.fromSource?.link || '';
@@ -50,7 +50,7 @@ export function skillSupplier(t: FilePlace, row: PluginRow | ItemRow, id: string
   const relation = edited ? 'Edited locally · plugin updates leave your copy alone'
     : restored ? 'Restored earlier version · follows future changes from ' + plugin
     : recorded ? 'Follows ' + plugin
-    : native ? 'Part of the whole plugin · ' + plugin
+    : native ? 'From ' + plugin + (canPlace ? ' · Available separately' : '')
     : (local || (link ? 'Different source · ' + link : 'Independent copy')) + ' · also supplied by ' + source;
   const issue = ambiguous ? 'Source ambiguous' : market.read.state === 'reading' ? 'Reading source…'
     : !entry || !offering || entry.problem || entry.stale || market.read.state === 'failed' ? 'Source unavailable' : undefined;

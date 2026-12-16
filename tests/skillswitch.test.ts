@@ -451,7 +451,7 @@ test('Pi: Take over of a shared copy leaves his entry for the folder that goes, 
   const tools: HarnessId[] = ['claude-cli', 'pi-cli'];
   for (const [his, after, said] of [
     // His pattern keeps both out: the copy Central Knot puts in stays out too, and the `+` a pass added goes again: his list as it was, nothing said.
-    [['!*', '-~/.agents/skills/notes/SKILL.md'], ['!*', '-~/.agents/skills/notes/SKILL.md'], /^Moved the folder at …\/\.agents\/skills\/notes into Central Knot’s keeping; other apps that read that folder won’t find it there until you undo this\.$/],
+    [['!*', '-~/.agents/skills/notes/SKILL.md'], ['!*', '-~/.agents/skills/notes/SKILL.md'], /^Moved the folder at …\/\.agents\/skills\/notes into Central Knot\. Undo puts it back\.$/],
     // His own `-` on the shared copy alone: Central Knot's copy is switched off as that one was.
     [['-~/.agents/skills/notes/SKILL.md'], ['-~/.agents/skills/notes/SKILL.md', '-skills/notes/SKILL.md'], /-skills\/notes\/SKILL\.md added to Pi’s skills list/],
   ] as const) {

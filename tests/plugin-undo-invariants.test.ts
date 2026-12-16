@@ -160,6 +160,157 @@ test('Undo round-trip matrix: Put only across all 6 tools for every supported ki
   }));
 });
 
+test('Add to all puts only the selected plugin skill in six tools through a sync, and one Undo restores the home', async () => {
+  const box = await createInvariantHome();
+  try {
+    await box.settle();
+    const before = await snapshotHome(box.home);
+    const only = { kind: 'skill', key: 'alpha-skill' } as const;
+    const put = () => box.markets.turn(box.market, 'kit', 'let-in', undefined, box.home, only, undefined, ALL_TOOLS.toReversed());
+    const result = await put();
+    assert.equal(result.stopped, undefined);
+    assert.deepEqual(new Set(result.done.filter(step => step.report.changed).map(step => step.tool)), new Set(ALL_TOOLS));
+    assert.deepEqual(new Set(result.done.flatMap(step => step.report.reloads?.map(r => r.tool) ?? [])), new Set(ALL_TOOLS));
+    const record = entryOf(await box.pluginRecord(), box.market, 'kit')!;
+    assert.deepEqual(new Set(record.selective), new Set(ITEM_TOOLS));
+    for (const tool of NATIVE_TOOLS) {
+      assert.ok(record.except.includes(tool));
+      assert.deepEqual(record.alone?.[tool], ['skill:alpha-skill']);
+    }
+    assert.equal((await snapshotHome(box.home)).toolDisk[expectedItemPath('opencode-cli', 'skill', only.key)], undefined, 'no duplicate copy to clean up on sync');
+    await box.settle();
+    const refresh = await box.markets.items(box.market, 'team', 'kit', ALL_TOOLS, box.home);
+    assert.equal(refresh.stopped, undefined);
+    const after = await snapshotHome(box.home);
+    for (const tool of ALL_TOOLS.filter(t => t !== 'opencode-cli')) assert.match(after.toolDisk[expectedItemPath(tool, 'skill', only.key)] ?? '', /alpha-skill/, tool);
+    assert.equal(after.toolDisk[expectedItemPath('opencode-cli', 'skill', only.key)], undefined, 'OpenCode reads Claude Code’s folder');
+    assert.equal((await box.markets.view()).marketplaces.find(e => e.source === box.market)?.items?.kit?.on['opencode-cli'], 1);
+    assert.deepEqual(Object.keys((after.records.skills as { items: object }).items).sort(), ['alpha-skill', 'control-off']);
+    assert.deepEqual(after.records.agents, before.records.agents);
+    assert.deepEqual(after.records.mcp, before.records.mcp);
+    assert.deepEqual((await put()).back, [], 'retry is a no-op');
+    assert.deepEqual(await snapshotHome(box.home), after);
+    const undo = await box.markets.undoTurn(box.market, 'kit', result.before ?? null, result.back!, box.home);
+    assert.equal(undo.stopped, undefined);
+    assert.deepEqual(notUndone(result.back!, undo.done), []);
+    await box.settle();
+    assertExactRoundTrip(before, await snapshotHome(box.home), 'Add to all, sync and Undo');
+    assert.deepEqual(box.calls, []);
+  } finally { await box.cleanup(); }
+});
+
+test('Add to all preserves an active plugin and leaves its siblings and installed copy off after plugin Off', async () => {
+  const box = await createInvariantHome();
+  try {
+    await box.settle();
+    const only = { kind: 'skill', key: 'alpha-skill' } as const;
+    await box.installOnDisk(box.market, 'team', 'kit', 'codex-cli');
+    const external = await box.markets.turn(box.market, 'kit', 'let-in', undefined, box.home, only, undefined, ['pi-cli']);
+    const found = entryOf(await box.pluginRecord(), box.market, 'kit')!;
+    assert.deepEqual(ALL_TOOLS.filter(tool => !found.except.includes(tool)), ['codex-cli', 'pi-cli'], 'preserve an active install found outside the record');
+    assert.equal((await box.markets.undoTurn(box.market, 'kit', null, external.back!, box.home)).stopped, undefined);
+    assert.deepEqual(box.calls, []);
+    await box.markets.turn(box.market, 'kit', 'on', undefined, box.home, undefined, undefined, ['pi-cli', 'codex-cli']);
+    await box.settle();
+    box.calls.length = 0;
+    const active = await snapshotHome(box.home);
+    const more = await box.markets.turn(box.market, 'kit', 'let-in', undefined, box.home, only, undefined, ALL_TOOLS);
+    assert.deepEqual(more.back!.map(op => op.tool).sort(), ['antigravity-cli', 'claude-cli', 'copilot-cli', 'opencode-cli']);
+    await box.settle();
+    const current = entryOf(await box.pluginRecord(), box.market, 'kit')!;
+    assert.deepEqual(current.selective, ['opencode-cli', 'antigravity-cli']);
+    assert.ok(!current.except.includes('codex-cli') && !current.except.includes('pi-cli'));
+    assert.equal((await box.markets.undoTurn(box.market, 'kit', more.before!, more.back!, box.home)).stopped, undefined);
+    await box.settle();
+    const restored = await snapshotHome(box.home);
+    assert.deepEqual(restored.toolDisk, active.toolDisk);
+    assert.deepEqual(restored.records, active.records);
+    assert.deepEqual(box.calls, []);
+    await box.markets.turn(box.market, 'kit', 'off', undefined, box.home);
+    await box.settle();
+    box.calls.length = 0;
+    const before = await snapshotHome(box.home);
+    const result = await box.markets.turn(box.market, 'kit', 'let-in', undefined, box.home, only, undefined, ['codex-cli', 'copilot-cli', 'pi-cli']);
+    assert.equal(result.stopped, undefined);
+    assert.equal(result.done.find(step => step.tool === 'codex-cli')?.report.outcome, 'held');
+    assert.equal(result.done.filter(step => step.report.changed).length, 2);
+    await box.settle();
+    const record = entryOf(await box.pluginRecord(), box.market, 'kit')!;
+    assert.deepEqual(record.selective, ['pi-cli']);
+    assert.deepEqual(ALL_TOOLS.filter(t => !record.except.includes(t)), ['pi-cli']);
+    assert.deepEqual(record.alone, { 'copilot-cli': ['skill:alpha-skill'] });
+    const after = await snapshotHome(box.home);
+    const expected = { ...before.toolDisk };
+    for (const t of ['pi-cli', 'copilot-cli'] as const) {
+      const path = expectedItemPath(t, 'skill', only.key);
+      assert.match(after.toolDisk[path] ?? '', /alpha-skill/);
+      expected[path] = after.toolDisk[path]!;
+    }
+    assert.deepEqual(after.toolDisk, expected);
+    assert.equal((await box.markets.undoTurn(box.market, 'kit', result.before!, result.back!, box.home)).stopped, undefined);
+    await box.settle();
+    const undone = await snapshotHome(box.home);
+    assert.deepEqual(undone.records, before.records);
+    assert.deepEqual(undone.toolDisk, before.toolDisk);
+    assert.deepEqual(box.calls, []);
+  } finally { await box.cleanup(); }
+});
+
+test('Add to all gives OpenCode its own file when Claude Code has only a native plugin and Pi has a personal copy', async () => {
+  const key = 'release-notes', body = `---\nname: ${key}\ndescription: ${'x'.repeat(1050)}\n---\nSkill body.\n`;
+  const box = await createInvariantHome({ plugins: [{ plugin: 'kit', skills: { [key]: body } }] });
+  try {
+    await box.settle();
+    await box.installOnDisk(box.market, 'team', 'kit', 'claude-cli');
+    await putFile(box.at(expectedItemPath('pi-cli', 'skill', key)), body + 'Personal copy.\n');
+    const before = await snapshotHome(box.home);
+    const put = await box.markets.turn(box.market, 'kit', 'let-in', undefined, box.home, { kind: 'skill', key }, undefined, ALL_TOOLS);
+    assert.deepEqual(put.done.filter(step => step.report.changed).map(step => step.tool), ['codex-cli', 'opencode-cli', 'antigravity-cli']);
+    await box.settle();
+    assert.equal(await readFile(box.at(expectedItemPath('opencode-cli', 'skill', key)), 'utf8'), body);
+    assert.equal((await box.markets.undoTurn(box.market, 'kit', put.before ?? null, put.back!, box.home)).stopped, undefined);
+    assert.deepEqual((await snapshotHome(box.home)).toolDisk, before.toolDisk);
+    assert.deepEqual(box.calls, []);
+  } finally { await box.cleanup(); }
+});
+
+test('Single Put only with every managed tool occupied never owes a future tool an install', async () => {
+  const box = await createInvariantHome({ tools: ['claude-cli', 'pi-cli'] });
+  try {
+    await box.settle();
+    await box.installOnDisk(box.market, 'team', 'kit', 'claude-cli');
+    const single = await box.markets.turn(box.market, 'kit', 'let-in', 'pi-cli', box.home, { kind: 'skill', key: 'alpha-skill' });
+    assert.equal(single.stopped, undefined);
+    box.tools.push('codex-cli', 'antigravity-cli');
+    assert.deepEqual((await box.markets.pendingUpdates(box.home)).ops.filter(op => op.plugin === 'kit' && op.action.startsWith('install')), []);
+    const entry = entryOf(await box.pluginRecord(), box.market, 'kit')!;
+    assert.deepEqual(ALL_TOOLS.filter(t => !entry.except.includes(t)), ['claude-cli', 'pi-cli']);
+    assert.deepEqual(entry.selective, ['pi-cli']);
+  } finally { await box.cleanup(); }
+});
+
+test('Reviewed placement uses the existing linked version in another tool and Undo leaves Pi unchanged', async () => {
+  const box = await createInvariantHome();
+  try {
+    await box.settle();
+    await box.markets.turn(box.market, 'kit', 'let-in', 'pi-cli', box.home, { kind: 'skill', key: 'alpha-skill' });
+    const before = await snapshotHome(box.home);
+    const original = before.toolDisk[expectedItemPath('pi-cli', 'skill', 'alpha-skill')]!;
+    await putFile(join(box.market, 'plugins/kit/skills/alpha-skill/SKILL.md'), original + 'New marketplace version.\n');
+    const reviewed = (await box.markets.detail(box.market, 'kit'))!.reviewRevision!;
+    assert.ok(reviewed);
+    const put = await box.markets.turn(box.market, 'kit', 'let-in', 'antigravity-cli', box.home, undefined, undefined, undefined, reviewed);
+    assert.equal(put.stopped, undefined);
+    await box.settle();
+    const after = await snapshotHome(box.home);
+    for (const t of ['pi-cli', 'antigravity-cli'] as const) assert.equal(after.toolDisk[expectedItemPath(t, 'skill', 'alpha-skill')], original);
+    assert.ok(after.toolDisk[expectedItemPath('antigravity-cli', 'skill', 'beta-skill')]);
+    assert.equal((await box.markets.undoTurn(box.market, 'kit', put.before!, put.back!, box.home)).stopped, undefined);
+    await box.settle();
+    assertExactRoundTrip(before, await snapshotHome(box.home), 'Reviewed placement', { skill: ['alpha-skill'] });
+  } finally { await box.cleanup(); }
+});
+
 // ---------- 3. Capability matrix: Take apart on enabled Claude Code install (with 2-entry plugins.json order check) ----------
 
 test('Undo round-trip matrix: Take apart on enabled Claude Code install omits target skill, leaves zero transient rows, and preserves plugins.json order', async () => {

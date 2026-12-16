@@ -13,6 +13,7 @@ import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { searchedParts } from '../src/catalogdetail.ts';
 import { readCatalog, run, runGit } from '../src/plugins.ts';
+import { sourceIssues, type SourceIssues } from '../src/sourceissues.ts';
 import { formatByteLimit, logSuccessBatch, pluginTextJob, repoLabel, stepFailure, type PluginText } from '../src/plugintext.ts';
 import type { PluginTextView } from '../src/types.ts';
 import { withLock } from './fslock.ts';
@@ -153,11 +154,11 @@ const groupsLeft = (groups: Set<number>) => execFileSync('ps', ['-eo', 'pgid='],
 const until = async (ok: () => boolean, what: string) => { for (let tries = 0; tries < 600 && !ok(); tries++) await new Promise(done => setTimeout(done, 25)); assert.ok(ok(), `waited for ${what}`); };
 
 /** A job over these sources (all read, unless `complete` says not), with what it said: each view and what was kept when it said it, each finished run, its log. */
-function jobOver(dataDir: string, sources: () => string[] | undefined, now = Date.now, complete = () => true) {
+function jobOver(dataDir: string, sources: () => string[] | undefined, now = Date.now, complete = () => true, issues?: () => SourceIssues) {
   const views: PluginTextView[] = [], keptThen: PluginText[][] = [], logs: string[] = [];
   let on = true, ends = 0;
   const listed = () => { const now = sources(); return now && { sources: now, complete: complete() }; };
-  const job = pluginTextJob({ dataDir, on: () => on, listings: async () => listed(), log: line => logs.push(line), now,
+  const job = pluginTextJob({ dataDir, issues, on: () => on, listings: async () => listed(), log: line => logs.push(line), now,
     changed: view => { views.push(view); keptThen.push(job.texts()); if (!view.reading) ends++; } });
   return {
     job, views, keptThen, logs, switch(value: boolean) { on = value; },
@@ -252,6 +253,65 @@ test('A repository is fetched only once its server has said it filters: one that
     assert.equal(lastView.failures?.length, 1);
     assert.equal(lastView.failures![0]!.sourceLabel, 'example.test/plain');
   } finally { await w.close(); }
+});
+
+test('Dismissals track only an unchanged plugin read issue across retries, ref and home changes, restart and recovery', { skip: noPosix }, async () => {
+  const w = await world();
+  let job: ReturnType<typeof jobOver> | undefined;
+  try {
+    const clock = Date.now(), saved = new Map<string, string[]>();
+    const open = (home: string) => sourceIssues(home, saved.get(home), async ids => { saved.set(home, ids); }, error => assert.fail(String(error)));
+    let issues = open('a');
+    const start = () => jobOver(w.dataDir, () => [w.market], () => clock, () => true, () => issues);
+    const remote = (name: string, url: string, ref?: string) => ({ name, source: { source: 'url', url: `https://example.test/${url}.git`, ref } });
+    const catalog = (ref?: string) => put(join(w.market, '.claude-plugin/marketplace.json'), JSON.stringify({
+      name: 'market', plugins: [remote('gone', 'missing', ref), remote('other', 'offline')],
+    }));
+    await catalog('main');
+    job = start();
+    await job.run();
+    const first = () => job!.job.view().failures!.find(f => f.plugins.includes('gone'))!;
+    const original = first().issueId!, lines = [...job.logs];
+    await issues.set(original, true);
+    assert.deepEqual(job.logs, lines, 'dismissal does not emit or rewrite a log record');
+    assert.deepEqual(job.job.view().failures?.map(f => [f.sourceLabel, !!f.dismissed]), [['example.test/missing', true], ['example.test/offline', false]]);
+    await job.run(() => job!.job.retry());
+    assert.equal(first().dismissed, true);
+    assert.equal(first().retryAt, clock + 20 * 60_000);
+    assert.ok(job.logs.some(line => line.includes('missing.git') && line.includes('retry_min=20')));
+    assert.ok(job.logs.some(line => line.includes('[ck op=plugin-text status=summary read=0 of=2 failed=2]')));
+    await job.job.stop();
+
+    issues = open('a');
+    job = start();
+    await job.run();
+    assert.equal(first().dismissed, true, 'the initial empty view is not recovery');
+    issues = open('b');
+    await job.run(() => job!.job.restart(true));
+    assert.equal(first().dismissed, undefined);
+    await assert.rejects(issues.set(original, true), /changed/);
+    issues = open('a');
+    await job.run(() => job!.job.restart(true));
+    assert.equal(first().dismissed, true);
+    await catalog();
+    await job.run(() => job!.tell());
+    assert.equal(first().dismissed, undefined);
+    assert.notEqual(first().issueId, original);
+    await issues.set(first().issueId!, true);
+    w.proxy.failNext.set('missing.git', 0);
+    await job.run(() => job!.tell());
+    assert.equal(first().dismissed, undefined, 'a different diagnosis surfaces immediately');
+    await job.run(() => job!.tell());
+    assert.equal(first().dismissed, undefined, 'the prior diagnosis is now new');
+    await issues.set(first().issueId!, true);
+    await rename(join(w.base, 'src/solo'), join(w.base, 'src/missing'));
+    w.serve('missing');
+    await job.run(() => job!.job.retry());
+    assert.equal(job.job.view().read, 1, job.logs.slice(-4).join('\n'));
+    assert.equal(first(), undefined);
+    assert.ok(job.logs.some(line => line.includes('status=recovered') && line.includes('missing.git')));
+    assert.deepEqual(saved.get('a'), []);
+  } finally { await job?.job.stop(); await w.close(); }
 });
 
 test('Refresh tries again at once a repository that could not be read, without forgetting how often it failed', { skip: noPosix }, async () => {

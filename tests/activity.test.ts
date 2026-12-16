@@ -239,6 +239,9 @@ test('Plugin scope events name the saved selection and keep actual per-tool resu
   const target = { source: 'team', plugin: 'kit', change: { turn: 'on' as const, scope: ['pi-cli' as const], recorded: true } };
   const [saved] = pluginActivities([], 'manual', 'one', undefined, target);
   assert.match(activityWords(saved).text, /Only in Pi/);
+  const [skill] = pluginActivities([], 'manual', 'skill', undefined,
+    { ...target, change: { turn: 'let-in', scope: ['codex-cli', 'pi-cli'], recorded: true } });
+  assert.match(activityWords(skill).text, /skill.*Codex.*Pi/);
   const [removed] = pluginActivities([{ source: 'team', marketName: 'team', plugin: 'kit', action: 'plugin-off', tool: 'claude-cli',
     report: { tool: 'claude-cli', outcome: 'plugin-off', changed: true, message: 'Off', runs: [] } }], 'manual', 'two', undefined,
     { source: 'team', plugin: 'kit', change: { turn: 'keep-out', tool: 'claude-cli', recorded: true } });

@@ -256,7 +256,7 @@ test('A move that fails part way puts back what moved and leaves no entry; one w
       box.context.fault = step => { if (step === 'take-over-move') throw Object.assign(new Error('cross-device'), { code: 'EXDEV' }); };
       const done = await takeOver(box.context, box.tools, 'notes', 'copilot-cli');
       box.context.fault = undefined;
-      assert.match(done.stopped ?? '', /^Could not take it over: .*Nothing was changed\.$/);
+      assert.match(done.stopped ?? '', /^Could not manage this copy\. .*Nothing was changed\.$/);
       assert.deepEqual([await homeNow(box), (await readHistory(box.context)).length], [before, history], 'the link is back and History has no entry for it');
       assert.deepEqual([await itemOf(box), await readdir(join(storeDirectory(box.home), 'items/skills/notes/versions')), await readdir(join(storeDirectory(box.home), 'taken'))],
         [item, versions, []], 'the item as it was (its versions, what it had through the shared folder), nothing stored, nothing kept');
@@ -439,7 +439,7 @@ test('Resolve skills: the newest copy where one is told, a shared folder and a l
     const before = await homeNow(box), home = await homeOf(box), skills = resolvableSkills(home);
     assert.deepEqual(skills.map(skill => [skill.key, skill.needsChoice, !!skill.newest, !!skill.shared, skill.links.map(link => link.tool)]),
       [['linked', false, false, false, ['claude-cli']], ['newer', true, true, false, []], ['shared', false, false, true, []]]);
-    const draft = withPreset(skills, withPreset(skills, initialDraft(skills), 'links'), 'shared'), preview = previewResolution(skills, draft, home);
+    const draft = withPreset(skills, initialDraft(skills), 'all'), preview = previewResolution(skills, draft, home);
     assert.deepEqual([preview.active, preview.adds, preview.links.map(link => link.tool), preview.shared.map(each => each.name)], [3, ['newer', 'shared'], ['claude-cli'], ['shared']]);
     // linked changes after the preview: left alone.
     await writeFile(join(ext, 'SKILL.md'), skillText('Changed after the preview.', 'linked'));
@@ -532,7 +532,7 @@ test('A folder or entry swapped in just before a link goes, or the folder taken 
       };
       const done = await takeOver(box.context, box.tools, 'notes', 'copilot-cli');
       box.context.fault = undefined;
-      assert.match(done.stopped ?? '', /^Could not take it over: .*(no longer the folder Central Knot read|changed just now)/, swap);
+      assert.match(done.stopped ?? '', /^Could not manage this copy\. .*(no longer the folder Central Knot read|changed just now)/, swap);
       if (swap === 'shared') assert.equal(await readFile(join(shared, 'SKILL.md'), 'utf8'), 'his folder', 'the folder in its place stays');
       else assert.equal(await readFile(link, 'utf8'), 'his file', 'his file stays');
       // What it had moved (Claude Code's link, where the shared folder was swapped) is back, and no entry stays.
@@ -799,7 +799,7 @@ test('A take-over that can’t finish never writes over a skills record it can�
       box.context.fault = step => { if (step === 'take-over-move') { writeFileSync(file, record); throw Object.assign(new Error('cross-device'), { code: 'EXDEV' }); } };
       const done = await takeOver(box.context, box.tools, 'notes', 'copilot-cli');
       box.context.fault = undefined;
-      assert.match(done.stopped ?? '', /^Could not take it over: .*What moved is back; Central Knot’s record of it couldn’t be put back/);
+      assert.match(done.stopped ?? '', /^Could not manage this copy\. .*What moved is back; Central Knot’s record of it couldn’t be put back/);
       assert.deepEqual([await readFile(file, 'utf8'), await readdir(versions)], [record, kept], 'left as it was, for a person to recover');
     } finally { await box.cleanup(); }
   }

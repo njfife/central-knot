@@ -52,7 +52,7 @@ test('A skill whose copies outside already match: a band on Skills that can be d
   draw(['skills', 'mcp', 'agents']);
   assert.equal(root, null, 'not on All');
   draw();
-  assert.match(textOf(root!), /1 skill has a shared copy or a link that matches Central Knot/);
+  assert.match(textOf(root!), /Manage matching copies of 1 skill across your tools/);
   findById(root!, 'skills-resolve-dismiss')!.click();
   assert.equal(root, null);
 });
@@ -62,19 +62,24 @@ test('The panel: fixed preset labels with their pressed state, which content sta
   state.home = homeOf([fact('dual', { way: { 'codex-cli': shared('s'), 'claude-cli': link('l') } })], { dual: item('dual', 'lib') });
   setRenderer(() => draw());
   draw();
-  assert.match(textOf(root!), /1 skill needs bringing into line: 1 link, 1 shared copy\./);
+  assert.match(textOf(root!), /Manage 1 skill across your tools · 1 link · 1 shared copy/);
   findById(root!, 'skills-resolve-open')!.click();
   const links = () => findById(root!, 'resolve-preset-links')!, sharedPreset = () => findById(root!, 'resolve-preset-shared')!;
-  assert.deepEqual([textOf(links()), links().attrs['aria-pressed'], textOf(sharedPreset()), sharedPreset().attrs['aria-pressed']], ['Include links (1)', 'false', 'Include shared (1)', 'false']);
+  assert.deepEqual([textOf(links()), links().attrs['aria-pressed'], textOf(sharedPreset()), sharedPreset().attrs['aria-pressed']], ['Manage linked skills (1)', 'false', 'Manage shared skills (1)', 'false']);
   assert.equal(findById(root!, 'resolve-source-dual'), undefined, 'nothing picked yet: no content to choose');
   sharedPreset().click();
-  assert.deepEqual([textOf(sharedPreset()), sharedPreset().attrs['aria-pressed']], ['Include shared (1)', 'true']);
+  assert.deepEqual([textOf(sharedPreset()), sharedPreset().attrs['aria-pressed']], ['Manage shared skills (1)', 'true']);
   change(findById(root!, 'resolve-source-dual')!, { value: 'shared' });
-  assert.match(textOf(findById(root!, 'skills-resolve-preview')!), /makes 1 copy outside current/);
-  assert.match(textOf(findById(root!, 'skills-resolve-preview')!), /Moves 1 folder of .* into Central Knot’s keeping, as it is: other apps that read that folder won’t find it there until you undo it\./);
-  links().click();
+  assert.match(textOf(findById(root!, 'skills-resolve-preview')!), /1 new current version/);
+  assert.match(textOf(findById(root!, 'skills-resolve-preview')!), /Moves 1 shared folder from .*agents\/skills into Central Knot\./);
+  const all = findById(root!, 'resolve-preset-all')!;
+  assert.equal(textOf(all), 'Add all to managed');
+  all.click();
+  assert.equal(sent, undefined, 'only Apply sends the plan');
+  assert.equal(valueOf('resolve-source-dual'), 'shared');
+  assert.equal(links().attrs['aria-pressed'], 'true');
   const preview = textOf(findById(root!, 'skills-resolve-preview')!);
-  assert.match(preview, /Replaces 1 link with Central Knot’s copy; what it leads to stays as it is\. Undo makes it again\./);
+  assert.match(preview, /Replaces 1 link with a managed copy\./);
   findById(root!, 'resolve-apply')!.click();
   await new Promise(resolve => setTimeout(resolve, 20));
   assert.deepEqual((sent as SkillResolvePlanItem[] | undefined)?.map(each => [each.key, each.takeOver?.map(step => step.kind), each.adopt]), [['dual', ['shared', 'link'], 'codex-cli']]);
@@ -103,7 +108,7 @@ test('A choice made on what changed since starts again, and the panel says so; t
     [false, 'skip', 'codex-cli:b'], 'only what changed starts again');
   assert.match(textOf(findById(root!, 'skills-resolve-preview')!), /newer and linked changed since you chose, so their choices start again: look before you apply\./);
   findById(root!, 'resolve-cancel')!.click();
-  assert.match(textOf(root!), /needs? bringing into line/);
+  assert.match(textOf(root!), /Manage 3 skills across your tools/);
   findById(root!, 'skills-resolve-open')!.click();
   assert.equal(valueOf('resolve-copy-tied'), 'skip', 'opened again, from the first choices');
 });
@@ -132,7 +137,7 @@ test('Each row’s checkboxes are named for their skill too, so a screen reader 
   setRenderer(() => draw());
   draw();
   findById(root!, 'skills-resolve-open')!.click();
-  assert.equal(findById(root!, 'resolve-shared-alpha')!.attrs['aria-label'], 'Take over shared copy: alpha');
+  assert.equal(findById(root!, 'resolve-shared-alpha')!.attrs['aria-label'], 'Manage shared copy: alpha');
   assert.match(findById(root!, 'resolve-link-alpha-claude-cli')!.attrs['aria-label'] as string, /link.*: alpha$/);
 });
 
@@ -182,13 +187,13 @@ test('Choosing a copy a linked tool cannot load clears and disables that link ch
   assert.equal(Boolean(linkCheck().disabled), false);
   change(linkCheck(), { checked: true });
   assert.equal(ticked('resolve-link-blocked-pi-cli'), true);
-  // Switch to copy Pi cannot load -> checkbox clears and disables, and Include links preset does not say "Choose a copy first".
+  // Switch to copy Pi cannot load -> checkbox clears and disables, and Manage linked skills preset does not say "Choose a copy first".
   change(findById(root!, 'resolve-copy-blocked')!, { value: 'antigravity-cli:bad' });
   assert.deepEqual([ticked('resolve-link-blocked-pi-cli'), Boolean(linkCheck().disabled)], [false, true]);
   assert.equal(findById(root!, 'resolve-preset-links')!.attrs.title, 'The chosen copy can’t be loaded by those tools');
-  assert.match(textOf(findById(root!, 'skills-resolve-preview')!), /Applies to 1 skill/);
+  assert.match(textOf(findById(root!, 'skills-resolve-preview')!), /1 skill across 4 tools/);
   assert.doesNotMatch(textOf(findById(root!, 'skills-resolve-preview')!), /Replaces 1 link/);
-  // Same for Include shared preset when a chosen copy can't load in the shared readers.
+  // Same for Manage shared skills preset when a chosen copy can't load in the shared readers.
   const sharedBlocked = fact('shared-blocked', {
     on: false,
     copies: { 'claude-cli': copy('bad') },
@@ -235,7 +240,7 @@ test('Real-disk Apply and result-band Undo roundtrip through skillsResolveBand: 
     setRenderer(() => draw());
     draw();
     findById(root!, 'skills-resolve-open')!.click();
-    findById(root!, 'resolve-preset-links')!.click();
+    findById(root!, 'resolve-preset-all')!.click();
     // Edit linked target after preview -> only `newer` applies, panel stays open for `linked`, and outcome offers Undo for `newer`.
     await writeFile(join(ext, 'SKILL.md'), skillText('Edited after preview.', 'linked'));
     findById(root!, 'resolve-apply')!.click();

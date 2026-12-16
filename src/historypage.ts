@@ -132,7 +132,7 @@ function describe(event: HistoryEvent, formatTools: ToolFormat, hasChoices = fal
     }
     case 'removed': return { glyph: 'circle-minus', text: `Removed from ${tools(event.losers)}; Central Knot kept the ${event.losers.length === 1 ? 'copy' : 'copies'}.` };
     // A skill's copies taken over before Central Knot kept versions (Replace with managed copies): past.
-    case 'took-over': return { glyph: 'arrow-down-to-line', text: `Took over its copies outside Central Knot${event.undoneBy ? '; this was undone, and they were put back as they were' : ''}.` };
+    case 'took-over': return { glyph: 'arrow-down-to-line', text: `Switched to managed copies.${event.undoneBy ? ' Undo restored the originals.' : ''}` };
     case 'written': return { glyph: 'pencil-line', text: 'Central Knot replaced Claude Code’s own entry with the synced one, and kept it.' };
     case 'added': {
       const what = event.rejoined ? 'Syncing it there again' : 'Turning it on';

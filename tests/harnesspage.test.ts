@@ -404,7 +404,7 @@ test('Pi’s Plugins tab switch is the plugin’s box in Pi, which takes no plug
   } finally { drop(() => true); resetMarket(); }
 });
 
-test('A closed row’s switch on a tool’s tab never turns a whole plugin off: Copilot CLI’s plugin skill turns off by its own switch alone, and on, with its plugin off there, turns the plugin on in Copilot CLI alone; Claude Code, with no switch for one skill, says its state there, On', async () => {
+test('A closed skill row acts directly on a Copilot skill, opens details for a disabled plugin without changing siblings, and shows Claude Code’s whole-only state', async () => {
   const docKit = (off: boolean) => ({ tool: 'copilot-cli', plugin: 'doc-kit', source: '/m', marketName: 'team', version: '1.0.0', off, listed: true,
     items: [{ kind: 'skill', name: 'pdf-reader', description: 'Reads PDFs.' }, { kind: 'skill', name: 'pdf-writer', description: 'Writes PDFs.' }] });
   const helper = { tool: 'claude-cli', plugin: 'release-helper', source: '/m', marketName: 'team', version: '1.0.0', off: false, listed: true, items: [{ kind: 'skill', name: 'release-notes', description: 'Notes.' }] };
@@ -417,19 +417,21 @@ test('A closed row’s switch on a tool’s tab never turns a whole plugin off: 
   // Until main was asked as often as expected, then a little longer, so a step asked after them would be seen too.
   const ran = async (count: number) => { for (let i = 0; i < 200 && asked.length + turnedPlugins.length < count; i++) await new Promise(done => setTimeout(done, 10)); await new Promise(done => setTimeout(done, 100)); };
   try {
-    // On, its plugin comes on for it alone: the plugin's other skill held off first (pluginswitch.ts click), each in Copilot CLI.
+    // A disabled plugin needs review. No sibling is switched off to force a one-skill result.
     for (const [off, expected] of [[false, [['skill', 'doc-kit', 'pdf-reader', 'copilot-cli', false]]],
-      [true, [['skill', 'doc-kit', 'pdf-writer', 'copilot-cli', false], ['plugin', '/m', 'doc-kit', 'let-in', 'copilot-cli']]]] as const) {
+      [true, []]] as const) {
       drop(() => true);
       asked.length = 0;
       turnedPlugins.length = 0;
       app.home = makeHome({ managed: ['claude-cli', 'copilot-cli'], pluginItems: [docKit(off), helper] });
       Object.assign(app, { page: 'harnesses', harness: 'copilot-cli', harnessTab: 'skills', visit: off ? 902 : 901, busy: undefined, outcome: undefined, instructions: { state: 'ready', data: [], gen: 0 } });
       rendered = harnessesPage() as unknown as FakeNode;
-      const sw = switchOf('skills-doc-kit@team/pdf-reader')!;
-      assert.equal(sw.attrs['aria-checked'], String(!off));
+      const sw = off ? findById(rendered, 'switch-skills-doc-kit@team/pdf-reader')! : switchOf('skills-doc-kit@team/pdf-reader')!;
+      if (off) assert.deepEqual([sw.dataset.state, textOf(sw)], ['off', 'OffReview…']);
+      else assert.equal(sw.attrs['aria-checked'], 'true');
       sw.click();
       await ran(expected.length);
+      if (off) assert.equal(findNode(harnessesPage(), el => el.attrs['data-key'] === 'skills-doc-kit@team/pdf-reader')?.attrs['aria-expanded'], 'true');
       assert.deepEqual([...asked, ...turnedPlugins.map(args => ['plugin', ...args])], expected, off ? 'On, with the plugin off there' : 'Off');
     }
     Object.assign(app, { harness: 'claude-cli', visit: 903 });

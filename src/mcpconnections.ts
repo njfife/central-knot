@@ -1,12 +1,13 @@
 // Per-tool MCP results and actions shared by Connections, its comparison grid and the Library/tool detail.
-// mcpsignin.ts owns eligibility, interpretation, copy identity and saved outcomes. Only a click here asks
-// main to check a tool or start a sign-in. The Library retains ownership of placement and its switches.
-import { rerender, state, toolWays } from './app.ts';
+// mcpsignin.ts owns eligibility, interpretation, copy identity and saved outcomes. Opening Connections or clicking Check asks
+// main to check a tool. Only an explicit click starts a sign-in. The Library retains ownership of placement and its switches.
+import { acting, rerender, state, toolWays } from './app.ts';
 import { brandMark } from './brand.ts';
-import { button, h, infoMark } from './dom.ts';
+import { button, h, infoMark, wordToggle } from './dom.ts';
+import { readFlag, writeFlag } from './flags.ts';
 import { harnessIs, hashesOf } from './libraryrow.ts';
 import { pagePlatform } from './machine.ts';
-import { applyCopilotFallback, askedNow, canCheckSignin, cellCheckable, cellNow, cellTools, checkedNames, checkLine,
+import { applyCopilotFallback, askedNow, canCheckSignin, cannotRun, cellCheckable, cellNow, cellTools, checkedNames, checkLine,
   columnUnconfirmed, IN_SESSION, inSessionWhy, launchBlockedTools, LOCAL_CARD, offersSignin, reportedAt, SAID, savedCellKey, signinColumns, signinKey, signinRows, signinsNeeded,
   signinStarted, snapshotVersion, syncSaved, UNCONFIRMED, type CellSays, type SigninChecks, type SigninRow } from './mcpsignin.ts';
 import { dayAndTime, timeOrDay } from './model.ts';
@@ -26,6 +27,46 @@ const persistSignin = (checks: SigninChecks) => {
   if (state.home?.mode !== 'fixture') void window.centralKnot.keepSignin?.(checks.home, checks.saved ?? []).catch(() => undefined);
 };
 
+// A window preference. Only a visit to Connections starts a batch, never a redraw or a timer.
+const MANUAL_CHECKS = 'mcp-manual-checks';
+let manual: boolean | undefined;
+const automatic = () => !(manual ?? readFlag(MANUAL_CHECKS));
+const canAutoCheck = (home: HomeView) => home.mode !== 'fixture' && home.sync.access.allowed;
+let opened: { checks: SigninChecks; visit: number } | undefined;
+
+export function checkOnOpenSwitch(home: HomeView) {
+  if (!canAutoCheck(home)) return null;
+  return wordToggle({ word: 'Check on open', id: 'signin-auto', on: automatic(),
+    label: 'Check on open. Skip results from the last 15 minutes. Checks can contact servers or start local processes.',
+    onchange: on => { manual = !on; writeFlag(MANUAL_CHECKS, manual); rerender(); } });
+}
+
+/** Called after layout so a visit can draw first. A quick move away cancels any remaining automatic checks. */
+export function checkOnOpen() {
+  const { mcpSignin: checks, home, visit } = state;
+  if (state.page !== 'mcpsignin' || !home || !canAutoCheck(home) || !automatic() || checks.checking || acting()
+    || (opened?.checks === checks && opened.visit === visit) || !document.getElementById('mcpsignin-scroll')) return;
+  opened = { checks, visit };
+  queueMicrotask(() => {
+    if (state.mcpSignin === checks) void checkColumns(home.mcp.tools, false, visit);
+  });
+}
+
+const recent = (at: number) => Date.now() >= at && Date.now() - at < 15 * 60_000;
+// A rejected request has no column time. Only suppress a retry of that same set of copies.
+const missed = new WeakMap<SigninChecks, Partial<Record<HarnessId, { asked: string; at: number }>>>();
+function needsCheck(home: HomeView, checks: SigninChecks, tool: HarnessId, rows: SigninRow[]) {
+  if (!home.mcp.tools.includes(tool) || home.mcp.unread?.includes(tool) || cannotRun(checks, home, tool)) return false;
+  const failure = missed.get(checks)?.[tool];
+  if (failure && recent(failure.at) && failure.asked === JSON.stringify([snapshotVersion(home, tool), askedNow(home, tool)])) return false;
+  return rows.some(row => {
+    const cell = row.cells[tool];
+    if (!cell || cell.off || !cellCheckable(tool, row)) return false;
+    const at = reportedAt(checks, tool, row);
+    return !at || !recent(Date.parse(at));
+  });
+}
+
 /**
  * Checks each of `tools` in turn. One check runs at a time: while one does, every Check is off (waitsFor). Each answer is kept in
  * the checks of the home it was asked in, for the cells it was asked about that are unchanged when it comes (mcpsignin.ts
@@ -34,25 +75,29 @@ const persistSignin = (checks: SigninChecks) => {
  * stamped whole. A check that couldn't be run says why in an alert band above the table (`#signin-failed-<tool>`). `whole`:
  * Check all, whose end, every column answered or said why it couldn't run, is the time beside it (SigninChecks all).
  */
-export async function checkColumns(tools: HarnessId[], whole = false) {
+export async function checkColumns(tools: HarnessId[], whole = false, visit?: number) {
   const checks = state.mcpSignin, platform = pagePlatform(navigator.userAgent);
   if (checks.checking) return;
-  let ran = false, allComplete = true;
+  const ran = new Set<HarnessId>();
+  let allComplete = true;
   for (const tool of tools) {
     if (state.mcpSignin !== checks || !state.home) return;
+    if (visit !== undefined && (state.page !== 'mcpsignin' || state.visit !== visit || !automatic() || !canAutoCheck(state.home))) return;
     if (!canCheck(tool, state.home, platform)) continue;
-    const blocked = launchBlockedTools(state.home, signinRows(state.home));
-    if (blocked[tool]) { allComplete = false; continue; }
+    const rows = signinRows(state.home), blocked = launchBlockedTools(state.home, rows);
+    if (blocked[tool]) { delete checks.all; allComplete = false; continue; }
     if (tool === 'copilot-cli' && signingIn()) { allComplete = false; continue; }
-    ran = true;
+    if (visit !== undefined && !needsCheck(state.home, checks, tool, rows)) continue;
+    ran.add(tool);
     const names = checkedNames(state.home, tool);
     // Some tools list disabled servers too. Remember which were off at check time.
-    const off = signinRows(state.home).flatMap(row => {
+    const off = rows.flatMap(row => {
       const cell = row.cells[tool];
       return cell?.off && cell.name ? [cell.name] : [];
     });
     const version = tool === 'copilot-cli' ? snapshotVersion(state.home, 'copilot-cli') : undefined;
     const checking: NonNullable<SigninChecks['checking']> = checks.checking = { tool, asked: askedNow(state.home, tool), ...(version ? { version } : {}) }, began = new Date().toISOString();
+    const asked = JSON.stringify([snapshotVersion(state.home, tool), checking.asked]);
     rerender();
     let caught: string | undefined;
     const answer = await window.centralKnot.checkSignin(tool, checks.home, names, off).catch((error: unknown) => {
@@ -60,6 +105,11 @@ export async function checkColumns(tools: HarnessId[], whole = false) {
       return null;
     });
     if (state.mcpSignin !== checks) return;
+    if (!answer && !checking.stale) {
+      const failures = missed.get(checks) ?? {};
+      failures[tool] = { at: Date.now(), asked };
+      missed.set(checks, failures);
+    } else delete missed.get(checks)?.[tool];
     if (checking.stale) allComplete = false;
     else if (caught !== undefined) {
       allComplete = false;
@@ -89,7 +139,15 @@ export async function checkColumns(tools: HarnessId[], whole = false) {
     if (checks.checking === checking) checks.checking = undefined;
     rerender();
   }
-  if (whole && ran && allComplete && state.mcpSignin === checks) { checks.all = new Date().toISOString(); rerender(); }
+  if (whole && ran.size && allComplete && state.mcpSignin === checks && state.home) {
+    // A refresh may have introduced a new tool, edited an earlier copy, or exposed a launch problem.
+    const home = state.home, { checked, launchBlocked } = signinColumns(home, signinRows(home, true), checks, platform);
+    const covered = checked.every(tool => !launchBlocked[tool] && ran.has(tool)
+      && askedNow(home, tool).every(key => checks.columns[tool]?.asked.includes(key)));
+    if (covered) checks.all = new Date().toISOString();
+    else delete checks.all;
+    rerender();
+  }
 }
 
 /** Why every Sign in waits: one is under way (one at a time: mcpsigninrun.ts startSignin). */
@@ -241,7 +299,8 @@ export function connectionLines(home: HomeView, rows: SigninRow[]) {
   return (row: SigninRow, placement?: (tool: HarnessId) => HTMLElement | null) => {
     const present = cellTools(checks, row);
     const first = state.page === 'harnesses' && state.harness;
-    const order = first && home.mcp.tools.includes(first) ? [first, ...home.mcp.tools.filter(tool => tool !== first)] : home.mcp.tools;
+    const priority = first && home.mcp.tools.includes(first) ? [first] : row.incomplete;
+    const order = priority ? [...priority, ...home.mcp.tools.filter(tool => !priority.includes(tool))] : home.mcp.tools;
     const fact = !row.plugin && home.mcp.items.find(item => item.key === row.id);
     return h('div.connection-list', {}, order.map(tool => {
       const controls = placement?.(tool);
@@ -258,7 +317,7 @@ export function connectionLines(home: HomeView, rows: SigninRow[]) {
       const configured = !cell ? undefined : through ? `Via ${through.plugin} · ${through.marketplace}`
         : row.plugin ? 'Via plugin' : copy === 'leaving' ? 'Removal pending' : copy === 'own-copy' ? (excluded ? 'Excluded · Own copy' : 'Own copy')
         : excluded ? 'Excluded · Entry present' : cell.off ? 'Configured' : undefined;
-      const hint = entryUnseen && fact && fact.incomplete?.includes(tool) ? ` Fix or remove it in ${toolNames[tool]}’s settings file.` : '';
+      const hint = !placement && entryUnseen && fact && fact.incomplete?.includes(tool) ? ` Fix or remove it in ${toolNames[tool]}’s settings file.` : '';
       return h('div.connection-line', { 'data-tool': tool },
         h('div.connection-tool', {}, brandMark(tool, 15), toolNames[tool],
           configured ? h('span.connection-note', {}, configured) : null),

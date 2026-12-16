@@ -2,7 +2,7 @@
 // resolveSkills checks each skill's snapshot against a fresh read with the same snapshotOf). From the Skills page's rows
 // (types.ts LibraryFacts) it finds the skills to bring into line across the managed tools: found ones whose copies differ (a copy
 // to choose; "newest" picked by itself only where library.ts latestCopy tells one and every tool that can load any of the copies
-// loads it), and found or On ones that a tool has through a link or a folder in ~/.agents/skills that Take over may take
+// loads it), and found or On ones that a tool has through a link or a folder in ~/.agents/skills Central Knot can manage
 // (types.ts SkillWay without `refused`). A person's choices for each are a draft (SkillResolveChoice); previewResolution says
 // what Apply will do and builds the plan it sends (types.ts SkillResolvePlanItem). What each step does is the engine's:
 // skilltakeover.ts's header. Not here: the panel (skillresolveui.ts), and whether a copy can be taken over (skills.ts takeRefusal,
@@ -24,9 +24,9 @@ export interface ResolveCopyGroup {
   /** Why this copy can't be the one every tool takes, if so: a tool's own copy it would go over holds what no version keeps (a .git, an editor's leftover). */
   overwrites?: string;
 }
-/** A link in a tool's own folder Take over may take, and how it compares with the current version. */
+/** A link in a tool's own folder Central Knot can manage, and how it compares with the current version. */
 export interface ResolveLink { tool: HarnessId; path: string; linkTo: string; target: string; hash: string; differs: boolean; compared?: OutsideDateCompare; adoptable: boolean }
-/** A folder (or a link) in the shared skills folder Take over may take: the tools that read it, the links to it that go with it. */
+/** A folder (or a link) in the shared skills folder Central Knot can manage: the tools that read it, the links to it that go with it. */
 /** `adoptable` (here and on ResolveLink): every tool the skill is in can load what it holds, so it may be made the current version. */
 export interface ResolveShared { tools: HarnessId[]; path: string; folder: string; hash: string; linkTo?: string; links: { tool: HarnessId; path: string; linkTo: string }[]; differs: boolean; compared?: OutsideDateCompare; adoptable: boolean }
 
@@ -58,7 +58,7 @@ export interface SkillResolveChoice {
   adopt?: 'shared' | HarnessId;
 }
 export type SkillResolveDraft = Record<string, SkillResolveChoice>;
-export type ResolvePreset = 'newest' | 'links' | 'shared' | 'skip-all';
+export type ResolvePreset = 'all' | 'newest' | 'links' | 'shared' | 'skip-all';
 
 /** What Apply will do, said before it (counts and names), and the plan it sends. */
 export interface SkillResolvePreview {
@@ -134,7 +134,7 @@ function groupsOf(fact: LibraryFacts, managed: readonly HarnessId[]): ResolveCop
 
 /**
  * The skills Resolve skills offers, from the Skills page's rows: found ones whose copies differ; found ones a tool has through a
- * link or a shared folder Take over may take; On ones a tool has so. Never an Off or deleted one, one a tool can't be read for
+ * link or a shared folder Central Knot can manage; On ones a tool has so. Never an Off or deleted one, one a tool can't be read for
  * sure in, one with a change no pass has taken in yet, or one whose found copies wait for anything but a choice.
  */
 export function resolvableSkills(home: HomeView): ResolvableSkill[] {
@@ -208,7 +208,27 @@ export function initialDraft(skills: readonly ResolvableSkill[]): SkillResolveDr
   return Object.fromEntries(skills.map(skill => [skill.key, { ...defaultChoiceFor(skill), ...(skill.newest ? { copy: { ...skill.newest }, auto: true as const } : {}) }]));
 }
 
-/** Whether every skill a preset can change has it on (Include links, Include shared). */
+/** Add all can use an existing version or a person's choice. Only pick a found copy automatically if every tool can load it. */
+export function readyForAll(skill: ResolvableSkill, choice: SkillResolveChoice): boolean {
+  if (skill.uniform) return !skill.fact.choiceAllBlocks?.[skill.uniform.tool]?.length;
+  return skill.inLibrary || !!skill.newest || typeof choice.copy === 'object';
+}
+
+/** After one row changes or a preset runs, keep the eligible selections, or fill them all. A link to a selected
+ * shared folder goes with it once. If the person picked that link's version, keep that same content current. */
+export function withEligibleCopies(skill: ResolvableSkill, choice: SkillResolveChoice, all = false): SkillResolveChoice {
+  const takeShared = (all || choice.takeShared) && canTakeSharedFor(skill, choice);
+  const eligible = eligibleLinksFor(skill, { ...choice, takeShared });
+  const next = { ...choice, takeShared, takeLinks: all ? eligible : choice.takeLinks.filter(tool => eligible.includes(tool)) };
+  if (choice.adopt === 'shared' && !takeShared) delete next.adopt;
+  if (choice.adopt && choice.adopt !== 'shared' && !next.takeLinks.includes(choice.adopt)) {
+    if (takeShared && skill.links.some(link => link.tool === choice.adopt && goesWithShared(skill, link))) next.adopt = 'shared';
+    else delete next.adopt;
+  }
+  return next;
+}
+
+/** Whether every eligible link or shared copy is selected. */
 export function isPresetActive(skills: readonly ResolvableSkill[], draft: SkillResolveDraft, preset: 'links' | 'shared'): boolean {
   let any = false;
   for (const skill of skills) {
@@ -227,9 +247,9 @@ export function isPresetActive(skills: readonly ResolvableSkill[], draft: SkillR
 }
 
 /**
- * A preset over every skill, never guessing a copy: `newest` picks the newest copy where one can be picked by itself; `links`
- * and `shared` turn every link (or shared folder) that can be picked on, or off again where all are on; `skip-all` leaves every
- * skill as it is. A found skill with the same copies is added while anything of it is taken over (previewResolution).
+ * Add all fills missing choices and selects shared copies before links, so a link to a shared copy goes with it once.
+ * Only Use newest replaces an explicit choice. Links and shared each toggle their group, and Skip all clears everything.
+ * Selecting a link or shared copy adds a uniform skill automatically (previewResolution).
  */
 export function withPreset(skills: readonly ResolvableSkill[], current: SkillResolveDraft, preset: ResolvePreset): SkillResolveDraft {
   const next: SkillResolveDraft = {}, allOn = preset === 'links' || preset === 'shared' ? isPresetActive(skills, current, preset) : false;
@@ -237,17 +257,12 @@ export function withPreset(skills: readonly ResolvableSkill[], current: SkillRes
     const was = current[skill.key] ?? defaultChoiceFor(skill);
     let choice: SkillResolveChoice = { ...was };
     if (preset === 'skip-all') choice = defaultChoiceFor(skill);
-    else if (preset === 'newest') { if (skill.newest) choice = { ...was, copy: { ...skill.newest }, auto: true }; }
-    else if (preset === 'links') {
-      const eligible = eligibleLinksFor(skill, was);
-      if (eligible.length) choice = { ...was, takeLinks: allOn ? [] : eligible };
-    } else if (canTakeSharedFor(skill, was)) {
-      const takeLinks = allOn ? was.takeLinks : was.takeLinks.filter(tool => !skill.links.some(link => link.tool === tool && goesWithShared(skill, link)));
-      choice = { ...was, takeShared: !allOn, takeLinks };
-    }
-    if (choice.adopt === 'shared' && !choice.takeShared) delete choice.adopt;
-    if (choice.adopt && choice.adopt !== 'shared' && !choice.takeLinks.includes(choice.adopt)) delete choice.adopt;
-    next[skill.key] = choice;
+    else if (preset === 'all' || preset === 'newest') {
+      if (skill.newest && (preset === 'newest' || choice.copy === 'skip')) choice = { ...was, copy: { ...skill.newest }, auto: true };
+    } else if (preset === 'links') {
+      choice.takeLinks = allOn ? [] : eligibleLinksFor(skill, was);
+    } else choice.takeShared = !allOn;
+    next[skill.key] = withEligibleCopies(skill, choice, preset === 'all' && readyForAll(skill, choice));
   }
   return next;
 }

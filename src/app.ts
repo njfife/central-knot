@@ -1775,18 +1775,18 @@ function sayEverything(page: Page, past: HistoryEvent, result: ApplyResult, swit
  * band, with its Undo there: its History entry's action (skills.ts switchBack, skilltakeover.ts undoTakeOver).
  */
 export const skillAction = (action: 'clear-switch' | 'take-over', key: string, tool: HarnessId, name: string, kind: PageKind = 'skills', expectedName?: string, expected?: TakeOverExpected) =>
-  busy(action === 'take-over' ? 'Taking it over…' : 'Clearing the switch…', async page => {
+  busy(action === 'take-over' ? 'Managing skill…' : 'Clearing the switch…', async page => {
     const home = state.home!, of = kind === 'mcp' ? { kind: 'mcp' as const, expectedName } : kind === 'agents' ? 'agent' : 'skill';
     const result = received(await (action === 'take-over' ? api().takeOverSkill(key, tool, clickResumes(home), home.home, expected) : api().clearSkillSwitch(key, tool, clickResumes(home), home.home, of)));
     setHome(await api().refresh());
     keepOwn([{ kind, results: result.results, notices: result.notices }]);
     const row = { kind, key };
-    const entry = result.made?.[0], title = action === 'take-over' ? `Put back what taking over ${name} moved, and take Central Knot’s copies out of the tools that got them`
+    const entry = result.made?.[0], title = action === 'take-over' ? `Restore the original ${name} and remove the managed copies added to your tools`
       : `Turn ${expectedName ?? name} off again in ${toolName(tool)}’s own settings`;
     const act = entry ? { label: 'Undo', id: 'outcome-undo', title, run: () => void restoreEvent(entry) } : undefined;
     // A take-over that stopped part way keeps its entry: its Undo is offered with why it stopped.
     if (result.stopped) { tell({ page, item: name, rows: [row], text: result.stopped, warn: true, band: true, refused: !entry, ...(act ? { act } : {}) }); return; }
-    if (state.page === page && entry && kind === 'mcp') focusAfterBusy = 'outcome-undo';
+    if (state.page === page && entry && (kind === 'mcp' || action === 'take-over')) focusAfterBusy = 'outcome-undo';
     // A tool held or failed after it (a switch that couldn't be carried, a copy that couldn't be written) is said, warned.
     const problems = [...new Set(result.results.slice(1).filter(each => each.outcome === 'failed' || each.outcome === 'held').map(each => (each.harness ? `${toolName(each.harness)}: ${each.message}` : each.message)))];
     tellWritten({ page, item: name, rows: [row], band: true, text: `${name}: ${result.results[0]?.message ?? 'done.'}`, act, ...(problems.length ? { warn: true, reasons: problems.map((why): Reason => [name, `: ${why}`]) } : {}) }, result.reloads);
@@ -1815,8 +1815,9 @@ export const resolveSkillsAction = (plan: SkillResolvePlanItem[], onDone?: (resu
     const reasons = [...failed, ...partial].map((item): Reason => [item.name, `: ${item.message}`]);
     const rows = done.map(item => ({ kind: 'skills' as const, key: item.key }));
     const steps = result.items.filter(item => item.made.length).map(({ key, name, made }) => ({ key, name, made: [...made] }));
+    if (state.page === page && steps.length) focusAfterBusy = 'outcome-undo';
     tellWritten({ page, items: done.map(item => item.name), rows, kinds: ['skills'], band: true, warn: changed.length + failed.length + partial.length > 0, ...(reasons.length ? { reasons } : {}), text,
-      act: steps.length ? { label: 'Undo', id: 'outcome-undo', title: 'Undo each step of this, newest first: what was taken over is put back, and what was added goes', run: () => void undoResolveAction(steps, onUndone) } : undefined }, result.reloads);
+      act: steps.length ? { label: 'Undo', id: 'outcome-undo', title: 'Undo these skill changes together and restore the original copies and links', run: () => void undoResolveAction(steps, onUndone) } : undefined }, result.reloads);
     for (const row of rows) flashRow(row);
   });
 
