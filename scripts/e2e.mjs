@@ -14107,8 +14107,7 @@ async function firstSetupFlow() {
     }
   }
 
-  // Overview (rule on) -> Choose copies -> "Use the latest for the rest" runs the plugin switch for chosen items held off through a plugin,
-  // and offers one Undo all 2 in the header (item choices only; plugin switch stays on), correcting the walkthrough's done line after Undo.
+  // Choosing the latest copies, undoing both choices and restoring them leave Codex's matching plugin skill off throughout.
   const bulk = homeFor('setup-bulk-plugin'), bulkCopilot = join(bulk.home, '.copilot/skills'), bulkCodexToml = join(bulk.home, '.codex/config.toml');
   writeFileSync(join(bulk.home, '.local/bin/copilot'), '#!/bin/sh\n[ "$1" = "--version" ] && echo "GitHub Copilot CLI 1.0.107." && exit 0\nexit 9\n');
   chmodSync(join(bulk.home, '.local/bin/copilot'), 0o755);
@@ -14130,38 +14129,40 @@ async function firstSetupFlow() {
     // The walk is the window's: on the Library, where the rows' cells are, the same band stands.
     await p.click('#nav-library');
     for (let tries = 0; tries < 40 && !(await p.exists('#walk-use-latest')); tries++) await wait(100);
+    const codexBeforeLatest = readNow(bulkCodexToml);
     same('before Use the latest for the rest, Codex’s plugin skill is off and the button hover promises bulk Undo',
-      [/name = "team-pack:plug-bulk"[^[]*enabled = false/.test(readNow(bulkCodexToml)), await cellState(p, 'skills', 'plug-bulk', 'codex-cli'), await p.run(`document.getElementById('walk-use-latest')?.title`)],
+      [/name = "team-pack:plug-bulk"[^[]*enabled = false/.test(codexBeforeLatest), await cellState(p, 'skills', 'plug-bulk', 'codex-cli'), await p.run(`document.getElementById('walk-use-latest')?.title`)],
       [true, 'plugin-off', 'For each of the 2 items left, use the copy changed last. You can undo all 2 at once.']);
     await p.click('#walk-use-latest');
     for (let tries = 0; tries < 40 && (readNow(join(bulkCopilot, 'plug-bulk/SKILL.md')) !== text('plug-bulk', 'Newer Claude copy.') || readNow(join(bulkCopilot, 'z-bulk/SKILL.md')) !== text('z-bulk', 'Z newer Claude.')); tries++) await wait(100);
     await p.settle();
-    same('Use the latest for the rest takes both in, turns Codex’s plugin skill on, and focuses Undo all 2 in the header noting plugin switches stay on',
+    same('Use the latest for the rest takes both in, leaves Codex’s plugin skill off and focuses Undo all 2 in the header',
       [readNow(join(bulk.claude, 'plug-bulk/SKILL.md')), readNow(join(bulkCopilot, 'plug-bulk/SKILL.md')),
-        existsSync(join(bulk.codex, 'plug-bulk')), /name = "team-pack:plug-bulk"[^[]*enabled = false/.test(readNow(bulkCodexToml)), await cellState(p, 'skills', 'plug-bulk', 'codex-cli'),
+        existsSync(join(bulk.codex, 'plug-bulk')), readNow(bulkCodexToml), await cellState(p, 'skills', 'plug-bulk', 'codex-cli'),
         await p.text('[data-outcome] .band-text'), await p.text('[data-outcome] #outcome-undo'), await p.exists('#outcome-history'),
         await p.run(`document.querySelector('[data-outcome] #outcome-undo')?.title`),
         await p.run(`document.activeElement?.id`),
         await p.text('#walkthrough .band-text')],
-      [text('plug-bulk', 'Newer Claude copy.'), text('plug-bulk', 'Newer Claude copy.'), false, false, 'plugin',
+      [text('plug-bulk', 'Newer Claude copy.'), text('plug-bulk', 'Newer Claude copy.'), false, codexBeforeLatest, 'plugin-off',
         'Used the latest copy for 2 items.', 'Undo all 2', false,
-        'Take plug-bulk and z-bulk out of Central Knot again: each tool gets back what it had before. Plugin switches turned on with this press stay on.',
+        'Take plug-bulk and z-bulk out of Central Knot again: each tool gets back what it had before.',
         'outcome-undo', 'Every item has a copy chosen.']);
     await p.click('#outcome-undo');
     for (let tries = 0; tries < 60 && readNow(join(bulkCopilot, 'plug-bulk/SKILL.md')) !== text('plug-bulk', 'Older Copilot copy.'); tries++) await wait(100);
     await p.settle();
-    same('walkthrough Undo all 2 puts tool files back byte for byte, keeps Codex’s plugin switch on, drops “Every item has a copy chosen.”, and offers Restore all 2',
+    same('walkthrough Undo all 2 restores the original copies, leaves Codex’s config unchanged and offers Restore all 2',
       [readNow(join(bulkCopilot, 'plug-bulk/SKILL.md')), readNow(join(bulkCopilot, 'z-bulk/SKILL.md')), existsSync(join(bulk.codex, 'z-bulk')),
-        /name = "team-pack:plug-bulk"[^[]*enabled = false/.test(readNow(bulkCodexToml)), await p.text('#walkthrough .band-text'),
+        readNow(bulkCodexToml), await p.text('#walkthrough .band-text'),
         await p.text('[data-outcome] .band-text'), await p.text('[data-outcome] #outcome-undo')],
-      [text('plug-bulk', 'Older Copilot copy.'), text('z-bulk', 'Z older Copilot.'), false, false, 'No found item waits for a choice of copy now.',
-        'plug-bulk and z-bulk are out of Central Knot again. Each tool has what it had before. Plugin switches turned on with this press stay on.', 'Restore all 2']);
+      [text('plug-bulk', 'Older Copilot copy.'), text('z-bulk', 'Z older Copilot.'), false, codexBeforeLatest, 'No found item waits for a choice of copy now.',
+        'plug-bulk and z-bulk are out of Central Knot again. Each tool has what it had before.', 'Restore all 2']);
     await p.click('#outcome-undo');
     for (let tries = 0; tries < 60 && readNow(join(bulkCopilot, 'plug-bulk/SKILL.md')) !== text('plug-bulk', 'Newer Claude copy.'); tries++) await wait(100);
     await p.settle();
-    same('walkthrough Restore puts both choices back and restores “Every item has a copy chosen.”',
-      [readNow(join(bulkCopilot, 'plug-bulk/SKILL.md')), readNow(join(bulkCopilot, 'z-bulk/SKILL.md')), await p.text('#walkthrough .band-text')],
-      [text('plug-bulk', 'Newer Claude copy.'), text('z-bulk', 'Z newer Claude.'), 'Every item has a copy chosen.']);
+    same('walkthrough Restore puts both choices back, keeps Codex’s plugin skill off and completes the walkthrough',
+      [readNow(join(bulkCopilot, 'plug-bulk/SKILL.md')), readNow(join(bulkCopilot, 'z-bulk/SKILL.md')),
+        readNow(bulkCodexToml), await cellState(p, 'skills', 'plug-bulk', 'codex-cli'), await p.text('#walkthrough .band-text')],
+      [text('plug-bulk', 'Newer Claude copy.'), text('z-bulk', 'Z newer Claude.'), codexBeforeLatest, 'plugin-off', 'Every item has a copy chosen.']);
     same('no page errors, bulk Choose copies with plugin switch', p.pageErrors, []);
   } finally { await p.quit(); }
 
@@ -36227,6 +36228,8 @@ async function confirmSkillScope(a, opener, press = a.click) {
   await press(opener);
   const choice = opener.replace(/(?:line-(?:all-)?|enable-)skills-/, 'scope-all-skills-');
   await press(choice);
+  // Confirmation can wait for a comparison already in flight. A rejected review stays open without aria-busy.
+  for (let tries = 0; tries < 60 && await a.exists(`.skill-review[aria-busy="true"] ${choice}`); tries++) await wait(100);
   if (await a.exists(choice)) {
     await a.shot('skill-scope-blocked');
     throw new Error(`Review still open after confirming ${opener}: ${await a.text('.skill-review')}`);
