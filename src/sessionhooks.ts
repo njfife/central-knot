@@ -1,8 +1,9 @@
 // A hook as the pages show it (hookLine, hookFingerprint, textHookRows, on a plugin's page, the hooks page and Instructions alike),
 // each tool's strip of hooks/packages/plugins that can add text (sessionStrip, its kind, fold label hookFoldLabel, turned-off
-// sentence hooksTurnedOff, standing warnings HOOK_RUN_WARN / HOOK_RUN_WARN_NAMED / hookRunWarn, info-card text hookStripHelp /
-// hookStripCard / hooksPageHelp, and refusal HOOK_RUN_ACTUAL_ONLY), and what a hook run's result says in words (hookRunWords),
-// drawn by hookspage.ts, pluginpage.ts sessionHookStrip and hooksourceview.ts. Pure: nothing here reads a file or runs a hook. Its facts:
+// sentence hooksTurnedOff, standing warnings HOOK_RUN_WARN / HOOK_RUN_WARN_NAMED / hookRunWarn, visible page scope
+// HOOKS_PAGE_SCOPE, info-card text hookStripHelp / hookStripCard / hooksPageHelp, and refusal HOOK_RUN_ACTUAL_ONLY),
+// and what a hook run's result says in words (hookRunWords), drawn by hookspage.ts, pluginpage.ts sessionHookStrip
+// and hooksourceview.ts. Pure: nothing here reads a file or runs a hook. Its facts:
 // - each plugin installed whole in the tool and On there, with its hooks as its installed copy declares them (HomeView
 //   pluginItems, read by pluginitems.ts readPluginItems);
 // - the person's own hooks, and Pi's packages and OpenCode's plugins, as the tool's own settings name them (InstructionFile
@@ -138,6 +139,14 @@ export const HOOK_RUN_WARN_NAMED = `“See what it adds” ${HOOK_RUN_WARN[0]!.t
 export const hookRunWarn = (_tool: HarnessId): string => HOOK_RUN_WARN;
 /** Single-sentence Codex /hooks trust distinction shown in runnable Codex (?) cards on Instructions and Plugin pages. */
 const CODEX_RUN_TRUST = 'Codex runs a hook only once trusted in /hooks, while “See what it adds” runs regardless.';
+
+/** Short visible scope explanation at the top of the hooks page (no hover needed): what it affects and its actual supported scope. */
+export const HOOKS_PAGE_SCOPE =
+  'Shows what else can add text to managed tools’ sessions from user settings and enabled plugins: '
+  + `session-start and prompt hooks with commands (${toolNames['claude-cli']}, ${toolNames['codex-cli']}); `
+  + `session-start hooks only (${toolNames['copilot-cli']}); ${toolNames['pi-cli']}’s packages and ${toolNames['opencode-cli']}’s plugins. `
+  + `Not listed here: project, organisation, URL or MCP hooks, other events or ${toolNames['antigravity-cli']}. `
+  + 'Your own hooks aren’t copied between tools.';
 
 /** Whole-sentence parts for a hooks strip's or the hooks page's (?) card (at most 2 sentences, ≤30 words). */
 const hookStripHelpParts = (tool: HarnessId | undefined, runnable: boolean): string[] => [

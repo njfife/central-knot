@@ -69,7 +69,8 @@ export interface ItemRow {
   anotherWay?: Partial<Record<Tool, string>>;
   readsFrom?: LibraryFacts['readsFrom'];
   readBy?: LibraryFacts['readBy'];
-  takeOver?: Partial<Record<Tool, { kind: 'link' | 'shared'; path: string }>>;
+  takeOver?: Partial<Record<Tool, { kind: 'link' | 'shared'; path: string; refused?: string }>>;
+  way?: LibraryFacts['way'];
   switchedOff?: Tool[];
   /** An MCP server: the tools whose settings name it in an entry never taken in (types.ts LibraryFacts namedIn). */
   namedIn?: LibraryFacts['namedIn'];

@@ -362,10 +362,10 @@ test('tool tab draws this tool’s mark only where it says more than the row’s
   assert.equal(findAll(tabTree, el => el.className.split(/\s+/).includes('ov-tab-head')).length, 0, 'a tool’s tab heads no switch column');
 });
 
-test('on OpenCode’s tab a skill it reads from Claude Code’s folder shows Another way in the switch’s place, also once it is on in Claude Code only', () => {
+test('on OpenCode’s tab a skill it reads from Claude Code’s folder shows Via Claude in the switch’s place, also once it is on in Claude Code only', () => {
   installFiveToolFixture();
   const shared = switchPlace(itemsTable('skills', 'opencode-cli') as unknown as FakeNode, 'skills-alpha');
-  assert.deepEqual([shared.words, shared.title, shared.toggle], ['Another way', 'OpenCode reads Claude Code’s skills folder.', undefined]);
+  assert.deepEqual([shared.words, shared.title, shared.toggle], ['Via Claude', 'OpenCode reads Claude Code’s skills folder.', undefined]);
   // Turned on in Claude Code only (rowClicks.onOnly), OpenCode is kept out, yet it still reads Claude Code's copy: its word stands, not a switch.
   const onlyHere = makeFact('beta', {
     on: true, except: ['copilot-cli', 'codex-cli', 'pi-cli', 'opencode-cli'], copies: { 'claude-cli': makeCopy('beta') },
@@ -374,7 +374,7 @@ test('on OpenCode’s tab a skill it reads from Claude Code’s folder shows Ano
   });
   app.home = makeFiveToolHome([onlyHere], { beta: makeItem('beta', true, ['copilot-cli', 'codex-cli', 'pi-cli', 'opencode-cli']) });
   const kept = switchPlace(itemsTable('skills', 'opencode-cli') as unknown as FakeNode, 'skills-beta');
-  assert.deepEqual([kept.words, kept.toggle], ['Another way', undefined]);
+  assert.deepEqual([kept.words, kept.toggle], ['Via Claude', undefined]);
 });
 
 test('a tool that can’t take an item shows Can’t take it in the switch’s place on its own tab, its reason on hover', () => {
@@ -6716,7 +6716,7 @@ test('Tool-tab Copies differ -> Choose… -> Use this copy drives real writes, f
     assert.match(app.outcome?.text ?? '', /style-check.*Claude Code/, 'result names chosen skill and source tool');
     // OpenCode reads style-check via Claude Code's folder ("Another way"), so it has no tool switch of its own once taken in.
     assert.equal(findById(drawnTree, 'switch-skills-style-check'), undefined);
-    assert.equal(textOf(findNode(drawnTree, el => el.classList.contains('tab-state'))), 'Another way');
+    assert.equal(textOf(findNode(drawnTree, el => el.classList.contains('tab-state'))), 'Via Claude');
 
     // 2. Same-content group on Codex's tab: Codex comes first in tool order, becoming the group's representative.
     activeKind = 'skills';
@@ -9659,7 +9659,7 @@ test('own-item opened rows draw quiet words in the switch’s place, Let it load
       assert.equal(textOf(findNode(rowEl, el => el.classList.contains('details-tool-line'))!), '', `${toolLabel}: middle omits duplicated reason`);
     };
     checkQuiet('OpenCode', 'line-state-skills-states-skill-opencode-cli', 'Via Claude', 'OpenCode reads this skill from Claude Code’s folder');
-    checkQuiet('Codex', 'line-state-skills-states-skill-codex-cli', 'Another way', '~/.agents/skills');
+    checkQuiet('Codex', 'line-state-skills-states-skill-codex-cli', 'Shared copy', '~/.agents/skills');
     checkQuiet('Antigravity', 'line-state-skills-states-skill-antigravity-cli', 'Can’t take it', 'Antigravity can’t take this skill.');
     checkQuiet('Copilot CLI', 'line-state-skills-states-skill-copilot-cli', 'Can’t read', 'Copilot CLI’s folder could not be read.');
 
@@ -10802,7 +10802,7 @@ test('ordinary On and Found skills suppress Also read by OpenCode whenever OpenC
   }
 });
 
-test('kept-out own-copy switch face says Off while loading another way keeps Another way', () => {
+test('kept-out own-copy switch face says Off, and one loading the shared copy says Shared copy', () => {
   const prevHome = state.home, prevPage = state.page, prevKind = state.libraryKind, prevVisit = state.visit;
   const SIX: HarnessId[] = ['claude-cli', 'copilot-cli', 'codex-cli', 'pi-cli', 'opencode-cli', 'antigravity-cli'];
   const base = makeFiveToolHome([], {});
@@ -10835,8 +10835,8 @@ test('kept-out own-copy switch face says Off while loading another way keeps Ano
       'kept-out switch face says Off when middle already names Own copy');
     assert.match(piSwitch.attrs['aria-label'] ?? '', /kept-own in Pi: kept out, running its own copy\./);
     const codexSwitch = findById(keptTree, 'enable-skills-kept-own-codex-cli')!;
-    assert.equal(textOf(findNode(codexSwitch, el => el.classList.contains('tool-switch-word'))!), 'Another way',
-      'kept-out switch loading another way keeps Another way');
+    assert.equal(textOf(findNode(codexSwitch, el => el.classList.contains('tool-switch-word'))!), 'Shared copy',
+      'kept-out switch loading the shared copy says so');
   } finally {
     state.home = prevHome; state.page = prevPage; state.libraryKind = prevKind; state.visit = prevVisit;
   }
@@ -12767,7 +12767,7 @@ test('closed Library On rows with tool marks use compact placeTag and short plug
     const anchoredRow = findNode(anchoredTree, el => el.classList.contains('ov-row') && el.attrs['data-key'] === 'skills-changelog-check')!;
     const anchoredPlace = findNode(anchoredRow, el => el.classList.contains('row-tag') && !el.classList.contains('row-tag-source'))!;
     const anchoredSrc = findNode(anchoredRow, el => el.classList.contains('row-tag-source'))!;
-    assert.equal(textOf(anchoredPlace), 'in 2 of 6 tools · OpenCode has it another way · not in Copilot CLI, Codex, Pi and Antigravity');
+    assert.equal(textOf(anchoredPlace), 'in 2 of 6 tools · OpenCode reads Claude Code’s copy · not in Copilot CLI, Codex, Pi and Antigravity');
     assert.equal(anchoredSrc.classList.contains('row-tag-short'), false, 'file-anchored row keeps full plugin source');
     press(findById(anchoredRow, 'file-skills-changelog-check'));
     await settled();

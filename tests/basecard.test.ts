@@ -12,7 +12,7 @@ const apiHooks: Record<string, (...args: unknown[]) => unknown> = {
 };
 const dom = installDom(new Proxy(apiHooks, { get: (target, prop) => target[prop as string] }), { userAgent: 'Macintosh', byId: id => findById(rendered, id) ?? null });
 
-const { closeResult, forgetHarnessInsUi, keepingFocus, loadBaseVersion, loadHome, loadInstructionVersion, readAgain, setRenderer, setSync, showPage, state: app } = await import('../src/app.ts');
+const { closeResult, forgetHarnessInsUi, keepingFocus, loadBaseVersion, loadHome, loadInstructionVersion, ownEdited, readAgain, setRenderer, setSync, showPage, startBaseFromFile, state: app } = await import('../src/app.ts');
 const { baseCard } = await import('../src/basecard.ts');
 const { withBase } = await import('../src/basetext.ts');
 const { scrollIntoBox } = await import('../src/dom.ts');
@@ -289,7 +289,7 @@ test('Base matching fold puts its chevron after the label without tone-faint, an
   assert.match(piRestore.attrs.title, /Shows the change first, keeps the replaced text under Earlier versions, and can be undone\./);
 });
 
-test('An empty base reads Shared instructions with its sentence behind a (?), and keeps "or start from:" with its file buttons in one group', () => {
+test('An empty base reads Shared instructions with its sentence behind a (?), and shows Start from file buttons with effect above the editor', () => {
   const own = (tool: HarnessId) => makeFile(tool, 'same', { base: { chosen: false, state: 'same', own: 'Own line.\n', copy: undefined, leftPlain: false } });
   const files = [own('claude-cli'), own('codex-cli')];
   setupBase(files);
@@ -298,9 +298,15 @@ test('An empty base reads Shared instructions with its sentence behind a (?), an
   assert.equal(textOf(findAll(rendered, el => el.className.includes('tool-title'))[0]), 'Shared instructions');
   assert.equal(textOf(findById(rendered, 'base-info-card')), 'One marked section per file. Local text stays in place.');
   assert.equal(findAll(rendered, el => el.className.includes('ins-readers')).length, 0, 'no standing sentence under the head');
-  const starts = findAll(rendered, el => el.className.includes('base-starts'));
+  const starts = findAll(rendered, el => el.className.split(/\s+/).includes('base-starts'));
   assert.equal(starts.length, 1);
-  assert.deepEqual((starts[0]!.children as FakeNode[]).map(el => el.attrs?.id ?? textOf(el)), ['or start from:', 'base-from-claude-cli', 'base-from-codex-cli']);
+  assert.deepEqual(findAll(starts[0]!, el => el.tag === 'button').map(el => [el.attrs?.id, textOf(el)]), [
+    ['base-from-claude-cli', 'Start from CLAUDE.md'],
+    ['base-from-codex-cli', 'Start from AGENTS.md'],
+  ]);
+  assert.equal('hidden' in findById(starts[0]!, 'base-starts-dirty')!.attrs, true);
+  const bar = findNode(rendered, el => el.classList.contains('base-starts-bar'))!;
+  assert.match(textOf(bar), /Moves a file’s instructions into Shared instructions and shares them with chosen tools\. Review before saving\./);
 });
 
 test('scrollIntoBox scrolls only its enclosing .scroll box for start, center, and nearest', () => {
@@ -1962,4 +1968,367 @@ test('Only in parks one draft for a linked file, whichever reader reopens it', a
     assert.equal(app.instructionEdit?.text, 'Kept for both.');
     assert.equal(app.additions.size, 0);
   } finally { app.additions.clear(); app.instructionEdit = undefined; }
+});
+
+test('Start from and Replace with file options stay prominent above the editor initially and after a base exists, block over unsaved drafts, preserve restricted scope, and handle missing or changed files', async () => {
+  const flush = () => new Promise(resolve => setImmediate(resolve));
+  const plain = (tool: HarnessId, text: string) => makeFile(tool, 'missing', { exists: true, text, base: undefined });
+  const withLocalAndBase = (tool: HarnessId, own: string, copy = '- Shared.\n') =>
+    makeFile(tool, 'same', { text: withBase(own, copy), base: { chosen: true, state: 'same', own, copy, leftPlain: false } });
+  const baseOnly = (tool: HarnessId, copy = '- Shared.\n') =>
+    makeFile(tool, 'same', { text: withBase('', copy), base: { chosen: true, state: 'same', own: '', copy, leftPlain: false } });
+  const draw = () => {
+    const scroll = makeElement('div');
+    scroll.className = 'scroll';
+    scroll.append(baseCard(app.instructions.data ?? []) as unknown as FakeNode);
+    rendered = scroll;
+  };
+  const baseEditNow = () => app.baseEdit;
+  const typeIn = (id: string, value: string) => {
+    const area = findById(rendered, id) as unknown as { value: string; oninput?: (event: { target: { value: string } }) => void };
+    assert.ok(area, `missing textarea #${id}`);
+    area.value = value;
+    area.oninput?.({ target: area });
+  };
+  const dispatchEsc = () => {
+    const event = { key: 'Escape', defaultPrevented: false, preventDefault() { event.defaultPrevented = true; } };
+    dom.dispatch('keydown', event);
+  };
+  setRenderer(draw);
+  try {
+    // 1. Initial (!hasBase): prominent .base-starts-bar above #shared-text with explicit Start from labels and effect; missing/blocked omitted.
+    const initialFiles = [
+      plain('claude-cli', 'Be brief.\n'),
+      makeFile('copilot-cli', 'missing', { exists: false, text: '', base: undefined }),
+      plain('codex-cli', 'Run tests.\n'),
+      makeFile('pi-cli', 'missing', { exists: true, text: 'Blocked.\n', blocked: 'Could not read.', base: undefined }),
+    ];
+    setupBase(initialFiles);
+    app.base!.text = '';
+    app.base!.all = true;
+    app.base!.tools = [];
+    draw();
+    const head = findById(rendered, 'base-head')!;
+    assert.equal(findById(head, 'base-from-claude-cli'), undefined, 'Start from CLAUDE.md is no longer buried inside #base-head');
+    const bar = findNode(rendered, el => el.classList.contains('base-starts-bar'))!;
+    assert.ok(bar, 'dedicated .base-starts-bar renders in card body');
+    assert.equal(textOf(findById(bar, 'base-from-claude-cli')), 'Start from CLAUDE.md');
+    assert.equal(textOf(findById(bar, 'base-from-codex-cli')), 'Start from AGENTS.md');
+    assert.equal(findById(bar, 'base-from-copilot-cli'), undefined, 'missing file has no Start from button');
+    assert.equal(findById(bar, 'base-from-pi-cli'), undefined, 'blocked file has no Start from button');
+    assert.match(textOf(bar), /Review before saving\./, 'on-page effect states review before saving');
+    const card = findById(rendered, 'base-card')!;
+    const barIndex = card.children.indexOf(bar);
+    const editorIndex = card.children.findIndex(child => typeof child !== 'string' && (child as FakeNode).classList.contains('shared-write'));
+    assert.ok(barIndex >= 0 && editorIndex > barIndex, '.base-starts-bar sits directly above the shared editor');
+
+    // Clicking Start from CLAUDE.md with no unsaved draft opens editor prefilled without reporting an active background draft.
+    const draftReports: boolean[] = [];
+    apiHooks.instructionDraft = (_home: unknown, active: unknown) => { draftReports.push(Boolean(active)); };
+    findById(rendered, 'base-from-claude-cli')!.click();
+    assert.equal(baseEditNow()?.stage, 'edit');
+    assert.equal(baseEditNow()?.text, 'Be brief.\n');
+    assert.equal(draftReports.includes(true), false, 'unedited Start from does not pause automatic sync or block History recovery');
+    // Unchecking the source tool in initial flow names "Back to editing", and Escape steps back to editView instead of closing.
+    const claudeBox = findById(rendered, 'base-tool-claude-cli') as unknown as { checked: boolean; onchange?: (event: unknown) => void };
+    claudeBox.checked = false;
+    claudeBox.onchange?.({ target: claudeBox });
+    assert.equal(ownEdited(baseEditNow()!), false, 'toggling recipients does not mark source text as edited');
+    findById(rendered, 'base-review')!.click();
+    assert.match(textOf(rendered), /use Back to editing to include it\./, 'initial flow names Back to editing when source is excluded');
+    dispatchEsc();
+    assert.equal(baseEditNow()?.stage, 'edit', 'Escape in untouched initial Start from review steps back to editing');
+    findById(rendered, 'base-cancel')!.click();
+    assert.equal(baseEditNow(), undefined, 'untouched Start from closes cleanly on Cancel');
+
+    // Empty base.md with a saved restricted tool list keeps that restricted scope instead of broadening to all tools.
+    app.base!.all = false;
+    app.base!.tools = ['codex-cli'];
+    draw();
+    findById(rendered, 'base-from-claude-cli')!.click();
+    assert.equal(baseEditNow()?.all, false, 'empty base keeps saved restricted all=false');
+    assert.deepEqual(baseEditNow()?.tools, ['codex-cli'], 'empty base keeps saved restricted tools');
+    findById(rendered, 'base-cancel')!.click();
+    app.base!.all = true;
+    app.base!.tools = [];
+    draw();
+
+    // Typing in Start from CLAUDE.md marks edited, undoing back to loaded text restores unedited state, and real edits trigger discard confirmation.
+    findById(rendered, 'base-from-claude-cli')!.click();
+    typeIn('base-text', 'Be brief.\nAdded line.\n');
+    assert.equal(draftReports.at(-1), true, 'editing text reports active draft');
+    typeIn('base-text', 'Be brief.\n');
+    assert.equal(ownEdited(baseEditNow()!), false, 'undoing back to loaded text restores unedited state');
+    assert.equal(draftReports.at(-1), false, 'undoing back to loaded text clears active draft report');
+    typeIn('base-text', 'Be brief.\nAdded line.\n');
+    findById(rendered, 'base-cancel')!.click();
+    assert.ok(findById(rendered, 'base-discard'), 'modified Start from asks before discarding');
+    findById(rendered, 'base-discard')!.click();
+    assert.equal(baseEditNow(), undefined);
+    assert.equal(draftReports.at(-1), false);
+
+    // 2. Unsaved quick draft in #shared-text: whitespace-only on blank base stays in sync with startsBar; real text disables immediately
+    // on first keystroke (without rerendering away focus/undo), shows clear reason and existing save/discard route.
+    const editorBeforeType = findById(rendered, 'shared-text')!;
+    assert.equal('hidden' in findById(rendered, 'base-starts-dirty')!.attrs, true, 'dirty hint starts hidden');
+    typeIn('shared-text', '   \n');
+    assert.equal('disabled' in findById(rendered, 'base-from-claude-cli')!.attrs, false, 'whitespace-only on blank base keeps Start from in sync with startsBar');
+    assert.equal('hidden' in findById(rendered, 'base-starts-dirty')!.attrs, true);
+    typeIn('shared-text', 'My unsaved draft.\n');
+    assert.equal(findById(rendered, 'shared-text'), editorBeforeType, 'typing keeps the same #shared-text node without rerender');
+    assert.equal('disabled' in findById(rendered, 'base-from-claude-cli')!.attrs, true, 'Start from disables immediately on first keystroke');
+    assert.equal(findById(rendered, 'base-from-claude-cli')!.attrs.title, 'Save or discard your shared draft first.');
+    assert.equal('hidden' in findById(rendered, 'base-starts-dirty')!.attrs, false, 'dirty hint shows immediately while shared draft is dirty');
+    // Calling startBaseFromFile directly while dirty still routes safely through askAboutOpenDraft() -> discardConfirm.
+    startBaseFromFile(initialFiles[0]!, ['claude-cli', 'codex-cli']);
+    assert.equal(baseEditNow()?.quick, true, 'unsaved quick draft stays open');
+    assert.equal(baseEditNow()?.text, 'My unsaved draft.\n', 'unsaved draft text is preserved intact');
+    assert.ok(findById(rendered, 'base-discard') && findById(rendered, 'base-keep'), 'existing discard confirm opens on #shared-text');
+    // Keep editing preserves the draft; Discard clears it and re-enables Start from.
+    findById(rendered, 'base-keep')!.click();
+    assert.equal(baseEditNow()?.text, 'My unsaved draft.\n');
+    assert.equal('disabled' in findById(rendered, 'base-from-claude-cli')!.attrs, true);
+    findById(rendered, 'shared-discard')!.click();
+    findById(rendered, 'base-discard')!.click();
+    assert.equal(baseEditNow(), undefined);
+    assert.equal('disabled' in findById(rendered, 'base-from-claude-cli')!.attrs, false, 'Start from re-enables after discarding shared draft');
+    assert.equal('hidden' in findById(rendered, 'base-starts-dirty')!.attrs, true, 'dirty hint hides after discarding shared draft');
+
+    // Backspacing an unsaved quick draft back to clean re-enables Start from immediately without rerendering away #shared-text.
+    const editorBeforeBackspace = findById(rendered, 'shared-text')!;
+    typeIn('shared-text', 'Temporary.\n');
+    assert.equal('disabled' in findById(rendered, 'base-from-claude-cli')!.attrs, true);
+    typeIn('shared-text', '');
+    assert.equal(findById(rendered, 'shared-text'), editorBeforeBackspace, 'backspacing back to clean keeps the same #shared-text node');
+    assert.equal(baseEditNow(), undefined);
+    assert.equal('disabled' in findById(rendered, 'base-from-claude-cli')!.attrs, false);
+    assert.equal('hidden' in findById(rendered, 'base-starts-dirty')!.attrs, true);
+    assert.match(findById(rendered, 'base-from-claude-cli')!.attrs.title, /Opens a draft to review before saving\./);
+
+    // 3. Revisit AFTER a base already exists: Replace with CLAUDE.md stays visible when local text exists; base-only, leftPlain & missing omitted.
+    const revisitFiles = [
+      withLocalAndBase('claude-cli', 'Claude local.\n', '- Shared.\n'),
+      baseOnly('codex-cli', '- Shared.\n'),
+      makeFile('copilot-cli', 'missing', { exists: false, text: '', base: { chosen: false, state: 'missing', own: '', copy: undefined, leftPlain: false } }),
+      makeFile('pi-cli', 'missing', { exists: true, text: '- Shared.\n', base: { chosen: false, state: 'missing', own: '- Shared.\n', copy: undefined, leftPlain: true } }),
+    ];
+    setupBase(revisitFiles);
+    app.base!.all = false;
+    app.base!.tools = ['codex-cli'];
+    draw();
+    const revisitBar = findNode(rendered, el => el.classList.contains('base-starts-bar'))!;
+    assert.ok(revisitBar, 'option stays visible after a base exists');
+    assert.equal(textOf(findById(revisitBar, 'base-from-claude-cli')), 'Replace with CLAUDE.md');
+    assert.equal(findById(revisitBar, 'base-from-codex-cli'), undefined, 'base-only file has no local text to replace from');
+    assert.equal(findById(revisitBar, 'base-from-copilot-cli'), undefined, 'missing file has no Replace button');
+    assert.equal(findById(revisitBar, 'base-from-pi-cli'), undefined, 'leftPlain file has no local text to replace from');
+    assert.match(textOf(revisitBar), /Replaces Shared instructions.*Earlier versions/i);
+
+    // Clicking Replace with CLAUDE.md opens explicit review immediately WITHOUT auto-expanding restricted tool scope or pausing sync,
+    // focuses Edit before replacing (not Save), and ignores double-clicks (detail > 1) on Save.
+    draftReports.length = 0;
+    findById(rendered, 'base-from-claude-cli')!.click();
+    assert.equal(baseEditNow()?.stage, 'review');
+    assert.equal((document.activeElement as unknown as FakeNode)?.attrs?.id, 'base-back', 'Replace review focuses Edit before replacing rather than pre-arming Save');
+    assert.equal(baseEditNow()?.all, false, 'preserves restricted scope');
+    assert.deepEqual(baseEditNow()?.tools, ['codex-cli'], 'does not auto-expand explicitly restricted tool scope');
+    assert.equal(draftReports.includes(true), false, 'unedited Replace review does not pause automatic sync');
+    assert.match(textOf(findById(rendered, 'base-save')), /^Replace and update/);
+    assert.equal(textOf(findById(rendered, 'base-back')), 'Edit before replacing');
+    assert.equal(textOf(findById(rendered, 'base-review-discard')), 'Cancel');
+    assert.match(textOf(rendered), /stays as Claude Code’s local file because Claude Code isn’t in the selected tools; use Edit before replacing to include it\./);
+    let doubleClickCalls = 0;
+    apiHooks.applyBase = async () => { doubleClickCalls++; return { written: [], left: [] }; };
+    findById(rendered, 'base-save')!.onclick?.({ detail: 2 });
+    assert.equal(doubleClickCalls, 0, 'double-click (detail > 1) on Replace Save is ignored');
+    delete apiHooks.applyBase;
+    // Excluded plain CLAUDE.md is still included in `seen` on Save so last-millisecond edits/deletions stop the save.
+    const plainExcluded = [
+      plain('claude-cli', 'Claude plain local.\n'),
+      baseOnly('codex-cli', '- Shared.\n'),
+    ];
+    setupBase(plainExcluded);
+    app.base!.all = false;
+    app.base!.tools = ['codex-cli'];
+    draw();
+    findById(rendered, 'base-from-claude-cli')!.click();
+    let lastRequest: { seen?: Record<string, unknown> } | undefined;
+    apiHooks.applyBase = async req => { lastRequest = req as { seen?: Record<string, unknown> }; return { written: [], left: [] }; };
+    apiHooks.instructions = async () => plainExcluded;
+    apiHooks.instructionBase = async () => app.base;
+    findById(rendered, 'base-save')!.click();
+    await flush();
+    assert.ok(lastRequest?.seen && 'claude-cli' in lastRequest.seen && 'codex-cli' in lastRequest.seen, 'excluded plain source file is included in seen');
+
+    // Excluded plain file whose text already matches Shared instructions (ignoring trailing newline) disables Save as a no-op.
+    const sameExcluded = [
+      plain('claude-cli', '- Shared.'),
+      baseOnly('codex-cli', '- Shared.\n'),
+    ];
+    setupBase(sameExcluded);
+    app.base!.all = false;
+    app.base!.tools = ['codex-cli'];
+    draw();
+    findById(rendered, 'base-from-claude-cli')!.click();
+    assert.equal('disabled' in findById(rendered, 'base-save')!.attrs, true, 'excluded no-op source disables Save');
+    assert.match(textOf(rendered), /already match Shared instructions/);
+    assert.equal(findById(rendered, 'base-changes'), undefined, 'sameBase suppresses empty diff');
+    // Escape on unedited replacement review closes cleanly without confirmDiscard.
+    dispatchEsc();
+    assert.equal(baseEditNow(), undefined);
+
+    // Deselecting every recipient during Replace explicitly describes both replacing and stopping sharing.
+    setupBase(revisitFiles);
+    app.base!.all = true;
+    app.base!.tools = ['claude-cli', 'codex-cli'];
+    draw();
+    findById(rendered, 'base-from-claude-cli')!.click();
+    findById(rendered, 'base-back')!.click();
+    const allBox = findById(rendered, 'base-all') as unknown as { checked: boolean; onchange?: (event: unknown) => void };
+    allBox.checked = false;
+    allBox.onchange?.({ target: allBox });
+    for (const id of ['base-tool-claude-cli', 'base-tool-codex-cli', 'base-tool-copilot-cli', 'base-tool-pi-cli']) {
+      const box = findById(rendered, id) as unknown as { checked: boolean; onchange?: (event: unknown) => void };
+      box.checked = false;
+      box.onchange?.({ target: box });
+    }
+    findById(rendered, 'base-review')!.click();
+    assert.match(textOf(rendered), /Replace Shared instructions with CLAUDE\.md’s local instructions and stop sharing with every tool:/);
+    assert.equal(textOf(findById(rendered, 'base-save')), 'Replace and stop sharing');
+    dispatchEsc();
+    assert.equal(baseEditNow(), undefined);
+
+    // When Claude Code IS in chosen tools, review shows truthful replacement wording for CLAUDE.md (never falsely "reads the same as now").
+    findById(rendered, 'base-from-claude-cli')!.click();
+    assert.doesNotMatch(textOf(rendered), /reads the same as now/, 'replacing an existing base never falsely claims Claude Code reads the same as now');
+    assert.match(textOf(rendered), /replace the shared section/i);
+
+    // 4. Stale/missing source file reuses existing draftStale / staleNote checks and disables Save AND Edit before replacing / checkboxes without blanking text.
+    revisitFiles[0] = makeFile('claude-cli', 'missing', { exists: false, text: '', hash: '', base: undefined });
+    draw();
+    assert.ok(findById(rendered, 'base-draft-stale'), 'reuses #base-draft-stale when source file disappears mid-review');
+    assert.match(textOf(findById(rendered, 'base-draft-stale')), /CLAUDE\.md is missing now/);
+    assert.equal('disabled' in findById(rendered, 'base-save')!.attrs, true, 'Save is disabled when unedited source file is missing');
+    assert.equal('disabled' in findById(rendered, 'base-back')!.attrs, true, 'Edit before replacing is disabled when unedited source is stale/missing');
+    // Even if already in editView (with recipient toggled earlier), a source change still disables textarea, checkboxes, and Review!
+    revisitFiles[0] = withLocalAndBase('claude-cli', 'Claude local.\n', '- Shared.\n');
+    setupBase(revisitFiles);
+    draw();
+    findById(rendered, 'base-from-claude-cli')!.click();
+    findById(rendered, 'base-back')!.click();
+    const codexBox = findById(rendered, 'base-tool-codex-cli') as unknown as { checked: boolean; onchange?: (event: unknown) => void };
+    codexBox.checked = false;
+    codexBox.onchange?.({ target: codexBox });
+    revisitFiles[0] = withLocalAndBase('claude-cli', 'Claude local.\nOutside addition.\n', '- Shared.\n');
+    revisitFiles[0].hash = 'h-claude-cli-v2';
+    draw();
+    assert.equal('disabled' in findById(rendered, 'base-text')!.attrs, true, 'stale unedited source disables #base-text even after recipient toggle');
+    assert.equal('disabled' in findById(rendered, 'base-all')!.attrs, true, 'stale unedited source disables #base-all');
+    assert.equal('disabled' in findById(rendered, 'base-tool-claude-cli')!.attrs, true, 'stale unedited source disables tool checkboxes');
+    assert.equal('disabled' in findById(rendered, 'base-review')!.attrs, true, 'stale unedited source disables Review');
+
+    // Editing the draft before source disappears preserves the user's edited draft and keeps Save enabled.
+    revisitFiles[0] = withLocalAndBase('claude-cli', 'Claude local.\n', '- Shared.\n');
+    setupBase(revisitFiles);
+    draw();
+    findById(rendered, 'base-from-claude-cli')!.click();
+    findById(rendered, 'base-back')!.click();
+    typeIn('base-text', 'Claude local.\nMy own edit.\n');
+    findById(rendered, 'base-review')!.click();
+    revisitFiles[0] = makeFile('claude-cli', 'missing', { exists: false, text: '', hash: '', base: undefined });
+    draw();
+    assert.ok(findById(rendered, 'base-draft-stale'));
+    assert.match(textOf(findById(rendered, 'base-draft-stale')), /Your edited draft is kept/);
+    assert.equal('disabled' in findById(rendered, 'base-save')!.attrs, false, 'edited draft stays saveable when source disappears');
+
+    // Stale Save rejected by applyBase (changed: true) when source was deleted right before Save: closes cleanly instead of blanking edit.text.
+    revisitFiles[0] = withLocalAndBase('claude-cli', 'Claude local.\n', '- Shared.\n');
+    setupBase(revisitFiles);
+    draw();
+    findById(rendered, 'base-from-claude-cli')!.click();
+    apiHooks.applyBase = async () => ({ stopped: 'CLAUDE.md changed since the review, so nothing was saved.', changed: true, written: [], left: [] });
+    apiHooks.instructions = async () => [makeFile('claude-cli', 'missing', { exists: false, text: '', hash: '', base: undefined }), revisitFiles[1]!, revisitFiles[2]!];
+    apiHooks.instructionBase = async () => app.base;
+    findById(rendered, 'base-save')!.click();
+    await flush();
+    assert.equal(baseEditNow(), undefined, 'missing source on Save closes unedited review instead of opening a blank review');
+
+    // Emptied edited Replace draft reviewed inline on Harnesses disables Save and never wipes base.md.
+    revisitFiles[0] = withLocalAndBase('claude-cli', 'Claude local.\n', '- Shared.\n');
+    setupBase(revisitFiles);
+    app.home = makeHarnessHome(['claude-cli', 'codex-cli']);
+    draw();
+    findById(rendered, 'base-from-claude-cli')!.click();
+    findById(rendered, 'base-back')!.click();
+    typeIn('base-text', '');
+    assert.equal('disabled' in findById(rendered, 'base-review')!.attrs, true, 'empty own draft disables Review on Instructions');
+    const drawHarness = () => { rendered = harnessesPage() as unknown as FakeNode; };
+    setRenderer(drawHarness);
+    goHarness('claude-cli', 'instructions');
+    findById(rendered, 'harness-base-draft-review')!.click();
+    assert.equal('disabled' in findById(rendered, 'base-save')!.attrs, true, 'empty own draft disables Save in Harnesses inline review');
+    assert.equal(findById(rendered, 'base-save')!.attrs.title, 'Write shared instructions before saving.');
+    assert.match(textOf(findById(rendered, 'base-review-card')), /Write Shared instructions before saving\./);
+    assert.equal(findById(rendered, 'base-changes'), undefined, 'empty own draft renders no base removal diff');
+    setRenderer(draw);
+    app.page = 'instructions';
+    app.baseEdit = undefined;
+
+    // Stale tool-written draft in editView keeps Review changes enabled and never shows file-adoption "Cancel and open it again." hint.
+    setupBase(revisitFiles);
+    app.baseEdit = { text: '- Drafted.\n', hash: 'base-h', tools: ['claude-cli', 'codex-cli'], stage: 'edit', source: { kind: 'draft', tool: 'claude-cli' }, readBase: 'base-old' };
+    draw();
+    assert.equal('disabled' in findById(rendered, 'base-review')!.attrs, false, 'stale tool-written draft still allows opening Review');
+    assert.doesNotMatch(textOf(findById(rendered, 'base-hint')), /Cancel and open it again/);
+    app.baseEdit = undefined;
+
+    // 5. Parked Only in… local addition locks adopting that file with visible inline reason that survives dirty rerender + backspace;
+    // symlinked multi-tool file deduplicates; Compare edits disables Replace.
+    revisitFiles[0] = withLocalAndBase('claude-cli', 'Claude local.\n', '- Shared.\n');
+    setupBase(revisitFiles);
+    app.additions.set('/home/claude-cli', { tool: 'claude-cli', from: { home: '/home', path: FILE_NAMES['claude-cli'], text: 'Claude local.\n' }, text: 'Claude local.\nParked.\n', hash: 'h-claude-cli', stage: 'edit', addition: true });
+    draw();
+    assert.equal('disabled' in findById(rendered, 'base-from-claude-cli')!.attrs, true, 'parked local draft locks Replace with CLAUDE.md');
+    assert.match(findById(rendered, 'base-from-claude-cli')!.attrs.title, /parked Claude Code draft/i);
+    assert.match(textOf(findById(rendered, 'base-starts-parked')), /Save or discard your parked Claude Code draft first\./);
+    // Rerender while dirty hides #base-starts-parked; backspacing back to clean unhides it without rerender.
+    typeIn('shared-text', '- Shared.\nDirty.\n');
+    draw();
+    assert.equal('hidden' in findById(rendered, 'base-starts-parked')!.attrs, true);
+    typeIn('shared-text', '- Shared.\n');
+    assert.equal('hidden' in findById(rendered, 'base-starts-parked')!.attrs, false, 'backspacing back to clean unhides #base-starts-parked after rerender');
+    app.additions.clear();
+
+    const linkedFiles = [
+      makeFile('claude-cli', 'same', { sameFile: ['codex-cli'], text: withBase('Shared local.\n', '- Shared.\n'), base: { chosen: true, state: 'same', own: 'Shared local.\n', copy: '- Shared.\n', leftPlain: false } }),
+      makeFile('codex-cli', 'same', { sameFile: ['claude-cli'], path: FILE_NAMES['claude-cli'], text: withBase('Shared local.\n', '- Shared.\n'), base: { chosen: true, state: 'same', own: 'Shared local.\n', copy: '- Shared.\n', leftPlain: false } }),
+    ];
+    setupBase(linkedFiles);
+    draw();
+    assert.equal(findAll(rendered, el => el.classList.contains('base-from-btn')).length, 1, 'symlinked file produces one adopt button');
+    assert.match(findById(rendered, 'base-from-claude-cli')!.attrs.title, /Claude Code and Codex/);
+    findById(rendered, 'base-from-claude-cli')!.click();
+    assert.equal(findAll(rendered, el => el.classList.contains('base-plan-row')).length, 1, 'symlinked file appears once in replacement review');
+
+    const compareFiles = [
+      withLocalAndBase('claude-cli', 'Claude local.\n', '- Shared.\n'),
+      makeFile('codex-cli', 'edited', { text: withBase('Codex local.\n', '- Edited.\n'), base: { chosen: true, state: 'edited', own: 'Codex local.\n', copy: '- Edited.\n', leftPlain: false } }),
+    ];
+    setupBase(compareFiles);
+    draw();
+    assert.ok(findById(rendered, 'shared-compare'));
+    assert.equal('disabled' in findById(rendered, 'base-from-claude-cli')!.attrs, true, 'active comparison disables Replace with CLAUDE.md');
+    assert.equal(findById(rendered, 'base-from-claude-cli')!.attrs.title, 'Resolve the comparison above first.');
+    assert.equal(findById(rendered, 'base-from-codex-cli'), undefined, 'file with edited shared block is not offered as Replace source');
+  } finally {
+    delete apiHooks.instructionDraft;
+    delete apiHooks.applyBase;
+    delete apiHooks.instructions;
+    delete apiHooks.instructionBase;
+    app.additions.clear();
+    app.baseEdit = undefined;
+    app.instructionEdit = undefined;
+    app.outcome = undefined;
+    setRenderer(() => {});
+  }
 });

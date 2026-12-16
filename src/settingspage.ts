@@ -11,20 +11,20 @@
 // launch is said in a note at the top (keptNote) until it is closed, and first on the Overview (overview.ts needsYou).
 import { acting, addTakenOut, announce, forgetHistoryReads, historyReadFor, keepingBusy, loadHistory, machine, rerender, switchSessionCosts, switchSyncEverything, showPage, state, undoAdded, whyKindReadOnly, whyReadOnly } from './app.ts';
 import { libraryCopyQuestion, outcomeBand } from './matrix.ts';
-import { button, fold, h, icon, infoCardId, infoMark, toggle, type Child } from './dom.ts';
+import { button, findInput, fold, h, icon, infoCardId, infoMark, toggle, type Child } from './dom.ts';
 import { bandMark, itemFile, keptFile, namesMarked, pagePlace, placePanel, setFile, type FileMark } from './filepanel.ts';
 import type { IconName } from './icons.ts';
-import { DAY_MS, defaultHistoryDays, historyDayChoices } from './model.ts';
+import { clockTime, DAY_MS, dayAndTime, defaultHistoryDays, historyDayChoices, plural } from './model.ts';
 import { useLatest } from './firstsetup.ts';
 import { bulkUndoNote, takenOutEarlier, waitingForChoice, whatYesDoes, type TakenOut, type Waiting } from './setupcounts.ts';
-import { plural } from './model.ts';
-import type { AppPreferences, Appearance, HistoryDays, HistoryPrune, HistoryWindowSaved, HomeView, LogTail, PluginTextView, SignInPlace } from './types.ts';
+import type { AppPreferences, Appearance, HistoryDays, HistoryPrune, HistoryWindowSaved, HomeView, LogTail, PluginTextFailure, PluginTextView, SignInPlace } from './types.ts';
 import { addedUndo, entriesNow, everythingPlan } from './historyactions.ts';
 import { libraryWords, sentences } from './libraryrow.ts';
 import { buildWords, otherAppOffer, releasesPage, tagWords, updateStatus } from './updates.ts';
 import { checkNow, settingUpdateButton, unsavedWork, updates } from './updateview.ts';
 import { checkPluginsNow, checkedWords, pluginUpdates } from './pluginupdateview.ts';
 import { autoAddName, kindNouns, pageNames } from './words.ts';
+import { filterLog, formatUtc, groupBucket, groupEvidence, groupStatus, targetCountPhrase, targetEvidence, targetStatus, type LogAnalysis, type LogFilter, type LogSeverityFilter, type LogStatusFilter, type LogTarget, type MatchedLogGroup } from './logview.ts';
 
 /** Settings as a file panel's place (filepanel.ts pagePlace): an added item's file opens under its line; a band's opens in .bands under the band. */
 const settingsFiles = pagePlace('settings');
@@ -111,10 +111,13 @@ export function openSettings() {
   messages.clear();
   shortening = undefined;
   Object.assign(foldOpen, { 'taken-out': false, waiting: false });
+  pluginTextFailuresOpen = false;
+  retryingPluginText = false;
   choosingCopy = undefined;
   forgetHistoryReads();
   logAsked++;
   shownLog = undefined;
+  resetLogUi();
   // An action still running from the last visit keeps its effect (a save still saves) but no longer speaks for its row, except
   // a History window change still under way: its outcome (removed, or couldn't be) is only ever said in that control.
   const updating = attempts.get('history');
@@ -323,67 +326,284 @@ const openLogFolder = () => act('log', async () => {
  */
 let shownLog: { count: number; tail: LogTail } | undefined;
 const LOG_LINES = 200;
+const LOG_REPO_PAGE = 25;
 /** The newest read or Hide log, so a read that answers late never shows the log again or over a newer read. */
 let logAsked = 0;
+type LogViewMode = 'summary' | 'raw';
+type LogGroupUi = { open?: boolean; allMatches?: boolean; allRepos?: boolean };
+let logView: LogViewMode = 'summary';
+let logFilter: LogFilter = { query: '', severity: 'all', status: 'all' };
+const logGroupUi = new Map<string, LogGroupUi>();
+
+function resetLogUi() {
+  logView = 'summary';
+  logFilter = { query: '', severity: 'all', status: 'all' };
+  logGroupUi.clear();
+}
+
+function setLogFilter(next: LogFilter, queryChanged = false) {
+  logFilter = next;
+  if (queryChanged) logGroupUi.clear();
+  rerender();
+}
+
+function setLogView(mode: LogViewMode) {
+  if (logView === mode) return;
+  logView = mode;
+  rerender();
+  document.getElementById(`log-view-${mode}`)?.focus({ preventScroll: true });
+}
 
 /**
- * Shows the log's last `count` lines under its row, as main reads them (main.ts readLog). `toNewest` (Show log, Refresh log)
- * then scrolls the page just far enough to bring the newest line into view, with the page's own margin under it; earlier
- * lines keep the place, so they come in under their button (and its focus goes to the lines once it is gone). A read that
- * fails hides the block, and the row says so.
+ * Shows the log under its row, as main reads it (main.ts readLog). Opening in Summary brings the log block into view without
+ * scrolling past its top groups; Refresh in Raw mode scrolls to the newest line (`log-end`); earlier lines keep the place.
  */
-async function showLog(count: number, toNewest: boolean) {
+async function showLog(count: number, toNewest: boolean, opening = false) {
   const mine = ++logAsked;
-  await act('log', async () => {
-    const tail = await window.centralKnot.readLog(count).catch(error => { if (mine === logAsked) shownLog = undefined; throw error; });
+  let focusInLog = false;
+  const worked = await act('log', async () => {
+    const tail = await window.centralKnot.readLog(count).catch(error => {
+      if (mine === logAsked) {
+        focusInLog = !!document.getElementById('setting-log-lines')?.contains(document.activeElement);
+        shownLog = undefined;
+        resetLogUi();
+        rerender();
+      }
+      throw error;
+    });
     if (mine !== logAsked) return undefined;
     const onEarlier = document.activeElement?.id === 'log-earlier';
     shownLog = { count, tail };
     rerender();
     if (onEarlier && !tail.earlier) document.getElementById('log-text')?.focus({ preventScroll: true });
-    const page = document.getElementById('settings-scroll'), end = document.getElementById('log-end');
-    if (toNewest && page && end) {
-      const below = end.getBoundingClientRect().bottom + parseFloat(getComputedStyle(page).paddingBottom) - page.getBoundingClientRect().bottom;
-      if (below > 0) page.scrollTop += below;
+    const page = document.getElementById('settings-scroll');
+    const padBottom = page && typeof getComputedStyle === 'function' ? parseFloat(getComputedStyle(page).paddingBottom) || 0 : 0;
+    if (logView === 'raw' && toNewest && page) {
+      const end = document.getElementById('log-end');
+      if (end) {
+        const below = end.getBoundingClientRect().bottom + padBottom - page.getBoundingClientRect().bottom;
+        if (below > 0) page.scrollTop += below;
+      }
+    } else if (opening && page) {
+      const box = document.getElementById('setting-log-lines'), row = document.getElementById('setting-log');
+      if (box && row) {
+        const view = page.getBoundingClientRect(), boxRect = box.getBoundingClientRect(), rowRect = row.getBoundingClientRect();
+        if (boxRect.bottom + padBottom > view.bottom) {
+          const want = Math.min(boxRect.bottom + padBottom - view.bottom, Math.max(0, rowRect.top - view.top - 12));
+          if (want > 0) page.scrollTop += want;
+        }
+      }
     }
     return undefined;
   }, () => 'Couldn’t read the log. Try again, or open its folder.');
+  if (!worked && focusInLog && mine === logAsked) document.getElementById('show-log')?.focus({ preventScroll: true });
 }
-/** Hide log: the lines go, and a read still under way no longer shows them. From the foot, the focus goes to the row's Show log. */
+/** Hide log: the block goes, filters reset, and a read still under way no longer shows it. From the foot, focus returns to Show log. */
 function hideLog() {
   const fromFoot = document.activeElement?.id === 'log-foot-show-log';
   logAsked++;
   shownLog = undefined;
+  resetLogUi();
   rerender();
   if (fromFoot) document.getElementById('show-log')?.focus();
 }
 
 /**
  * The log's buttons, built here for both places they show: its row (Show log or Hide log, Open log folder), and, while the log
- * is shown, the foot of its lines, where the page lands after a read (Refresh log first). The foot's ids start `log-foot-`.
+ * is shown, the foot of its lines (Refresh log first). The foot's ids start `log-foot-`.
  */
 function logButtons(at: 'row' | 'foot'): HTMLElement {
   const shown = shownLog, id = (name: string) => (at === 'row' ? name : `log-foot-${name}`);
   return h('div.setting-actions', {},
-    at === 'foot' && shown ? button({ variant: 'outline', icon: 'refresh-cw', label: 'Refresh log', id: 'log-refresh', onclick: () => void showLog(shown.count, true) }) : null,
-    button({ variant: 'outline', label: shown ? 'Hide log' : 'Show log', id: id('show-log'), onclick: () => (shown ? hideLog() : void showLog(LOG_LINES, true)),
+    at === 'foot' && shown ? button({ variant: 'outline', icon: 'refresh-cw', label: 'Refresh log', id: 'log-refresh', onclick: () => void showLog(shown.count, logView === 'raw') }) : null,
+    button({ variant: 'outline', label: shown ? 'Hide log' : 'Show log', id: id('show-log'), onclick: () => (shown ? hideLog() : void showLog(LOG_LINES, false, true)),
       attrs: { 'aria-expanded': String(!!shown), 'aria-controls': shown ? 'setting-log-lines' : undefined, 'aria-describedby': infoCardId('setting-log-info') } }),
     button({ variant: 'outline', label: 'Open log folder', id: id('open-log-folder'), onclick: () => void openLogFolder(), attrs: { 'aria-describedby': infoCardId('setting-log-info') } }));
 }
 
+function logRepoRow(groupId: string, index: number, target: LogTarget, groupMessage: string): HTMLElement {
+  const badge = targetStatus(target);
+  const extraPlugins = !target.plugin && target.plugins?.length
+    ? (target.plugins.length <= 2 ? target.plugins.join(', ') : `${target.plugins.slice(0, 2).join(', ')} +${target.plugins.length - 2}`)
+    : undefined;
+  return h('li.log-repo-row', { id: `log-repo-${groupId}-${index}`, tabindex: '-1' },
+    h('div.log-repo-head', {},
+      h('span.log-repo-id', {},
+        h('span.log-repo-name.mono', { title: target.repo }, target.repoLabel),
+        target.ref ? h('span.log-repo-ref.mono', { title: `Ref: ${target.ref}` }, `@${target.ref}`) : null,
+        target.plugin ? h('span.log-repo-plugin', {}, `plugin: ${target.plugin}`) : null,
+        extraPlugins ? h('span.log-repo-plugin', { title: target.plugins!.join(', ') }, `plugins: ${extraPlugins}`) : null),
+      h(`span.log-badge.log-status-${badge.tone}`, {}, badge.label)),
+    h('p.log-repo-evidence', {}, targetEvidence(target)),
+    target.message && target.message !== groupMessage ? h('p.log-repo-message', {}, target.message) : null);
+}
+
+function logGroupCard({ group, matchedTargets, narrowed }: MatchedLogGroup): HTMLElement {
+  const ui = logGroupUi.get(group.id);
+  const showingAllRepos = !!ui?.allRepos;
+  const targetsToShow = !narrowed || showingAllRepos ? group.targets : matchedTargets;
+  const unpaginated = showingAllRepos || (narrowed && !!ui?.allMatches);
+  const hasExpandable = group.targets.length > 0 || !!group.detail;
+  const isOpen = ui?.open ?? narrowed;
+  const updateUi = (patch: Partial<LogGroupUi>) => { logGroupUi.set(group.id, { ...logGroupUi.get(group.id), ...patch }); rerender(); };
+  const visibleTargets = unpaginated ? targetsToShow : targetsToShow.slice(0, LOG_REPO_PAGE);
+  const remaining = targetsToShow.length - visibleTargets.length;
+  const badge = groupStatus(group);
+  const phrase = targetCountPhrase(group);
+  const toggleLabel = group.targets.length
+    ? (narrowed && !showingAllRepos
+      ? `${isOpen ? 'Hide' : 'Show'} ${matchedTargets.length} of ${phrase} matching search`
+      : `${isOpen ? 'Hide' : 'Show'} ${phrase}`)
+    : `${isOpen ? 'Hide' : 'Show'} details`;
+  const countsText = group.targets.length ? `${plural(group.occurrences, 'occurrence')} · ${phrase}` : plural(group.occurrences, 'occurrence');
+  const showAllRepos = () => {
+    updateUi({ open: true, allRepos: true });
+    document.getElementById(`log-group-toggle-${group.id}`)?.focus({ preventScroll: true });
+  };
+  const showMoreTargets = () => {
+    const firstNew = visibleTargets.length;
+    updateUi(narrowed && !showingAllRepos ? { open: true, allMatches: true } : { open: true, allRepos: true });
+    (document.getElementById(`log-repo-${group.id}-${firstNew}`) ?? document.getElementById(`log-group-toggle-${group.id}`))?.focus({ preventScroll: true });
+  };
+
+  return h(`article.log-group.log-group-${group.severity}${group.resolved ? '.log-group-resolved' : ''}`, { id: `log-group-${group.id}` },
+    h('div.log-group-head', {},
+      h('div.log-group-badges', {},
+        h(`span.log-badge.log-sev-${group.severity}`, {},
+          icon(group.severity === 'error' ? 'circle-alert' : 'triangle-alert', 12),
+          group.severity === 'error' ? 'Error' : 'Warning'),
+        h(`span.log-badge.log-status-${badge.tone}`, {}, badge.label),
+        h('span.log-op', {}, group.op.replace(/-/g, ' '))),
+      h('div.log-group-meta', {},
+        h('span.log-group-counts', {}, countsText),
+        group.lastAt ? h('span.log-time', { title: group.lastAt }, formatUtc(group.lastAt)) : null)),
+    h('p.log-group-message', {}, group.message),
+    h('p.log-group-evidence', {}, groupEvidence(group)),
+    hasExpandable ? h('div.log-group-controls', {},
+      h('button.log-group-toggle', {
+        type: 'button', id: `log-group-toggle-${group.id}`, 'aria-expanded': String(isOpen), 'aria-controls': isOpen ? `log-group-body-${group.id}` : undefined,
+        onclick: () => updateUi({ open: !isOpen }),
+      }, icon(isOpen ? 'chevron-down' : 'chevron-right', 14), h('span', {}, toggleLabel)),
+      narrowed && !showingAllRepos && group.targets.length > matchedTargets.length
+        ? button({ variant: 'link', size: 'small', label: `Show all ${phrase}`, id: `log-group-all-${group.id}`, onclick: showAllRepos })
+        : null) : null,
+    hasExpandable && isOpen ? h('div.log-group-body', { id: `log-group-body-${group.id}` },
+      group.targets.length
+        ? [
+          h('ul.log-repo-list', {}, visibleTargets.map((target, index) => logRepoRow(group.id, index, target, group.message))),
+          remaining > 0 ? h('div.log-repo-more', {},
+            button({ variant: 'link', size: 'small', label: narrowed && !showingAllRepos ? `Show all ${targetsToShow.length} matches` : `Show all ${phrase}`, id: `log-group-more-${group.id}`, onclick: showMoreTargets })) : null,
+        ]
+        : h('pre.log-group-detail', { id: `log-group-detail-${group.id}` }, group.detail!)) : null);
+}
+
+function logToolbar(analysis: LogAnalysis, shownCount: number, hasFilters: boolean): HTMLElement {
+  let errorCount = 0, warnCount = 0;
+  const buckets: Record<Exclude<LogStatusFilter, 'all'>, number> = { active: 0, resolved: 0, logged: 0, superseded: 0 };
+  for (const g of analysis.groups) {
+    if (g.severity === 'error') errorCount++; else warnCount++;
+    buckets[groupBucket(g)]++;
+  }
+  const statusOptions: [LogStatusFilter, string][] = [
+    ['all', `All statuses (${analysis.groups.length})`],
+    ['active', `Active (${buckets.active})`],
+    ['resolved', `Resolved (${buckets.resolved})`],
+    ['logged', `Logged (${buckets.logged})`],
+    ...(buckets.superseded > 0 || logFilter.status === 'superseded' ? [['superseded', `Superseded (${buckets.superseded})`] as [LogStatusFilter, string]] : []),
+  ];
+  return h('div.log-toolbar', {},
+    h('div.find.log-find', {},
+      icon('search', 14, 'find-glyph'),
+      findInput({
+        id: 'log-find', label: 'Search log', placeholder: 'Search errors, causes, repos…', value: logFilter.query,
+        onInput: query => setLogFilter({ ...logFilter, query }, true),
+        onKeydown: event => {
+          if (event.key === 'Escape' && logFilter.query) {
+            event.preventDefault();
+            setLogFilter({ ...logFilter, query: '' }, true);
+            document.getElementById('log-find')?.focus();
+          }
+        },
+      }),
+      logFilter.query
+        ? button({ variant: 'ghost', size: 'micro', icon: 'x', name: 'Clear search', id: 'log-find-clear',
+          onclick: () => { setLogFilter({ ...logFilter, query: '' }, true); document.getElementById('log-find')?.focus(); } })
+        : null),
+    h('span.result-count', { id: 'log-find-count', role: 'status' }, hasFilters ? `${shownCount} of ${analysis.groups.length}` : ''),
+    h('span.select.select-bar.log-select', {},
+      h('select', {
+        id: 'log-filter-severity', 'aria-label': 'Filter by severity',
+        onchange: (event: Event) => setLogFilter({ ...logFilter, severity: (event.target as HTMLSelectElement).value as LogSeverityFilter }),
+      },
+      ([
+        ['all', `All severities (${analysis.groups.length})`],
+        ['error', `Errors (${errorCount})`],
+        ['warning', `Warnings (${warnCount})`],
+      ] as [LogSeverityFilter, string][]).map(([value, label]) => h('option', { value, selected: logFilter.severity === value }, label))),
+      icon('chevrons-up-down', 14)),
+    h('span.select.select-bar.log-select', {},
+      h('select', {
+        id: 'log-filter-status', 'aria-label': 'Filter by status',
+        onchange: (event: Event) => setLogFilter({ ...logFilter, status: (event.target as HTMLSelectElement).value as LogStatusFilter }),
+      },
+      statusOptions.map(([value, label]) => h('option', { value, selected: logFilter.status === value }, label))),
+      icon('chevrons-up-down', 14)));
+}
+
 /**
- * The log under its row: a button for earlier lines (or that this is its start), the lines as they are in the file, and its
- * foot (`log-end`, which a read brings into view): that the times are UTC, as the file has them, and the log's buttons.
+ * The log under its row: Summary view (root-cause failure groups, severity, active vs resolved status with evidence,
+ * expandable affected-repository lists, filtering and search) and Raw log view (exact chronological tail with earlier lines,
+ * UTC timestamps and existing buttons in `log-end`).
  */
-function logBlock({ count, tail: { lines, earlier } }: NonNullable<typeof shownLog>): HTMLElement {
+function logBlock({ count, tail: { lines, earlier, analysis } }: NonNullable<typeof shownLog>): HTMLElement {
   const foot = h('div.setting-log-foot', { id: 'log-end' }, lines.length ? h('p.setting-log-note', {}, 'Times are in UTC, as the file has them.') : null, logButtons('foot'));
   if (!lines.length) return h('div.setting-log', { id: 'setting-log-lines' }, h('p.setting-log-note', {}, 'Nothing has been logged yet.'), foot);
-  return h('div.setting-log', { id: 'setting-log-lines' },
-    earlier
-      ? button({ variant: 'link', size: 'small', label: `Show ${plural(Math.min(earlier, LOG_LINES), 'earlier line')}`, id: 'log-earlier', onclick: () => void showLog(count + LOG_LINES, false) })
-      : h('p.setting-log-note', {}, 'This is the start of the log.'),
-    h('pre.setting-log-text', { id: 'log-text', tabindex: '0', 'aria-label': 'Central Knot’s log' }, lines.join('\n')),
-    foot);
+
+  const orphanNote = analysis.leadingOrphan ? ' · oldest entry is incomplete' : '';
+  const modeBar = h('div.log-mode-bar', {},
+    h('div.kind-switch', { role: 'group', 'aria-label': 'Log view' },
+      h(`button.kind-seg${logView === 'summary' ? '.kind-seg-on' : ''}`, {
+        type: 'button', id: 'log-view-summary', 'aria-pressed': String(logView === 'summary'), onclick: () => setLogView('summary'),
+      }, 'Summary'),
+      h(`button.kind-seg${logView === 'raw' ? '.kind-seg-on' : ''}`, {
+        type: 'button', id: 'log-view-raw', 'aria-pressed': String(logView === 'raw'), onclick: () => setLogView('raw'),
+      }, 'Raw log')),
+    logView === 'summary'
+      ? h('p.log-window-note', { id: 'log-window-note' },
+        analysis.earlierUnanalyzed > 0
+          ? `Analyzed newest ${analysis.analyzedLines.toLocaleString()} of ${analysis.totalLines.toLocaleString()} lines (${analysis.earlierUnanalyzed.toLocaleString()} earlier not included${analysis.firstAt ? `; from ${formatUtc(analysis.firstAt)}` : ''})${orphanNote}.`
+          : `Analyzed all ${plural(analysis.analyzedLines, 'line')}${analysis.firstAt ? ` (from ${formatUtc(analysis.firstAt)})` : ''}${orphanNote}.`)
+      : h('p.log-window-note', { id: 'log-raw-window-note' }, `Showing last ${plural(lines.length, 'line')} of ${analysis.totalLines.toLocaleString()}.`));
+
+  if (logView === 'raw') {
+    return h('div.setting-log', { id: 'setting-log-lines' },
+      modeBar,
+      earlier
+        ? button({ variant: 'link', size: 'small', label: `Show ${plural(Math.min(earlier, LOG_LINES), 'earlier line')}`, id: 'log-earlier', onclick: () => void showLog(count + LOG_LINES, false) })
+        : h('p.setting-log-note', {}, 'This is the start of the log.'),
+      h('pre.setting-log-text', { id: 'log-text', tabindex: '0', 'aria-label': 'Central Knot’s log' }, lines.join('\n')),
+      foot);
+  }
+
+  if (!analysis.groups.length) {
+    return h('div.setting-log', { id: 'setting-log-lines' },
+      modeBar,
+      h('div.log-empty', { id: 'log-empty-state' },
+        h('p.log-empty-text', {}, 'No errors or warnings in the analyzed log.'),
+        button({ variant: 'link', size: 'small', label: 'View raw log', id: 'log-empty-raw', onclick: () => setLogView('raw') })),
+      foot);
+  }
+
+  const filtered = filterLog(analysis, logFilter);
+  const hasFilters = !!logFilter.query.trim() || logFilter.severity !== 'all' || logFilter.status !== 'all';
+  const body = !filtered.length
+    ? h('div.log-empty', { id: 'log-empty-state' },
+      h('p.log-empty-text', {}, 'No log entries match the current filter.'),
+      hasFilters ? button({ variant: 'link', size: 'small', label: 'Clear filters', id: 'log-clear-filters',
+        onclick: () => { setLogFilter({ query: '', severity: 'all', status: 'all' }, true); document.getElementById('log-find')?.focus(); } }) : null)
+    : h('div.log-groups', { id: 'log-groups' }, filtered.map(logGroupCard));
+
+  return h('div.setting-log', { id: 'setting-log-lines' }, modeBar, logToolbar(analysis, filtered.length, hasFilters), body, foot);
 }
 
 const messageLook: Record<RowMessage['tone'], { glyph: IconName; role: 'status' | 'alert' }> = {
@@ -493,19 +713,33 @@ function pluginUpdatesRow(): HTMLElement {
 
 /** How much of what plugins hold is read (plugintext.ts), as main last said; undefined until asked. */
 let textRead: PluginTextView | undefined;
-const isReadingText = (view: PluginTextView | undefined) => !!(view?.of && current?.pluginText && view.reading && view.read < view.of);
+/** Whether the Read plugin items for Find failure details fold is open: closed on each fresh visit to Settings. */
+let pluginTextFailuresOpen = false;
+/** True while a Try again request is in flight before main pushes `reading: true`, preventing rapid double-clicks from queuing two retries. */
+let retryingPluginText = false;
+const isReadingText = (view: PluginTextView | undefined) => !!(view?.of && current?.pluginText && view.reading && (view.read < view.of || !!view.failures?.length));
+const textHasAttention = (view: PluginTextView | undefined) => !!(view?.of && current?.pluginText && !isReadingText(view) && view.failures?.length);
+const failuresKey = (view: PluginTextView | undefined) => (view?.failures?.length ? JSON.stringify(view.failures) : '');
 /**
  * A new count from main: its words change in place, so a click on the page is never lost to a redraw; the page is drawn again
- * only when the download-estimate hint, the count line, or its reading state comes or goes.
+ * only when the download-estimate hint, the count line, its reading/attention state, or its failure list changes.
  */
 function showTextRead(view: PluginTextView) {
+  if (!view) return;
+  const prevFailures = failuresKey(textRead), prevReading = textRead?.reading, wasRetrying = retryingPluginText;
   textRead = view;
+  retryingPluginText = false;
+  if (!view.failures?.length) pluginTextFailuresOpen = false;
   const nextHint = textHint(view);
+  const nextFailures = failuresKey(view);
   const hint = document.getElementById('setting-plugin-text-hint');
   const notice = document.getElementById('setting-plugin-text-notice');
   const line = notice?.querySelector('.setting-message-text');
-  if (!!hint === !!nextHint && !view.of && !notice) return;
-  if (!!hint === !!nextHint && notice && line && view.of && notice.classList.contains('setting-progress') === isReadingText(view)) {
+  if (!!hint === !!nextHint && !view.of && !notice && prevFailures === nextFailures && !wasRetrying) return;
+  if (!!hint === !!nextHint && notice && line && view.of && prevFailures === nextFailures && !wasRetrying
+    && (!nextFailures || prevReading === view.reading)
+    && notice.classList.contains('setting-progress') === isReadingText(view)
+    && notice.classList.contains('setting-attention') === textHasAttention(view)) {
     if (hint && nextHint) hint.textContent = nextHint;
     line.textContent = textCoverage(view, !!current?.pluginText);
   } else if (state.page === 'settings') rerender();
@@ -517,29 +751,110 @@ async function choosePluginText(on: boolean): Promise<void> {
   const kept = current ? `Plugin items for Find are still ${current.pluginText ? 'read' : 'not read'}.` : '';
   if (await save('plugin-text', () => window.centralKnot.setPluginText(on), kept)) announce(on ? 'Central Knot reads plugin items for Find from now on.' : 'Central Knot no longer reads plugin items for Find. What it read is kept.', true);
 }
+/** Retries waiting unread plugin-text sources immediately without leaving Settings. */
+async function retryPluginText(): Promise<void> {
+  if (!current?.pluginText || textRead?.reading || retryingPluginText) return;
+  retryingPluginText = true;
+  rerender();
+  const ok = await act('plugin-text', async () => { await window.centralKnot.retryPluginText(); return undefined; },
+    () => 'Couldn’t retry reading plugin items. Try again.');
+  if (ok) {
+    announce('Trying unread plugin sources again…', true);
+  } else {
+    retryingPluginText = false;
+    rerender();
+  }
+}
 /** The first download, estimated: about 0.1 MB a plugin kept outside its marketplace (measured 2026-11-19: 26 to 29 MB on the wire for 277). */
 const firstSize = (plugins: number) => { const mb = plugins * 0.1; return mb < 1 ? 'under 1 MB' : `about ${mb < 10 ? Math.round(mb) : Math.round(mb / 5) * 5} MB`; };
 const textHint = (view: PluginTextView | undefined) => (view?.elsewhere
   ? `${view.elsewhere === 1 ? 'The one plugin outside its marketplace is' : `The ${view.elsewhere} outside their marketplace are`} downloaded once (${firstSize(view.elsewhere)}).`
   : undefined);
-/** The count: while it reads, when it is done (and how many couldn't be read), and while it is off. */
+/** Distinct failing repositories across failure entries (two per-plugin causes in one repo still count as 1 source). */
+const failedSourceCount = (failures: PluginTextFailure[]) => new Set(failures.map(item => item.source)).size;
+/** The count: while it reads, when it is done (and how many couldn't be read or refreshed), and while it is off. */
 const textCoverage = (view: PluginTextView, on: boolean) => {
   const counted = `${view.read} of ${plural(view.of, 'plugin')}`, left = view.of - view.read;
   if (!on) return `Off. What was read from ${counted} is kept.`;
-  if (view.reading && left) return `Reading: ${counted}.`;
+  if (view.reading && (left || view.failures?.length)) return `Reading: ${counted}.`;
+  const refreshFailures = view.failures?.filter(item => item.kept) ?? [];
+  if (!left && view.failures?.length) {
+    return `Read ${counted}. ${plural(failedSourceCount(view.failures), 'source')} couldn’t be refreshed (earlier text kept).`;
+  }
+  if (left && refreshFailures.length) {
+    return `Read ${counted}. ${left} couldn’t be read; ${plural(failedSourceCount(refreshFailures), 'source')} couldn’t be refreshed (earlier text kept).`;
+  }
   return `Read ${counted}.${left ? ` ${left} couldn’t be read.` : ''}`;
 };
+/** Formats a scheduled retry timestamp as clock time today ("at 4:34 PM") or day + clock time ("Dec 16 at 4:34 PM"). */
+export function formatRetryWhen(at: number, now = Date.now()): string {
+  if (at <= now + 1500) return 'shortly';
+  const iso = new Date(at).toISOString();
+  return new Date(at).toDateString() === new Date(now).toDateString() ? `at ${clockTime(iso)}` : dayAndTime(iso);
+}
+const shortRef = (at: string) => (/^[0-9a-f]{12,64}$/i.test(at) ? at.slice(0, 10) : at);
+const summarizePlugins = (plugins: string[]) => (plugins.length <= 3 ? plugins.join(', ') : `${plugins.slice(0, 3).join(', ')} +${plugins.length - 3} more`);
 
-/** Plugins: whether what they hold is read, what that downloads when plugins sit elsewhere, and how much is read. */
+/** Secondary failure details for Read plugin items for Find, folded behind one click: source, operation, reason/truncation, and actual retry schedule. */
+function pluginTextFailuresFold(view: PluginTextView | undefined, on: boolean): HTMLElement | null {
+  const failures = view?.failures;
+  if (!failures?.length) return null;
+  const sources = failedSourceCount(failures);
+  const hasRefresh = failures.some(item => item.kept);
+  const hasUnread = view!.read < view!.of || failures.some(item => !item.kept);
+  const verb = hasUnread && hasRefresh ? 'read or refreshed' : hasRefresh ? 'refreshed' : 'read';
+  const scheduled = on ? failures.map(item => item.retryAt).filter((at): at is number => typeof at === 'number') : [];
+  const earliest = scheduled.length ? Math.min(...scheduled) : undefined;
+  const tail = !on ? ' · automatic retries paused while off'
+    : (view?.reading || retryingPluginText) ? ' · reading…'
+      : earliest !== undefined ? ` · next retry ${formatRetryWhen(earliest)}` : '';
+  const label = `${plural(sources, 'source')} couldn’t be ${verb}${tail}`;
+  const retryLine = (item: PluginTextFailure) => {
+    const keptNote = item.kept ? 'Earlier text kept. ' : '';
+    if (!on) return `${keptNote}Automatic retries are off while Read plugin items for Find is off.`;
+    if (retryingPluginText) return `${keptNote}Retrying…`;
+    if (item.retryAt !== undefined) return `${keptNote}Next automatic retry ${formatRetryWhen(item.retryAt)}${current?.tray === false ? ' while Central Knot stays open' : ''}.`;
+    return view?.reading ? `${keptNote}Retrying…` : (item.kept ? 'Earlier text kept.' : undefined);
+  };
+  return fold({
+    id: 'setting-plugin-text-failures',
+    toggleId: 'setting-plugin-text-failures-toggle',
+    label,
+    open: pluginTextFailuresOpen,
+    onToggle: open => { pluginTextFailuresOpen = open; },
+    bodyClass: 'setting-plugin-text-failures',
+  }, failures.map(item => {
+    const retry = retryLine(item);
+    return h('div.setting-failure-item', {},
+      h('div.setting-failure-head', {},
+        h('strong.setting-failure-source', { title: item.source }, item.sourceLabel),
+        h('span.setting-failure-ref', { title: `${item.source} @ ${item.at}` }, `@${shortRef(item.at)}`),
+        h('span.setting-failure-meta', { title: `Plugins: ${item.plugins.join(', ')} · Marketplaces: ${item.marketplaces.join(', ')}` },
+          `${summarizePlugins(item.plugins)} · ${item.marketplaces.join(', ')}`)),
+      h('p.setting-failure-detail', {}, h('span.setting-failure-op', {}, `${item.operation}: `), item.reason),
+      retry ? h('p.setting-failure-retry', {}, retry) : null);
+  }));
+}
+
+/** Plugins: whether what they hold is read, what that downloads when plugins sit elsewhere, how much is read, and failure details/retry. */
 function pluginTextRow(): HTMLElement {
   if (!textRead) void window.centralKnot.pluginText().then(showTextRead);
+  const on = !!current?.pluginText;
   const hint = textHint(textRead);
-  const notice: RowMessage | undefined = textRead?.of ? { text: textCoverage(textRead, !!current?.pluginText), tone: isReadingText(textRead) ? 'progress' : 'info' } : undefined;
+  const tone: RowMessage['tone'] = isReadingText(textRead) ? 'progress' : textHasAttention(textRead) ? 'attention' : 'info';
+  const notice: RowMessage | undefined = textRead?.of ? { text: textCoverage(textRead, on), tone } : undefined;
   const described = [infoCardId('setting-plugin-text-info'), hint && 'setting-plugin-text-hint', notice && 'setting-plugin-text-notice'].filter(Boolean).join(' ');
-  return settingRow('plugin-text', 'Read plugin items for Find', hint,
-    toggle({ on: !!current?.pluginText, label: 'Read plugin items for Find', onchange: chosen => void choosePluginText(chosen), disabled: !current, id: 'plugin-text-on',
-      attrs: { 'aria-describedby': described, title: null } }),
-    notice, undefined, 'Keeps plugin items’ names, descriptions and first lines, so Find can search them. '
+  const switchEl = toggle({ on, label: 'Read plugin items for Find', onchange: chosen => void choosePluginText(chosen), disabled: !current, id: 'plugin-text-on',
+    attrs: { 'aria-describedby': described, title: null } });
+  const control = on && textRead?.failures?.length
+    ? h('div.setting-actions', {},
+      button({ variant: 'outline', label: 'Try again', name: 'Try reading failed plugin sources again', id: 'plugin-text-retry',
+        disabled: textRead.reading || retryingPluginText, onclick: () => void retryPluginText(),
+        attrs: { title: 'Try reading the failed plugin sources again now' } }),
+      switchEl)
+    : switchEl;
+  return settingRow('plugin-text', 'Read plugin items for Find', hint, control, notice, pluginTextFailuresFold(textRead, on),
+    'Keeps plugin items’ names, descriptions and first lines, so Find can search them. '
       + 'After the first download, only changes are fetched (daily on a branch). Any plugin that can’t be read is tried again later.');
 }
 

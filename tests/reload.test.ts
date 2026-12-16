@@ -20,7 +20,8 @@ import { NO_PLUGINS, saveProfile, switchProfile, type PluginSide } from '../src/
 import { destinationReloads, hasReloadAdvice, pluginReloads, reloadAdvice, reloadStep, reloadTable, reloadsFor, rowReload, settleReloads, toolWay, waysFrom, type ReloadChange, type ReloadStep } from '../src/reload.ts';
 import { applyServers, restoreServer } from '../src/servers.ts';
 import type { ShareContext } from '../src/share.ts';
-import { applySkills, clearSwitch, restoreSkill, takeOver } from '../src/skills.ts';
+import { applySkills, clearSwitch, restoreSkill } from '../src/skills.ts';
+import { takeOver } from '../src/skilltakeover.ts';
 import { addSource, checkSource, previewSource, removeSource, rowClick } from '../src/sources.ts';
 import type { HarnessId } from '../src/types.ts';
 import type { PluginDone } from '../src/pluginplan.ts';
@@ -204,7 +205,7 @@ test('Item 3: First setup Use the latest advises only for chosen keys, never unr
   } finally { await box.cleanup(); }
 });
 
-test('Item 4: Take over advises only for tools whose destination write was confirmed, never read-only Pi or re-disabled tools', async () => {
+test('Item 4: Take over advises only for tools whose destination write was confirmed, never re-disabled tools; a read-only Pi declines it, advising nothing', async () => {
   const box = await tempHome(ALL_FIVE);
   try {
     await put(join(box.home, '.agents/skills/shared-notes/SKILL.md'), skillText('shared-notes'));
@@ -212,12 +213,13 @@ test('Item 4: Take over advises only for tools whose destination write was confi
     // Pre-disable Codex's copy of shared-notes so takeOver re-disables it (heldOff).
     const sharedFile = join(box.home, '.agents/skills/shared-notes/SKILL.md');
     await put(join(box.home, '.codex/config.toml'), `[[skills.config]]\npath = ${JSON.stringify(sharedFile)}\nenabled = false\n`);
-    // Make Pi's skills folder read-only so takeOver cannot write Pi.
-    const done = await withLock(join(box.home, '.pi/agent/skills'), 'dir-readonly', () => takeOver(box.context, box.tools, 'shared-notes', 'pi-cli'));
+    // Pi's skills folder read-only: Pi would be left with no copy, so Take over is declined and nothing is advised.
+    const locked = await withLock(join(box.home, '.pi/agent/skills'), 'dir-readonly', () => takeOver(box.context, box.tools, 'shared-notes', 'pi-cli'));
+    assert.deepEqual([/Pi’s skills folder can’t be written/.test(locked.stopped ?? ''), locked.reloads], [true, []]);
+    const done = await takeOver(box.context, box.tools, 'shared-notes', 'pi-cli');
     const toolsAdvised = reloadAdvice(settleReloads(done.reloads)).items.map(item => item.tool);
-    assert.ok(!toolsAdvised.includes('pi-cli'), 'read-only Pi must not be advised');
     assert.ok(!toolsAdvised.includes('codex-cli'), 're-disabled Codex must not be advised');
-    assert.deepEqual(toolsAdvised, ['copilot-cli']);
+    assert.deepEqual(toolsAdvised, ['copilot-cli', 'pi-cli']);
   } finally {
     await box.cleanup();
   }

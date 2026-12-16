@@ -102,7 +102,13 @@ export interface ShareContext {
   /** The app's log (main.ts log): where recovery leaves a copy it would otherwise remove, it says so there (skillfiles.ts recoverFolders). */
   log?: (line: string) => void;
   /** Test seam: throws at a named step, standing in for a crash. */
-  fault?: (step: 'before-rename' | 'after-rename' | 'before-replace' | 'mid-replace' | 'before-remove' | 'parts-kind-saved' | 'parts-before-rename') => void;
+  /**
+   * Resolve skills and its Undo, and Take over's Undo: a skill's folder holding something its version leaves out (Tree leftOut)
+   * is neither written over nor removed (skillfiles.ts swapFolder, removeFolder), checked just before each.
+   */
+  keepLeftOut?: boolean;
+  fault?: (step: 'before-rename' | 'after-rename' | 'before-replace' | 'mid-replace' | 'before-remove' | 'parts-kind-saved' | 'parts-before-rename'
+    | 'take-over-link' | 'take-over-move' | 'undo-shared-back' | 'undo-applied-let-go' | 'undo-copy-out') => void;
   /** The clock for observation intervals (CON-04); tests pass their own. */
   now?: () => number;
   /** How many days History keeps events, and deleted items' content (STO-04); the default unless Settings says otherwise. */
@@ -192,7 +198,12 @@ export function retryWhileHeld<T>(change: () => Promise<T>, stillSo?: () => Prom
 
 // ---------- Trees ----------
 
-export interface Tree { hash: string; files: Map<string, { sha256: string; mode: number }>; directories: string[]; held?: string }
+/**
+ * A folder's content as a version holds it (readTree). `leftOut`: the first entry in it no version keeps (a nested .git, Finder's
+ * or an editor's leftover), by its path inside: a folder holding one is no copy Resolve skills or Take over's Undo writes over or
+ * removes (ShareContext keepLeftOut).
+ */
+export interface Tree { hash: string; files: Map<string, { sha256: string; mode: number }>; directories: string[]; held?: string; leftOut?: string }
 
 async function hashFile(path: string): Promise<string> {
   const hash = createHash('sha256');
@@ -207,12 +218,12 @@ export const notCopied = (name: string, isFile: boolean) => (NOISE.has(name) && 
 export async function readTree(directory: string, options: { includeGit?: boolean } = {}): Promise<Tree> {
   const files: Tree['files'] = new Map();
   const directories: string[] = [];
-  let held: string | undefined;
+  let held: string | undefined, leftOut: string | undefined;
   async function visit(current: string) {
     for (const entry of await readdir(current, { withFileTypes: true })) {
-      if ((entry.name === '.git' && !options.includeGit) || notCopied(entry.name, entry.isFile())) continue;
       const path = join(current, entry.name);
       const relativePath = displayPath(relative(directory, path));
+      if ((entry.name === '.git' && !options.includeGit) || notCopied(entry.name, entry.isFile())) { leftOut ??= relativePath; continue; }
       if (entry.isSymbolicLink()) { held ??= `It contains a link (${relativePath}), and Central Knot creates and follows no links here. Replace the link with the file it leads to, then Refresh.`; files.set(relativePath, { sha256: 'link', mode: 0 }); }
       else if (entry.isDirectory()) { directories.push(relativePath); await visit(path); }
       else if (entry.isFile()) files.set(relativePath, { sha256: await hashFile(path), mode: (await stat(path)).mode & 0o777 });
@@ -223,7 +234,7 @@ export async function readTree(directory: string, options: { includeGit?: boolea
   const hash = createHash('sha256');
   for (const name of [...directories].sort()) hash.update(`d\0${name}\n`);
   for (const name of [...files.keys()].sort()) { const file = files.get(name)!; hash.update(`f\0${name}\0${file.mode & 0o111 ? 'x' : '-'}\0${file.sha256}\n`); }
-  return { hash: hash.digest('hex'), files, directories, held };
+  return { hash: hash.digest('hex'), files, directories, held, ...(leftOut ? { leftOut } : {}) };
 }
 
 /** Byte-exact copy with modes, without nested .git (SKL-01). The top folder keeps its write bit: a read-only folder cannot be moved into place. */

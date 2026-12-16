@@ -1,11 +1,11 @@
 {
   "format": 1,
-  "date": "2026-12-11",
-  "built": "2026-12-12",
+  "date": "2026-12-14",
+  "built": "2026-12-16",
   "source": {
     "name": "pydantic/genai-prices",
-    "url": "https://raw.githubusercontent.com/pydantic/genai-prices/48ed6b96944d57d6138651913890eac51762d44c/prices/new_data/v2/data_slim.json",
-    "revision": "48ed6b96944d57d6138651913890eac51762d44c",
+    "url": "https://raw.githubusercontent.com/pydantic/genai-prices/c5dc6064e07f57bb10d13939fe121f86457b9286/prices/new_data/v2/data_slim.json",
+    "revision": "c5dc6064e07f57bb10d13939fe121f86457b9286",
     "license": "MIT",
     "notice": "The MIT License (MIT)\n\nCopyright (c) Pydantic Services Inc. 2025 to present\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE."
   },
@@ -786,6 +786,7 @@
         {"id":"deepseek/deepseek-v4.1-flash","match":{"or":[{"equals":"deepseek/deepseek-v4.1-flash"},{"equals":"deepseek/deepseek-v4.1-flash-20260910"}]},"prices":[{"prices":{"input":0.0448,"output":0.08,"cacheRead":0.0016}},{"constraint":{"startDate":"2026-10-19"},"prices":{"input":0.0344,"output":0.08,"cacheRead":0.0016}},{"constraint":{"startDate":"2026-10-20"},"prices":{"input":0.0352,"output":0.0112,"cacheRead":0.0016}},{"constraint":{"startDate":"2026-11-03"},"prices":{"input":0.21,"output":0.84,"cacheRead":0.0042}}]},
         {"id":"deepseek/deepseek-v4.1-flash-1017","match":{"or":[{"equals":"deepseek/deepseek-v4.1-flash-1017"},{"equals":"deepseek/deepseek-v4.1-flash-20261017"},{"regex":"^deepseek/deepseek-v4\\.1-flash-1017-\\d{8}$"},{"regex":"^deepseek/deepseek-v4\\.1-flash-1017-\\d{4}-\\d{2}-\\d{2}$"}]},"prices":{"input":0.045,"output":0.25,"cacheRead":0.0025}},
         {"id":"deepseek/deepseek-v4.1-flash-1017:batch","match":{"equals":"deepseek/deepseek-v4.1-flash-1017:batch"},"prices":{"input":0.011,"output":0.2,"cacheRead":0.002}},
+        {"id":"deepseek/deepseek-v4.1-flash-1214","match":{"or":[{"equals":"deepseek/deepseek-v4.1-flash-1214"},{"equals":"deepseek/deepseek-v4.1-flash-20261214"},{"regex":"^deepseek/deepseek-v4\\.1-flash-1214-\\d{8}$"},{"regex":"^deepseek/deepseek-v4\\.1-flash-1214-\\d{4}-\\d{2}-\\d{2}$"}]},"prices":{"input":0.15,"output":0.6,"cacheRead":0.003}},
         {"id":"deepseek/deepseek-v4.1-flash:batch","match":{"equals":"deepseek/deepseek-v4.1-flash:batch"},"prices":[{"prices":{"input":0.05,"output":0.15,"cacheRead":0.004}},{"constraint":{"startDate":"2026-11-09"},"prices":{"input":0.011,"output":0.2,"cacheRead":0.002}}]},
         {"id":"devstral-small","match":{"equals":"devstral-small"},"prices":{"input":0.06,"output":0.12}},
         {"id":"dobby-mini-unhinged-plus-llama-3.1-8b","match":{"equals":"dobby-mini-unhinged-plus-llama-3.1-8b"},"prices":{"input":0.2,"output":0.2}},

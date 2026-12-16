@@ -5,6 +5,7 @@
 // Disk), and each store's record (kindstore.ts, sourcestore.ts, share.ts SyncRecord).
 import type { AddedPassed, BatchUndo, LeftIn } from './historyactions.ts';
 import type { ItemKind, LibraryItem, Plan, RuleUndoOrigin, RuleUndoTombstone, SourceAnswer, TakeInAnswer, VersionChange } from './library.ts';
+import type { LogAnalysis } from './logview.ts';
 import type { NeutralServer } from './mcp.ts';
 import type { PluginDone, PluginOp } from './pluginplan.ts';
 import type { PluginEntry, PluginSwitch } from './pluginrecord.ts';
@@ -132,8 +133,15 @@ export interface DesktopApi {
   applySkills(changes: Change[], resume: boolean, home: string): Promise<PassResult>;
   /** Clears a tool's own switch that turns a skill, Pi agent, or Copilot CLI MCP server off there (skills.ts clearSwitch, servers.ts clearServerSwitch). `resume`: as a click's (app.ts clickResumes). */
   clearSkillSwitch(key: string, tool: HarnessId, resume: boolean, home: string, of?: 'skill' | 'agent' | { kind: 'mcp'; expectedName?: string }): Promise<PassResult>;
-  /** Makes a copy outside Central Knot's own (a link, a copy in ~/.agents/skills) Central Knot's (skills.ts takeOver). `resume`: as a click's. */
-  takeOverSkill(key: string, tool: HarnessId, resume: boolean, home: string): Promise<PassResult>;
+  /**
+   * Makes a copy outside Central Knot's own (a link, a folder in ~/.agents/skills) Central Knot's (skilltakeover.ts takeOver), as
+   * the page showed it (`expected`: refused if it changed since). `resume`: as a click's. Its History entry's Undo puts it back.
+   */
+  takeOverSkill(key: string, tool: HarnessId, resume: boolean, home: string, expected?: TakeOverExpected): Promise<PassResult>;
+  /** Resolve skills' Apply: each skill's steps as previewed, a skill that changed since left alone (skilltakeover.ts resolveSkills). */
+  resolveSkills(items: SkillResolvePlanItem[], resume: boolean, home: string): Promise<SkillResolveResult>;
+  /** Resolve skills' Undo: each skill's History entries undone newest first, stopping at a skill's first that can't be (skilltakeover.ts undoResolution). */
+  undoSkillResolution(skills: SkillResolveSteps[], home: string): Promise<SkillUndoResolveResult>;
   /** One version of a skill: its SKILL.md and the names of its other files (skills.ts skillVersion). */
   skillVersion(key: string, hash: string): Promise<{ skill: string; files: string[] } | null>;
   /** One regular file of a stored skill version, with every regular file of its folder (skills.ts skillVersionFile). */
@@ -221,6 +229,8 @@ export interface DesktopApi {
   setPluginText(on: boolean): Promise<AppPreferences>;
   /** How much of what marketplace plugins hold has been read. */
   pluginText(): Promise<PluginTextView>;
+  /** Tries unread plugin-text sources again now (plugintext.ts retry). */
+  retryPluginText(): Promise<void>;
   /** The reading moved on: a plugin read, a run begun or ended. */
   onPluginTextChanged(callback: (view: PluginTextView) => void): void;
   /** The main process asks for a page (the Settings… menu item). */
@@ -314,7 +324,7 @@ export interface DesktopApi {
   plugins(fresh?: boolean, readId?: number, local?: boolean): Promise<PluginsView | null>;
   /** Adds a marketplace; `source` is how it was stored, so the page can open exactly that one. */
   /** `already`: the marketplace was on the Plugins page before (on Central Knot's list, or added in a tool). */
-  addMarketplace(source: string): Promise<{ problem?: string; view?: PluginsView; source?: string; already?: true }>;
+  addMarketplace(source: string): Promise<{ problem?: string; retryable?: true; view?: PluginsView; source?: string; already?: true }>;
   forgetMarketplace(source: string): Promise<PluginsView | null>;
   /** Stops offering a suggested marketplace; `again`: offers it again (the Undo of that). */
   declineMarketplace(source: string, again?: boolean): Promise<PluginsView | null>;
@@ -404,9 +414,10 @@ export interface PluginActionResult {
  * (`keep-out`: turned off there, kept installed where the tool can, and kept out) or ticked (`let-in`: let in, and turned on or
  * installed there), Uninstall… in one tool (`uninstall`: kept out as by `keep-out`, and uninstalled by the tool's own command),
  * Off pressed on that tool's own page, its Plugins tab or its hooks' Turn off plugin (`tool-off`: that tool alone, marketplaces.ts turn),
- * or taking a plugin apart in Claude Code for one skill (`take-apart`: uninstalls there, places each other eligible part alone).
+ * taking a plugin apart in Claude Code for one skill (`take-apart`: uninstalls there, places each other eligible part alone),
+ * or batch-placing / batch-removing compatible standalone individual items in whole-plugin-blocked native tools (`place-items`, `remove-items`).
  */
-export type PluginTurn = 'on' | 'off' | 'add' | 'keep-out' | 'let-in' | 'uninstall' | 'tool-off' | 'take-apart';
+export type PluginTurn = 'on' | 'off' | 'add' | 'keep-out' | 'let-in' | 'uninstall' | 'tool-off' | 'take-apart' | 'place-items' | 'remove-items';
 /** Confirmed material consequences of taking a plugin apart in Claude Code, compared against fresh preflight facts before uninstall. */
 export interface TakeApartConfirm {
   placed: string[];
@@ -446,6 +457,8 @@ export interface PluginSkillRef { marketName: string; plugin: string; part: stri
 export interface ToolCopy {
   hash: string;
   directory: string;
+  /** Skills: the first entry in the folder no version keeps (share.ts Tree leftOut: a .git, an editor's leftover): Resolve skills writes over no such copy. */
+  leftOut?: string;
   rootLabel: string;
   lines: number;
   modified: string;
@@ -473,6 +486,8 @@ export interface ToolCopy {
   transport?: NeutralServer['transport'];
   /** MCP servers: for a remote copy, whether it has a non-empty URL and no local command (copilotmcp.ts copilotScope). */
   remoteUrl?: boolean;
+  /** MCP servers: why this tool's copy cannot launch as configured (mcp.ts launchProblem: bare interpreter, host-bound runtime, unresolved host template). */
+  launchProblem?: string;
 }
 
 /** The plugin a tool has an item through: its name, the marketplace as that tool added it, and the installed copy's version. `off`: turned off there. */
@@ -597,6 +612,8 @@ export interface Change {
   putOnly?: true;
   /** With `forPlugin`, its Undo's: the item goes back to placed in no tool (library.ts LibraryItem unplaced). Made in main alone. */
   unplaced?: true;
+  /** With `forPlugin` and `writeIn`: refuse overwriting an unmanaged personal or outside copy on disk inside the locked pass (librarypass.ts click). Made in main alone. */
+  keepOwn?: true;
   /**
    * With `version`, `on` and `except`, the Undo of a take (HistoryEvent cause `plugin-taken`; library.ts TAKE): the item made his
    * own again, unlinked, at his version, On or Off and kept out as before the take; each tool the take let go, with the copy it
@@ -655,6 +672,105 @@ export interface TakenInNotice {
   kind: 'taken-in'; items: string[]; keys: string[]; from: HarnessId[]; history: string;
   /** Each taken-in item's own History entry id, matching `items` (`history` is the first, keying the notice). */ histories?: string[];
   /** As its items' History entries' (HistoryEvent settingsChanged). */ settingsChanged?: string[];
+}
+
+/**
+ * Skills: how a tool has a skill outside Central Knot's own folder, by where it is (skills.ts toolFacts, from its Way), which its
+ * line names (libraryrow.ts anotherWayWord): a folder in the shared skills folder (~/.agents/skills, itself a folder or a link
+ * there), a link in the tool's own skills folder, another tool's skills folder it reads (managed here or not), a plugin, its own
+ * skills folder being a link or another's (`pinned-root`), or another folder. The two Take over can make Central Knot's,
+ * `shared` and `link`, say what they hold now (`hash`, and `at`, ms) and why Central Knot won't take them over, if it won't
+ * (`refused`, skills.ts takeRefusal), and the managed tools that couldn't load what it holds (`cannot`); `shared` also names
+ * the links in managed tools' folders that lead to it, which go with it.
+ */
+export type SkillWay =
+  | { kind: 'shared'; path: string; hash: string; at: number; linkTo?: string; links: SkillWayLink[]; refused?: string; cannot?: HarnessId[] }
+  | { kind: 'link'; path: string; linkTo: string; target: string; hash: string; at: number; refused?: string; cannot?: HarnessId[] }
+  | { kind: 'tool-folder'; from: HarnessId; managed: boolean }
+  | { kind: 'plugin'; plugin?: string }
+  | { kind: 'pinned-root'; path: string }
+  | { kind: 'folder'; path: string };
+/** A link in a managed tool's own skills folder that leads to a folder in the shared skills folder. */
+export interface SkillWayLink { tool: HarnessId; path: string; linkTo: string }
+
+/** A copy Take over is asked to make Central Knot's, as the page showed it: refused when what is there now differs. */
+export interface TakeOverExpected { kind: 'link' | 'shared'; path: string; hash: string; linkTo?: string; links?: SkillWayLink[] }
+
+/**
+ * A folder as Take over found it (skillfiles.ts folderIdentity): its real path and `dev:ino`, checked again before each change
+ * in it; only the real path where it wasn't there yet (a tool's skills folder the pass after makes: skilltakeover.ts rootAt).
+ */
+export interface FolderIdentity { real: string; id?: string }
+
+/**
+ * Take over's record on its History entry (skilltakeover.ts), written before anything moves: what its Undo puts back. Only
+ * entries with it have an Undo.
+ */
+export interface TakenOver {
+  /** The current version when it was taken over: its Undo takes out only Central Knot's copies that still hold it. */
+  placed: string;
+  /** Tools that had the skill through it and no copy of their own, with their skills folder: Central Knot's copy there goes with Undo. */
+  tools: { tool: HarnessId; root: FolderIdentity }[];
+  /** Links taken out of tools' skills folders, each with its text: Undo puts each back. */
+  links: { tool: HarnessId; path: string; linkTo: string; root: FolderIdentity }[];
+  /**
+   * The entry in the shared skills folder: a folder moved whole into Central Knot's keeping (`kept`, skillstore.ts takenFolder,
+   * with its `dev:ino` as `id`), or a link there taken out (`linkTo`). Undo moves the folder back, or makes the link again.
+   */
+  shared?: { path: string; root: FolderIdentity; kept?: string; id?: string; linkTo?: string };
+  /** What Take over changed in tools' own switches so a copy kept off there stays off: Undo takes back exactly this. */
+  switches?: TakeOverSwitch[];
+  /** Set as its Undo starts: an Undo that stopped part way is finished by the next one. */
+  undoing?: true;
+}
+/** One tool's switch edit a take-over made (skillswitch.ts revertTakeOverSwitch): for Pi, the list entries it added for the copy. */
+export interface TakeOverSwitch { tool: HarnessId; target: SwitchTarget; listEdit?: { added: string[]; removed: string[] } }
+
+/**
+ * What Resolve skills saw of one skill, as skillresolve.ts snapshotOf reads it from its row's facts: Apply refuses a skill whose
+ * snapshot, read again in main from a fresh look, differs.
+ */
+export interface SkillSnapshot {
+  managed: HarnessId[];
+  item?: { on: boolean; hash: string; except: HarnessId[] };
+  /** Each tool's copy, its own or a link's: what it holds, where, when it changed, and anything in it no version keeps. */
+  copies: Partial<Record<HarnessId, { hash: string; directory?: string; modified: string; leftOut?: string }>>;
+  /** How each tool has it another way, whole (types.ts SkillWay: what a copy outside holds, its links, why it won't be taken over). */
+  way: Partial<Record<HarnessId, SkillWay>>;
+  /** Why a tool's copy can't be read for sure. */
+  unseen: Partial<Record<HarnessId, string>>;
+  /** Every managed tool's skills folder (`dev:ino` where it is there, can't be written) and, where a tool reads the shared copy, the shared one's. */
+  folders: { roots: Partial<Record<HarnessId, { id?: string; locked?: true }>>; shared?: string };
+  /** Why a tool can't be given it, and, found with copies differing, the tools each copy chosen writes to (LibraryFacts cannot, choiceWrites). */
+  cannot: Partial<Record<HarnessId, string>>;
+  choiceWrites?: Record<string, HarnessId[]>;
+  latest?: string;
+  pending: HarnessId[];
+}
+
+/** One skill's steps in Resolve skills, as previewed: Add from a chosen copy, Take over copies outside Central Knot's, and one of those made current. */
+export interface SkillResolvePlanItem {
+  key: string;
+  name: string;
+  expected: SkillSnapshot;
+  /** A found skill taken in from this copy (a click's Add with `use` and `useHash`). */
+  takeIn?: { tool: HarnessId; hash: string };
+  takeOver?: (TakeOverExpected & { tool: HarnessId })[];
+  /** The tool of the step in `takeOver` whose content becomes the current version once taken over (an ordinary version click). */
+  adopt?: HarnessId;
+}
+/** One skill's steps as Apply made them, in order (SkillResolveOutcome made): what its Undo is given. */
+export interface SkillResolveSteps { key: string; name: string; made: string[] }
+/** What Apply did for one skill: done; left alone because it changed since the preview; stopped before any step; or stopped after some. */
+export interface SkillResolveOutcome { key: string; name: string; status: 'done' | 'changed' | 'failed' | 'partial'; message: string; made: string[] }
+export interface SkillResolveResult { stopped?: string; items: SkillResolveOutcome[]; results: DestinationResult[]; writes: number; made: string[]; reloads: ReloadChange[] }
+export interface SkillUndoResolveResult {
+  stopped?: string;
+  /** The entries undone. */
+  undone: string[];
+  /** The entries not undone, each with why (a later step of the same skill that couldn't be undone stops the earlier ones). */
+  skipped: { id: string; item: string; reason: string }[];
+  results: DestinationResult[]; writes: number; reloads: ReloadChange[];
 }
 
 /**
@@ -723,7 +839,8 @@ export interface HistoryEvent {
   of?: PartKind;
   /** 'profile': a profile switch, or the profiles migration (key 'profiles:switch', item the profile's name: `profile`).
    * 'switched': a skill's tool switch cleared, or its Undo (`switched`).
-   * 'took-over': a skill's copy outside Central Knot taken over (`losers`: that copy), which has no Undo.
+   * 'took-over': a skill's copy outside Central Knot taken over (`losers`: that copy; `takenOver`: what its Undo puts back), or
+   *   (`cause` 'take-over-undo') that Undo.
    * From before an item was on the library, read only for their sentences (historypage.ts describe): 'added' (copies a change
    * wrote, `rejoined` where it synced to more tools), 'removed', 'written' (Claude Code's
    * own entry written over, which History didn't hold), 'restored', and 'took-over' with `tookOver`.
@@ -796,7 +913,7 @@ export interface HistoryEvent {
    * over ('on'; `losers`, each with what it held), a copy put in one harness that had none ('on', `only`), or copies removed
    * ('off', or 'deleted' for a deleted item) (librarypass.ts logItem).
    */
-  cause?: 'switch' | 'found' | 'sync-everything' | 'pulled' | 'source' | 'source-merged' | 'source-kept' | 'source-dropped' | 'own-now' | 'plugin-taken' | 'deleted-by-hand' | 'tool-back' | 'own-copy' | 'in-line';
+  cause?: 'switch' | 'found' | 'sync-everything' | 'pulled' | 'source' | 'source-merged' | 'source-kept' | 'source-dropped' | 'own-now' | 'plugin-taken' | 'deleted-by-hand' | 'tool-back' | 'own-copy' | 'in-line' | 'take-over-undo';
   /**
    * A take's 'edit' (`cause` 'plugin-taken'): his item's On and the tools it was kept out of before it, and each other tool it let
    * go with the copy it held then (`copies`, a hash each), which its Undo puts back.
@@ -818,6 +935,8 @@ export interface HistoryEvent {
   version?: string;
   /** 'took-over' from before the library: what was replaced, removed and placed (read only to tell such an entry apart). */
   tookOver?: TookOver;
+  /** 'took-over': what its Undo puts back (skilltakeover.ts); on that Undo's own entry (`take-over-undo`), what it put back. */
+  takenOver?: TakenOver;
   /**
    * 'profile': a profile switch (`toName`: the profile, by its name then; `toId`, by its id), or the profiles migration's one entry (`migrated`,
    * `toName` the profile last switched to before it, written when it turns something Off): the library items it turned On and
@@ -1099,7 +1218,7 @@ export interface MarketplaceView {
  * and no longer linked (`removed`), one of its own he deleted (`deleted`), one not brought in, with why (`not-brought`), or one he
  * has of the same content, his as it is (`alike`).
  */
-export interface PluginItemLine { kind: ItemKind; key: string; name: string; restored?: true; localEdit?: true; state: 'linked' | 'update' | 'going' | 'new' | 'removed' | 'deleted' | 'not-brought' | 'alike'; on?: boolean; except?: HarnessId[]; why?: string; stagedByPutOnly?: true; canCreate?: true }
+export interface PluginItemLine { kind: ItemKind; key: string; name: string; restored?: true; localEdit?: true; state: 'linked' | 'update' | 'going' | 'new' | 'removed' | 'deleted' | 'not-brought' | 'alike'; on?: boolean; except?: HarnessId[]; switchedOff?: HarnessId[]; why?: string; stagedByPutOnly?: true; canCreate?: true }
 /**
  * A plugin's items as its page shows them: its lines; of its `of` items (those linked to it and the names he has), how many are
  * there in each tool with no installer, as the page's look reads them, his of the same content counting (`on`); whether Update has
@@ -1351,6 +1470,11 @@ export interface LibraryView {
   notices: SyncNotice[];
   /** Skills: each managed tool that reads another managed tool's skills folder, by the tool it reads (skills.ts SkillDisk readsFrom). */
   readsFrom?: Partial<Record<HarnessId, HarnessId>>;
+  /**
+   * Skills: each managed tool's own skills folder (its `dev:ino` where it is there; `locked` where it can't be written now) and the
+   * shared skills folder's `dev:ino`, as this read found them: a Resolve skills snapshot names them (skillresolve.ts snapshotOf).
+   */
+  folders?: { roots: Partial<Record<HarnessId, { id?: string; locked?: true }>>; shared?: string };
 }
 
 /** One row of a library kind in the Library: what each managed harness holds of the item and, for one in the library, what the next pass does. */
@@ -1404,8 +1528,18 @@ export interface LibraryFacts {
    * tool holding another copy that wouldn't load this one, with why (copywords.ts cantUse leads it in).
    */
   choiceBlocks?: Partial<Record<HarnessId, { tool: HarnessId; reason: string }[]>>;
-  /** Skills: a copy outside Central Knot's own that Take over can make Central Knot's, by tool: a link in its folder, or a copy in ~/.agents/skills. */
-  takeOver?: Partial<Record<HarnessId, { kind: 'link' | 'shared'; path: string }>>;
+  /**
+   * Skills, in Central Knot and On: a copy outside Central Knot's own that Take over can make Central Knot's, by tool: a link in
+   * its folder, or a folder in ~/.agents/skills; with why it won't now, if it won't (`refused`). What it holds is in `way`.
+   */
+  takeOver?: Partial<Record<HarnessId, { kind: 'link' | 'shared'; path: string; refused?: string }>>;
+  /** Skills: how each tool has it outside Central Knot's own folder, by where it is (SkillWay). */
+  way?: Partial<Record<HarnessId, SkillWay>>;
+  /**
+   * Skills, found with copies that differ: for each copy (by the tool holding it), every managed tool that can't load it, with
+   * why. A copy with any is no "newest" Resolve skills picks by itself.
+   */
+  choiceAllBlocks?: Partial<Record<HarnessId, { tool: HarnessId; reason: string }[]>>;
   /**
    * Skills: the copy each tool loads (its own, or one it has another way where no plugin's part on there gives it; never a
    * plugin's), as its own switch names it, and whether that switch turns it off there (`switchedOff`): the copy stays, and the
@@ -1432,6 +1566,8 @@ export interface LibraryFacts {
   copilotCleared?: string;
   /** MCP servers: the tools whose settings name it in an entry never taken in, so no copy (servers.ts readDisk notTaken): the file panel reads it. */
   namedIn?: HarnessId[];
+  /** MCP servers: the tools where this server has an enabled incomplete/bare-Node entry not taken in (servers.ts readDisk). */
+  incomplete?: HarnessId[];
   /** Skills, found: each read copy's folder content hash by its real directory (own and outside copies), for deduplication and reload detection. */
   folderHashes?: Record<string, string>;
   /**
@@ -1655,11 +1791,40 @@ export interface SignIn { on: boolean; available: boolean; reason?: { key: SignI
  */
 export interface AppPreferences { appearance: Appearance; signIn: SignIn; historyDays: HistoryDays; pluginUpdates: boolean; pluginText: boolean; tray?: boolean; /** A custom build's own lines about itself (bundle.ts aboutBuild); none for the standard app. */ build?: string[] }
 /**
+ * One failed plugin-text read (plugintext.ts): which operation failed, which repository/source and plugin(s) were affected,
+ * why (when known, preserving server ambiguity without guessing), what output stream was truncated if an output cap stopped
+ * the command, and when the next automatic retry is actually scheduled (`retryAt` in ms since epoch; omitted when reading is
+ * off or while that source is actively being retried).
+ */
+export interface PluginTextFailure {
+  /** What operation failed (e.g. "Checking server capabilities", "Listing plugin files", "Reading plugin files"). */
+  operation: string;
+  /** Short readable repository label (e.g. "SAP/open-ux-tools" or "example.test/missing"). */
+  sourceLabel: string;
+  /** Repository URL as fetched. */
+  source: string;
+  /** Ref or commit requested (e.g. "HEAD" or pinned SHA). */
+  at: string;
+  /** Affected plugin name(s) from this source. */
+  plugins: string[];
+  /** Marketplace name(s) listing those plugin(s). */
+  marketplaces: string[];
+  /** Why it failed (when known), including what to check or do where applicable; preserves server ambiguity. */
+  reason: string;
+  /** Present only when a Git command hit an output limit: names exactly what output stream was cut and at what byte limit. */
+  truncated?: { what: string; limitBytes: number };
+  /** True when these plugins already have earlier text kept at this source (a daily refresh failed rather than an initial read). */
+  kept?: true;
+  /** When the next automatic retry is actually scheduled (epoch ms); omitted while off or while retrying. */
+  retryAt?: number;
+}
+/**
  * How much of what the listed marketplaces' plugins hold is read (plugintext.ts): `read` of the `of` plugins that can be read have
  * text read at the pin now listed (one whose pin moved and whose new read hasn't landed is not counted); `elsewhere` of them are
- * kept in other repositories (what the first reading downloads); `reading` while a run goes on; `on`: its switch (Settings).
+ * kept in other repositories (what the first reading downloads); `reading` while a run goes on; `on`: its switch (Settings);
+ * `failures`: current failed reads for listed plugins, grouped by source and cause (omitted when none failed).
  */
-export interface PluginTextView { read: number; of: number; elsewhere: number; reading: boolean; on: boolean }
+export interface PluginTextView { read: number; of: number; elsewhere: number; reading: boolean; on: boolean; failures?: PluginTextFailure[] }
 /** One line of what automatic plugin updates did: when, which plugin of which marketplace, and the words. `warn`: it needs reading (a step failed, or has a note). */
 export interface PluginUpdateLine { at: number; source: string; plugin: string; text: string; reloads?: ReloadChange[]; warn?: true; /** A failed update that is tried again by itself. */ again?: true }
 /**
@@ -1713,8 +1878,8 @@ export interface HistoryList { events: HistoryEvent[]; days: HistoryDays }
 export interface HistoryWindowSaved { settings: AppPreferences; pruned?: HistoryPrune }
 /** What Open log folder did: selected the log in the file manager, or only opened its folder (and whether anything is logged yet). */
 export interface LogFolderOpened { selected: boolean; logged: boolean }
-/** The log's last lines as Show log reads them (main.ts readLog): oldest first, none before anything was logged; `earlier`: how many lines come before them. */
-export interface LogTail { lines: string[]; earlier: number }
+/** The log's last lines as Show log reads them (main.ts readLog): oldest first, none before anything was logged; `earlier`: how many lines come before them; `analysis`: root-cause groups and recovery evidence over the full file (logview.ts analyzeLog). */
+export interface LogTail { lines: string[]; earlier: number; analysis: LogAnalysis }
 
 
 // ---------- Sources ----------
@@ -1781,7 +1946,7 @@ export interface SourcesView { sources: SourceView[]; kinds: ItemKind[]; access:
  * the Plugins page can add (sources.ts handOff), what the hand-off button (words.ts toPluginsLabel) gives it (`toPlugins`: the
  * address it adds, the catalog's name and how many plugins it lists), Add itself still refused.
  */
-export type SourcePreview = (SourceFound & { token: string; refused?: string; toPlugins?: ToPlugins }) | { refused: string; link: string };
+export type SourcePreview = (SourceFound & { token: string; refused?: string; toPlugins?: ToPlugins }) | { refused: string; link: string; retryable?: true };
 /** A marketplace handed from Sources to the Plugins page (SourcePreview `toPlugins`). */
 export interface ToPlugins { address: string; name: string; plugins: number }
 /** A click on one name's line at a source (sources.ts rowClick): Add on one held deleted, Replace, Merge or Keep mine on one whose version waits. */

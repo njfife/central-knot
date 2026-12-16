@@ -14,7 +14,8 @@ import { withLock } from './fslock.ts';
 import { NO_PLUGINS, saveProfile, switchProfile } from '../src/profiles.ts';
 import { libraryGate, newRecord, remember, saveRecord, syncGate, type Entering, type ShareContext } from '../src/share.ts';
 import { writesRealHome } from '../src/machine.ts';
-import { applySkills, clearSwitch, restoreSkill, takeOver } from '../src/skills.ts';
+import { applySkills, clearSwitch, restoreSkill } from '../src/skills.ts';
+import { takeOver } from '../src/skilltakeover.ts';
 import { chooseTools } from '../src/toolchoice.ts';
 import { isDisabled, readSwitchFile, setDisabled } from '../src/skillswitch.ts';
 

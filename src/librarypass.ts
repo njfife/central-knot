@@ -266,6 +266,12 @@ export interface Kind<Content, Entry extends Seen, D extends Disk<Entry> = Disk<
    */
   follow?(context: ShareContext, item: LibraryItem, harness: HarnessId, placed: boolean): Promise<Followed | undefined>;
   /**
+   * After an Undo gives a harness's own copy back (giveBackCopy), dates it as that copy was when the click took it over (from its
+   * stored version, `hash`, which keeps the times of the copy it was stored from), so which copy is the latest reads as it did
+   * before the click (library.ts latestCopy). A kind whose copies have no time of their own leaves it out.
+   */
+  dated?(context: ShareContext, item: LibraryItem, harness: HarnessId, here: Seen | undefined, hash: string): Promise<void>;
+  /**
    * A History entry's action as the click it is (as the page would send it), from the entry, the item now and what the
    * managed tools hold of it now (historyactions.ts ItemNow); undefined when it has nothing left to do.
    */
@@ -774,7 +780,7 @@ export interface PassOptions<Content> {
   source?: SourceRead<Content>;
   /**
    * The clicks are told to History in one entry the caller wrote first (a profile switch: profiles.ts; Take over, whose pass has
-   * no click: skills.ts takeOver), so their own On and Off entries are not written, nor one for a copy the pass puts where there
+   * no click: skilltakeover.ts takeOver), so their own On and Off entries are not written, nor one for a copy the pass puts where there
    * was none (logItem). What else the pass finds (an edit taken in, a copy deleted by hand) is told as ever.
    */
   told?: boolean;
@@ -1105,6 +1111,7 @@ async function giveBackCopy(pass: Pass, item: LibraryItem, tool: HarnessId, here
   const refused = await pass.kind.write(pass.context, item, tool, here, content);
   if (refused && 'stopped' in refused) { result('held', `Couldn’t put ${where}’s own copy back${here ? ': it keeps the copy it has' : ''}.`); return false; }
   pass.writes++;
+  if (pass.kind.dated) await pass.kind.dated(pass.context, item, tool, here, hash);
   const switchedOff = !!pass.disk.switchedOff?.get(item.key)?.includes(tool);
   pass.results.push({ item: item.name, harness: tool, outcome: 'written', message: `${where} has its own copy back, as before.`, ...(switchedOff ? { switchedOff: true as const } : {}) });
   return true;
@@ -1394,7 +1401,13 @@ async function click(pass: Pass, asked: Change) {
   else if (asked.version) await makeCurrent(pass, item, asked.version, refuse, asked.seen);
   // A copy is chosen only when a found item is taken in: one in the library is at its current version in every harness.
   else if (asked.use) refuse(`${name} is in Central Knot already, so there is no copy to choose. Make one of its versions current instead.`);
-  else turn(pass, item, asked);
+  else if (asked.keepOwn && asked.on && asked.writeIn && !asked.except.includes(asked.writeIn) && item.applied[asked.writeIn] === undefined
+    && (pass.disk.byKey.get(item.key)?.[asked.writeIn] || pass.disk.outside?.get(item.key)?.[asked.writeIn])) {
+    pass.results.push({ harness: asked.writeIn, item: item.name, outcome: 'held', message: `${toolName(asked.writeIn)} has its own copy, so it stays as it is.` });
+    if (item.on && !item.except.includes(asked.writeIn)) {
+      turn(pass, item, { ...asked, except: [...new Set([...asked.except, asked.writeIn])] });
+    }
+  } else turn(pass, item, asked);
 }
 
 /**

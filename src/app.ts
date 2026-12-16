@@ -23,7 +23,7 @@ import { forgetManageQuestion } from './managecard.ts';
 import { loadSettings, openHistoryWindow, openSettings } from './settingspage.ts';
 import { checkNow } from './updateview.ts';
 import { loadPluginUpdates } from './pluginupdateview.ts';
-import type { Reason, ApplyResult, Profile, ProfileEdit, ProfileSwitchResult, BaseApply, BaseResult, BaseUndo, BaseView, Change, DesktopApi, DestinationResult, HarnessId, InstructionFile, HistoryEvent, HistoryDays, HomeMode, HomeView, PassResult, SessionCostsView, SyncNotice, TakenInNotice, UsageReading } from './types.ts';
+import type { SkillResolveOutcome, SkillResolvePlanItem, SkillResolveResult, SkillResolveSteps, TakeOverExpected, Reason, ApplyResult, Profile, ProfileEdit, ProfileSwitchResult, BaseApply, BaseResult, BaseUndo, BaseView, Change, DesktopApi, DestinationResult, HarnessId, InstructionFile, HistoryEvent, HistoryDays, HomeMode, HomeView, PassResult, SessionCostsView, SyncNotice, TakenInNotice, UsageReading } from './types.ts';
 import { anyOn, kindSource, noPins, partId, pinsOn, rowId, sameRow, type NamedRow, type Pinned, type RowKey } from './itemrow.ts';
 import { itemKey, wantedIn } from './library.ts';
 import { caughtUpNames, groupBy, noticeNames, plural, withSetAside } from './model.ts';
@@ -35,7 +35,7 @@ import { clickResults, heldWhole, keptBack } from './clickplan.ts';
 import { canUndoBatch, choiceUndoWords, entriesNow, everythingAction, everythingDone, everythingPlan, foundIn, libraryAction, libraryEntry, librarySentence, restorePlan, undoneAddedWords, whoseVersion, type BatchUndo } from './historyactions.ts';
 import { asksWhichCopy, copiesDiffer, libraryWords, placeOf, stillReadWords } from './libraryrow.ts';
 import { andList, autoAddName, changedName, countedAs, fewNames, fileName, kindNames, kindNouns, noToolsSentence, notAllThrough, orList, profileCameIntoUse, profileLeftUse, rowNames, rowNouns, saidByKind, toolList, toolName, toolNames as namedTools, toolsPhrase } from './words.ts';
-import { instructionScope, withOwn, withoutBase } from './basetext.ts';
+import { adoptSourceProblem, instructionScope, readersOfFile, withOwn, withoutBase } from './basetext.ts';
 import { machineNames, pagePlatform, shownFromHome } from './machine.ts';
 import { closeRun, endListNews, forgetResults, leaveRun, loadPlugins, market, markReread, overRun, pluginTargetKey, resetMarket, retire, stillOnFromProfiles } from './pluginstate.ts';
 import { loadHookResults, pruneHookSources, resetHookSources } from './hooksourceview.ts';
@@ -147,6 +147,8 @@ export interface BaseEdit {
    *  the base going back into one tool whose copy was edited, the base written again where it is missing or older, an earlier
    *  version, or a draft one of the person's tools wrote from every tool's instructions. */
   source?: { kind: 'own' | 'copy' | 'putBack' | 'update' | 'version' | 'draft'; tool?: HarnessId };
+  /** Exact local text loaded when a file-adoption draft opened; editedness is derived from `text !== loadedText`. */
+  loadedText?: string;
   /** A draft a tool wrote (`source.kind` 'draft', `source.tool` wrote it): each sorted tool's own text as the draft left it, which
    *  replaces that tool's own text on saving, and the hash of each file the draft was written from. */
   own?: Partial<Record<HarnessId, string>>;
@@ -1734,7 +1736,9 @@ function sayLibraryAction(page: Page, past: HistoryEvent, result: ApplyResult, d
     : state.history.data?.find(event => event.id === past.undoneBy);
   const item = view?.library[entry.key];
   const picked = choice && made && choiceTools?.length ? choiceTools : undefined;
-  const said = made && !picked ? librarySentence(made, libraryWords[entry.kind], view?.tools ?? [], item, !choice)?.text : undefined;
+  // A take-over's entry names its copy's path as the page shows paths (from ~), as History's row does.
+  const shownMade = made?.kind === 'took-over' ? { ...made, losers: made.losers.map(copy => (copy.path ? { ...copy, path: shownPath(copy.path) } : copy)) } : made;
+  const said = shownMade && !picked ? librarySentence(shownMade, libraryWords[entry.kind], view?.tools ?? [], item, !choice)?.text : undefined;
   const body = picked ? `${whoseVersion(picked)} is now current.` : said ? said.replace(/^./, first => first.toLowerCase()) : 'done.';
   const back = made && libraryAction(made, item, entriesNow(state.home!)(made).now);
   const notDone = result.results.filter(keptBack).map(entry => entry.message);
@@ -1766,25 +1770,67 @@ function sayEverything(page: Page, past: HistoryEvent, result: ApplyResult, swit
 // ---------- A skill's own two actions ----------
 
 /**
- * A skill's two actions a click on its row can't carry (skills.ts clearSwitch, takeOver): a tool's own switch cleared, or a copy
- * outside Central Knot's taken over. What it did is said in the band, with no Undo there: Take over has none (the band and its
- * History entry say so); a cleared switch's Undo is its History entry's action (skills.ts switchBack).
+ * A skill's two actions a click on its row can't carry (skills.ts clearSwitch, skilltakeover.ts takeOver): a tool's own switch
+ * cleared, or a copy outside Central Knot's taken over (`expected`: that copy as the row showed it). What it did is said in the
+ * band, with its Undo there: its History entry's action (skills.ts switchBack, skilltakeover.ts undoTakeOver).
  */
-export const skillAction = (action: 'clear-switch' | 'take-over', key: string, tool: HarnessId, name: string, kind: PageKind = 'skills', expectedName?: string) =>
+export const skillAction = (action: 'clear-switch' | 'take-over', key: string, tool: HarnessId, name: string, kind: PageKind = 'skills', expectedName?: string, expected?: TakeOverExpected) =>
   busy(action === 'take-over' ? 'Taking it over…' : 'Clearing the switch…', async page => {
     const home = state.home!, of = kind === 'mcp' ? { kind: 'mcp' as const, expectedName } : kind === 'agents' ? 'agent' : 'skill';
-    const result = received(await (action === 'take-over' ? api().takeOverSkill(key, tool, clickResumes(home), home.home) : api().clearSkillSwitch(key, tool, clickResumes(home), home.home, of)));
+    const result = received(await (action === 'take-over' ? api().takeOverSkill(key, tool, clickResumes(home), home.home, expected) : api().clearSkillSwitch(key, tool, clickResumes(home), home.home, of)));
     setHome(await api().refresh());
     keepOwn([{ kind, results: result.results, notices: result.notices }]);
     const row = { kind, key };
-    if (result.stopped) { tell({ page, item: name, rows: [row], text: result.stopped, warn: true, band: true, refused: true }); return; }
-    // Letting a tool load it again has an Undo (its History entry's: the switch set again); a take-over has none, and says so.
-    const said = `${name}: ${result.results[0]?.message ?? 'done.'}${action === 'take-over' ? ' This has no Undo.' : ''}`;
-    const entry = action === 'clear-switch' ? result.made?.[0] : undefined;
+    const entry = result.made?.[0], title = action === 'take-over' ? `Put back what taking over ${name} moved, and take Central Knot’s copies out of the tools that got them`
+      : `Turn ${expectedName ?? name} off again in ${toolName(tool)}’s own settings`;
+    const act = entry ? { label: 'Undo', id: 'outcome-undo', title, run: () => void restoreEvent(entry) } : undefined;
+    // A take-over that stopped part way keeps its entry: its Undo is offered with why it stopped.
+    if (result.stopped) { tell({ page, item: name, rows: [row], text: result.stopped, warn: true, band: true, refused: !entry, ...(act ? { act } : {}) }); return; }
     if (state.page === page && entry && kind === 'mcp') focusAfterBusy = 'outcome-undo';
-    tellWritten({ page, item: name, rows: [row], band: true, text: said,
-      act: entry ? { label: 'Undo', id: 'outcome-undo', title: `Turn ${expectedName ?? name} off again in ${toolName(tool)}’s own settings`, run: () => void restoreEvent(entry) } : undefined }, result.reloads);
+    // A tool held or failed after it (a switch that couldn't be carried, a copy that couldn't be written) is said, warned.
+    const problems = [...new Set(result.results.slice(1).filter(each => each.outcome === 'failed' || each.outcome === 'held').map(each => (each.harness ? `${toolName(each.harness)}: ${each.message}` : each.message)))];
+    tellWritten({ page, item: name, rows: [row], band: true, text: `${name}: ${result.results[0]?.message ?? 'done.'}`, act, ...(problems.length ? { warn: true, reasons: problems.map((why): Reason => [name, `: ${why}`]) } : {}) }, result.reloads);
     flashRow(row);
+  });
+
+// ---------- Resolve skills ----------
+
+/**
+ * Resolve skills' Apply (skillresolveui.ts): the plan as previewed (skilltakeover.ts resolveSkills), then one band: the skills done,
+ * those left alone because they changed since the preview, those that stopped (each with why), and one Undo for all of it.
+ */
+export const resolveSkillsAction = (plan: SkillResolvePlanItem[], onDone?: (result: SkillResolveResult) => void, onUndone?: () => void) =>
+  busy(`Resolving ${plan.length === 1 ? '1 skill' : `${plan.length} skills`}…`, async page => {
+    const home = state.home!, result = await api().resolveSkills(plan, clickResumes(home), home.home);
+    onDone?.(result);
+    setHome(await api().refresh());
+    keepOwn([{ kind: 'skills', results: result.results }]);
+    if (result.stopped && !result.made.length) { tell({ page, text: result.stopped, warn: true, band: true, refused: true }); return; }
+    const by = (status: SkillResolveOutcome['status']) => result.items.filter(item => item.status === status);
+    const done = by('done'), changed = by('changed'), failed = by('failed'), partial = by('partial');
+    const names = (items: SkillResolveOutcome[]) => (items.length === 1 ? items[0]!.name : `${items.length} skills`), was = (items: SkillResolveOutcome[]) => (items.length === 1 ? 'it was' : 'they were');
+    const text = [done.length ? `Resolved ${names(done)}.` : '', changed.length ? `${names(changed)} changed since the preview, so ${was(changed)} left as ${was(changed)}.` : '',
+      failed.length ? `${names(failed)} stopped before anything changed.` : '', partial.length ? `${names(partial)} stopped part way.` : ''].filter(Boolean).join(' ') || 'Nothing changed.';
+    // Why each stopped (a change since the preview is said in the line itself).
+    const reasons = [...failed, ...partial].map((item): Reason => [item.name, `: ${item.message}`]);
+    const rows = done.map(item => ({ kind: 'skills' as const, key: item.key }));
+    const steps = result.items.filter(item => item.made.length).map(({ key, name, made }) => ({ key, name, made: [...made] }));
+    tellWritten({ page, items: done.map(item => item.name), rows, kinds: ['skills'], band: true, warn: changed.length + failed.length + partial.length > 0, ...(reasons.length ? { reasons } : {}), text,
+      act: steps.length ? { label: 'Undo', id: 'outcome-undo', title: 'Undo each step of this, newest first: what was taken over is put back, and what was added goes', run: () => void undoResolveAction(steps, onUndone) } : undefined }, result.reloads);
+    for (const row of rows) flashRow(row);
+  });
+
+/** Resolve skills' Undo: each skill's steps undone newest first (skilltakeover.ts undoResolution); a step that can't be is said, with why. */
+const undoResolveAction = (steps: SkillResolveSteps[], onUndone?: () => void) =>
+  busy('Undoing…', async page => {
+    const home = state.home!, result = await api().undoSkillResolution(steps, home.home);
+    onUndone?.();
+    setHome(await api().refresh());
+    keepOwn([{ kind: 'skills', results: result.results }]);
+    if (result.stopped && !result.undone.length) { tell({ page, text: result.stopped, warn: true, band: true, refused: true }); return; }
+    const reasons = result.skipped.map((entry): Reason => [entry.item, `: ${entry.reason}`]);
+    const text = result.undone.length ? `Undid ${result.undone.length === 1 ? '1 step' : `${result.undone.length} steps`}.${result.skipped.length ? ` ${result.skipped.length === 1 ? '1 was' : `${result.skipped.length} were`} not undone.` : ''}` : 'Nothing was undone.';
+    tellWritten({ page, kinds: ['skills'], band: true, warn: result.skipped.length > 0, ...(reasons.length ? { reasons } : {}), text }, result.reloads);
   });
 
 // ---------- Results ----------
@@ -1912,7 +1958,7 @@ const settleDraft = () => {
 const additionKey = (home: string, tool: HarnessId) => home + '/' + tool;
 export const parkedAdditions = () => [...state.additions.values()].filter(draft => draft.from.home === state.home?.home);
 
-const parkedFor = (file: InstructionFile) => parkedAdditions().find(draft => [file.tool, ...file.sameFile].includes(draft.tool));
+export const parkedFor = (file: InstructionFile) => parkedAdditions().find(draft => [file.tool, ...file.sameFile].includes(draft.tool));
 
 /** Switch the primary editor. A background read never supplies the starting hash of a parked draft. */
 export function switchAddition(file?: InstructionFile) {
@@ -2089,11 +2135,20 @@ const differsFromBase = (edit: BaseEdit) => {
   if (edit.all && state.base?.all) return edit.text !== saved;
   return (edit.all !== undefined && edit.all !== !!state.base?.all) || edit.text !== saved || edit.tools.length !== tools.size || edit.tools.some(tool => !tools.has(tool));
 };
+/** Whether a file-adoption draft's text differs from what was loaded from its source file (recipient toggles alone stay unedited). */
+export const ownEdited = (edit: BaseEdit) => edit.source?.kind === 'own' && (edit.loadedText === undefined || edit.text !== edit.loadedText);
 /** Saving this base draft does something: it differs from the base, or it starts somewhere (a tool's text, a copy, a version). */
 export const baseSaveDoesSomething = (edit: BaseEdit) => differsFromBase(edit) || !!edit.source;
 /** The open base editor holds work someone typed or chose. A review that only shows something stored (an edited copy, an
- *  earlier version, putting the base back, an update) holds none; a draft a tool wrote took minutes to get, so it always counts. */
-export const baseDraftTyped = () => { const edit = state.baseEdit; return !!edit && (edit.source?.kind === 'draft' || ((!edit.source || edit.source.kind === 'own') && differsFromBase(edit))); };
+ *  earlier version, putting the base back, an update, or an unedited file-adoption draft) holds none; a draft a tool wrote
+ *  took minutes to get, so it always counts. */
+export const baseDraftTyped = () => {
+  const edit = state.baseEdit;
+  if (!edit) return false;
+  if (edit.source?.kind === 'draft') return true;
+  if (edit.source?.kind === 'own') return ownEdited(edit);
+  return !edit.source && differsFromBase(edit);
+};
 /** The open tool editor holds typed changes to that tool's own text (a stored version under review holds none). */
 export const toolDraftTyped = () => typedDraft(state.instructionEdit);
 
@@ -2186,27 +2241,75 @@ export function startBaseEdit(draft: Omit<BaseEdit, 'hash' | 'stage'> & { stage?
   if (state.page === 'harnesses') harnessInsUi.review = 'base';
   state.baseEdit = { stage: 'edit', all: state.base?.all, revision: state.base?.revision, ...draft, hash: state.base?.hash ?? '' };
   rerender();
-  focusEditor(state.baseEdit.stage === 'edit' ? 'base-text' : ['base-save', 'base-back'], 'base-head', caret);
+  const focus = state.baseEdit.stage === 'edit' ? 'base-text'
+    : state.baseEdit.source?.kind === 'own' ? ['base-back', 'base-review-discard']
+    : ['base-save', 'base-back'];
+  focusEditor(focus, 'base-head', caret);
+}
+
+/** Plain reason why a tool's file cannot supply local text to start or replace Shared instructions (shared by refusals and stale notes). */
+export function adoptProblemReason(file: InstructionFile | undefined, tool: HarnessId | undefined, problem: NonNullable<ReturnType<typeof adoptSourceProblem>>): string {
+  if (!file && tool) return `${namedTools[tool]} is no longer in this home`;
+  const name = file ? fileName(file.path) : tool ? namedTools[tool] : 'That file';
+  if (problem === 'missing') return `${name} is missing now`;
+  if (problem === 'blocked') return `${name} could not be read now`;
+  if (problem === 'empty') return `${name} has no local instructions left`;
+  return `${name}’s shared section changed outside Central Knot`;
+}
+
+/** Starts or replaces Shared instructions from one tool's local instructions via the existing base editor/review flow.
+ *  Refuses if the file is unavailable or has a parked local draft; routes open unsaved drafts through `askAboutOpenDraft`,
+ *  and preserves restricted tool scope. */
+export function startBaseFromFile(file: InstructionFile, tools: HarnessId[]) {
+  const problem = adoptSourceProblem(file);
+  if (problem) { announce(`${adoptProblemReason(file, file.tool, problem)}. Nothing opened.`); return; }
+  if (parkedFor(file)) { announce(`Save or discard your parked ${toolList(readersOfFile(file.tool, file.sameFile))} draft first.`); return; }
+  const hasBase = !!state.base?.text.trim();
+  const loaded = ownText(file);
+  startBaseEdit({
+    text: loaded,
+    loadedText: loaded,
+    tools,
+    all: !hasBase && !state.base?.tools.length ? true : !!state.base?.all,
+    stage: hasBase ? 'review' : 'edit',
+    read: { [file.tool]: file.hash },
+    source: { kind: 'own', tool: file.tool },
+  });
 }
 
 /**
  * After a save stopped because the base or a file changed since the review: the draft is shown again as a review against things
  * as they are now. A draft that only carries something stored follows it: putting the base back or updating writes the base as it
  * is now, using an edited copy uses that copy as it is now (no longer edited there: nothing left to choose, so it closes), and a
- * draft started from a tool's text and not edited since follows that text (`ownBefore`: the text it started from).
+ * draft started from a tool's text and not edited since follows that text (or closes without blanking if the file disappeared or
+ * became unusable).
  */
-function resyncDraft(edit: BaseEdit, why: string, ownBefore: string | undefined) {
+function resyncDraft(edit: BaseEdit, why: string): string | undefined {
   Object.assign(edit, { hash: state.base?.hash ?? '', revision: state.base?.revision, stage: 'review', conflict: why });
   const { kind, tool } = edit.source ?? {};
-  // Started from a tool's own text and not changed since: it follows that text as it is now (a line added outside is kept).
   const file = tool && fileOf(tool);
-  if (kind === 'own' && file && edit.text === ownBefore) edit.text = ownText(file);
+  if (kind === 'own') {
+    const unedited = !ownEdited(edit);
+    const problem = adoptSourceProblem(file);
+    if (unedited && problem) {
+      state.baseEdit = undefined;
+      forgetHarnessInsUi();
+      return `${adoptProblemReason(file, tool, problem)}, so nothing was saved.`;
+    }
+    if (unedited && file) {
+      edit.text = edit.loadedText = ownText(file);
+      if (edit.read) edit.read = { [file.tool]: file.hash };
+    } else if (edit.read && file) {
+      edit.read = { [file.tool]: file.hash };
+    }
+  }
   if (state.base && (kind === 'putBack' || kind === 'update')) Object.assign(edit, { text: state.base.text, tools: state.base.tools, all: state.base.all });
   if (kind === 'copy') {
     const held = tool && fileOf(tool)?.base;
     if (held?.state === 'edited' && held.copy?.trim()) edit.text = held.copy;
     else { state.baseEdit = undefined; forgetHarnessInsUi(); }
   }
+  return undefined;
 }
 
 /** Resting focus fallback ids after a base act finishes without an open review or Undo band. */
@@ -2219,9 +2322,6 @@ const baseRestIds = (at: ActionPlace) => (at.page === 'harnesses' && at.tool ? [
  */
 export const applyBaseChange = (request: Omit<BaseApply, 'expected'>, done: (written: string) => string, comparison?: BaseView) => busy('Saving shared instructions…', async () => {
   const at = actionPlace();
-  const source = state.baseEdit?.source;
-  const ownFile = source?.kind === 'own' && source.tool ? fileOf(source.tool) : undefined;
-  const ownBefore = ownFile ? ownText(ownFile) : undefined;
   const all = state.baseEdit?.all ?? state.base?.all;
   // A comparison explicitly shows the new base alongside the draft. Other saves still check the opening version.
   const opened = comparison ?? state.baseEdit ?? state.base;
@@ -2233,9 +2333,9 @@ export const applyBaseChange = (request: Omit<BaseApply, 'expected'>, done: (wri
   const here = atPlace(at);
   if (result.stopped) {
     // Changed since the review: the draft stays, now against the base and files as they are, and the review is shown again.
-    if (state.baseEdit && result.changed) resyncDraft(state.baseEdit, result.stopped, ownBefore);
+    const note = state.baseEdit && result.changed ? resyncDraft(state.baseEdit, result.stopped) : undefined;
     focusEnabled(here ? (state.baseEdit ? ['base-save', 'base-back'] : baseRestIds(at)) : []);
-    tellAt(at, undefined, result.stopped);
+    tellAt(at, undefined, note ?? result.stopped);
     return;
   }
   state.baseEdit = undefined;
@@ -2303,14 +2403,22 @@ export const loadBaseVersion = (id: string) => askAboutOpenDraft() ? undefined :
  *  ones draftbase.ts gives the tool). */
 export const draftable = () => (state.instructions.data ?? []).filter(file => ownText(file).trim() && file.base?.state !== 'edited');
 
-/** What a draft was written from that holds something else now (files by tool, and the base itself): the draft knows nothing
- *  of what changed there, so saving it would lose that. */
-export const draftStale = (edit: BaseEdit) => ({
-  files: (state.instructions.data ?? []).filter(file => edit.read?.[file.tool] !== undefined && edit.read[file.tool] !== file.hash),
-  base: edit.readBase !== undefined && edit.readBase !== (state.base?.hash ?? ''),
-});
-/** Whether a tool-written base draft is stale because any file or base it read changed since. */
-export const baseDraftStale = (edit = state.baseEdit) => { if (!edit) return false; const stale = draftStale(edit); return stale.files.length > 0 || stale.base; };
+/** What a draft was written or loaded from that holds something else now (files by tool, gone file-adoption source, and the base itself). */
+export const draftStale = (edit: BaseEdit) => {
+  const files = state.instructions.data ?? [];
+  return {
+    files: files.filter(file => edit.read?.[file.tool] !== undefined && (edit.read[file.tool] !== file.hash || (edit.source?.kind === 'own' && !!adoptSourceProblem(file)))),
+    gone: edit.source?.kind === 'own' ? Object.keys(edit.read ?? {}).filter((tool): tool is HarnessId => !files.some(file => file.tool === tool)) : [],
+    base: edit.readBase !== undefined && edit.readBase !== (state.base?.hash ?? ''),
+  };
+};
+/** Whether a tool-written or unedited file-adopted base draft is stale because its source file or base changed since. */
+export const baseDraftStale = (edit = state.baseEdit) => {
+  if (!edit) return false;
+  if (ownEdited(edit)) return false;
+  const stale = draftStale(edit);
+  return stale.files.length > 0 || stale.gone.length > 0 || stale.base;
+};
 
 /** Opens the panel that sets up a draft, with the prompt main would send now; nothing runs yet. An editor holding typed work is
  *  asked about first. */

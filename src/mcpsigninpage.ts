@@ -70,10 +70,10 @@ const showAll = () => Object.assign(rowsShownNow(), { neededOnly: false, kept: n
 /**
  * The rows drawn, in their places (inPlace). While needed-only is on: the rows it holds, each that comes to have a sign-in in hand
  * (mcpsignin.ts rowNeedsSignin) joining them, and no Local servers; once none it held is left in the tools, every row again. Else
- * every row that isn't local (mcpsignin.ts isLocalRow) or has a sign-in in hand, then the local ones under Local servers (`local`),
- * unless no other row is there.
+ * every row that isn't local (mcpsignin.ts isLocalRow), has a sign-in in hand, or holds an active incomplete/not-taken-in entry
+ * in some tool, then the remaining local ones under Local servers (`local`), unless no other row is there.
  */
-function rowGroups(rows: SigninRow[], checkable: readonly HarnessId[]): { main: SigninRow[]; local?: SigninRow[] } {
+function rowGroups(home: HomeView, rows: SigninRow[], checkable: readonly HarnessId[]): { main: SigninRow[]; local?: SigninRow[] } {
   const now = rowsShownNow(), inHand = (row: SigninRow) => rowNeedsSignin(state.mcpSignin, row, checkable);
   if (now.neededOnly) {
     for (const row of rows) if (inHand(row)) now.kept.add(row.id);
@@ -81,7 +81,13 @@ function rowGroups(rows: SigninRow[], checkable: readonly HarnessId[]): { main: 
     if (main.length) return { main };
     showAll();
   }
-  const local = rows.filter(row => isLocalRow(row) && !inHand(row));
+  const hasEntryProblem = (row: SigninRow) => {
+    if (Object.values(row.cells).some(cell => !!cell && !cell.off && !!cell.launchProblem)) return true;
+    if (row.plugin) return false;
+    const fact = home.mcp.items.find(item => item.key === row.id);
+    return !!fact?.namedIn?.some(tool => !home.mcp.unread?.includes(tool) && !!fact.unseen?.[tool]);
+  };
+  const local = rows.filter(row => isLocalRow(row) && !inHand(row) && !hasEntryProblem(row));
   return local.length && local.length < rows.length ? { main: rows.filter(row => !local.includes(row)), local } : { main: rows };
 }
 
@@ -132,10 +138,10 @@ type LocalMark = ReturnType<typeof localMark>;
  * session" with that tool's own (?) card (mcpsignin.ts IN_SESSION), "Can't check here" where Copilot CLI's card has a reason
  * (inSessionWhy: a fallback, or a version the scan found too old or couldn't read), its card first saying why.
  */
-function columnHead(tool: HarnessId, checkable: boolean, does: string | undefined) {
+function columnHead(tool: HarnessId, checkable: boolean, does: string | undefined, blockedWhy?: string) {
   const pending = state.mcpSignin.checking?.tool === tool;
   const checked = columnCheckedAt(state.mcpSignin, tool);
-  const title = [checked ? `Checked ${timeOrDay(checked)}` : '', does ?? ''].filter(Boolean).join('\n') || undefined;
+  const title = [blockedWhy ?? '', checked ? `Checked ${timeOrDay(checked)}` : '', does ?? ''].filter(Boolean).join('\n') || undefined;
   const home = state.home, why = home && inSessionWhy(tool, { home, platform: pagePlatform(navigator.userAgent), checks: state.mcpSignin });
   const session = IN_SESSION[tool] && [why, IN_SESSION[tool]!.card].filter(Boolean).join(' ');
   const unconfirmed = checkable && columnUnconfirmed(state.mcpSignin, tool);
@@ -144,7 +150,7 @@ function columnHead(tool: HarnessId, checkable: boolean, does: string | undefine
       h('span.signin-tool', {}, brandMark(tool, 14),
         unconfirmed ? h('span', {}, keep(toolNames[tool], infoMark(`signin-unconfirmed-${tool}`, `${toolNames[tool]}’s last check`, UNCONFIRMED))) : toolNames[tool]),
       checkable ? h('span.signin-check', {},
-        button({ size: 'small', label: pending ? 'Checking…' : 'Check', name: `Check: run ${toolNames[tool]}’s own command for its MCP servers`, id: `signin-check-${tool}`, disabled: waitsFor() || (tool === 'copilot-cli' && signingIn()), attrs: { title }, onclick: () => void checkColumns([tool]) }))
+        button({ size: 'small', label: pending ? 'Checking…' : 'Check', name: `Check: run ${toolNames[tool]}’s own command for its MCP servers`, id: `signin-check-${tool}`, disabled: waitsFor() || (tool === 'copilot-cli' && signingIn()) || blockedWhy || false, attrs: { title }, onclick: () => void checkColumns([tool]) }))
         : h('span.signin-when', {}, keep(why ? 'Can’t check here' : 'In a session', session ? infoMark(`signin-session-${tool}`, `${toolNames[tool]} sign-in`, session) : null))));
 }
 
@@ -161,9 +167,28 @@ const nameCell = (row: SigninRow, mark: LocalMark, file?: FileMark, inLocal = fa
     row.plugin ? pluginTag(row.plugin, `From the plugin ${row.plugin}`) : null);
 };
 
+/** Per-entry unseen metadata for `row` in `tool` (excluding whole-file unread and non-entry holds like missing files or plugins.json). */
+function entryUnseenIn(home: HomeView, row: SigninRow, tool: HarnessId): { why: string; incomplete: boolean } | undefined {
+  if (row.plugin || home.mcp.unread?.includes(tool)) return undefined;
+  const fact = home.mcp.items.find(item => item.key === row.id);
+  if (!fact || !fact.namedIn?.includes(tool) || !fact.unseen?.[tool]) return undefined;
+  return { why: fact.unseen[tool]!, incomplete: !!fact.incomplete?.includes(tool) };
+}
+const hasEntryUnseen = (home: HomeView, row: SigninRow) => home.mcp.tools.some(tool => !!entryUnseenIn(home, row, tool));
+
 /** A cell, its id and its buttons' by its row's id, so none follows a place in the list. */
 function cellView(tool: HarnessId, row: SigninRow, offers: boolean, checkable: boolean, summaryAt?: string, onUnchecked?: () => void) {
-  if (!cellTools(state.mcpSignin, row).includes(tool)) return h('td.signin-cell', { title: `Not in ${toolNames[tool]}`, 'aria-label': `Not in ${toolNames[tool]}` });
+  if (!cellTools(state.mcpSignin, row).includes(tool)) {
+    const unseen = state.home ? entryUnseenIn(state.home, row, tool) : undefined;
+    if (unseen) {
+      const id = `${tool}-${row.id}`;
+      const card = unseen.incomplete ? `${unseen.why} Fix or remove it in ${toolNames[tool]}’s settings file.` : unseen.why;
+      const whyMark = infoMark(`signin-why-${id}`, `why ${toolNames[tool]}’s entry wasn’t taken in`, card);
+      return h('td.signin-cell.tone-warning', { id: `signin-cell-${id}`, 'data-info-block': '' },
+        h('span.signin-words', {}, keep('Not taken in', whyMark)));
+    }
+    return h('td.signin-cell', { title: `Not in ${toolNames[tool]}`, 'aria-label': `Not in ${toolNames[tool]}` });
+  }
   const says = cellNow(state.mcpSignin, tool, row, offers, checkable, summaryAt, pagePlatform(navigator.userAgent));
   // Under the words, with the cell's whole width: an unread line, or the command to copy where no sign-in's button holds it.
   const shown = says.line ?? (says.act ? undefined : says.command);
@@ -181,7 +206,8 @@ function cellView(tool: HarnessId, row: SigninRow, offers: boolean, checkable: b
   const okMark = !ok ? null : local ? infoMark(`signin-local-${id}`, okWord, says.title ?? okWord, { face: 'Local', look: 'signin-local-cell' })
     : infoMark(`signin-ok-${id}`, okWord, okWord, { face: icon('check', 14), look: 'signin-ok' });
   if (okMark) { const btn = okMark.querySelector('.info-mark')!; btn.setAttribute('aria-label', okWord); btn.removeAttribute('aria-describedby'); btn.setAttribute('title', ''); }
-  const whyMark = says.why ? infoMark(`signin-why-${id}`, ok ? `${toolNames[tool]}’s sign-in` : `what ${toolNames[tool]} said`, says.why) : null;
+  const whyLabel = ok ? `${toolNames[tool]}’s sign-in` : row.cells[tool]?.launchProblem ? `why ${toolNames[tool]}’s entry is incomplete` : `what ${toolNames[tool]} said`;
+  const whyMark = says.why ? infoMark(`signin-why-${id}`, whyLabel, says.why) : null;
   if (ok && whyMark) whyMark.querySelector('.info-mark')!.setAttribute('title', '');
   const face = unchecked ? h('span.signin-unchecked', { role: 'img', 'aria-label': 'Not checked' }, '•')
     : session ? h('span.signin-session-mark', { role: 'img', 'aria-label': says.title ?? `In ${toolNames[tool]}` }, '—')
@@ -242,7 +268,9 @@ function serverList(home: HomeView, rows: SigninRow[], visible: SigninRow[]) {
       rerender();
     };
     const actual = Object.keys(row.cells).length;
-    const unread = plugin ? [] : home.mcp.tools.filter(tool => target.unseen?.[tool]);
+    const notTaken = plugin ? [] : home.mcp.tools.filter(tool => target.unseen?.[tool] && !home.mcp.unread?.includes(tool) && target.namedIn?.includes(tool));
+    const fileUnread = plugin ? [] : home.mcp.tools.filter(tool => target.unseen?.[tool] && !notTaken.includes(tool));
+    const unread = [...fileUnread, ...notTaken];
     const blocked = plugin ? [] : home.mcp.tools.filter(tool => target.cannot?.[tool] && !row.cells[tool] && !unread.includes(tool));
     const excluded = home.mcp.tools.filter(tool => stored?.except.includes(tool));
     const exceptions = excluded.length ? `Except ${toolList(excluded)}` : stored?.except.length ? 'Selected tools' : '';
@@ -250,7 +278,8 @@ function serverList(home: HomeView, rows: SigninRow[], visible: SigninRow[]) {
       : !stored.on ? ['Off', exceptions].filter(Boolean).join(' · ') : exceptions || 'All tools';
     const coverage = actual ? `Configured in ${actual} of ${home.mcp.tools.length}` : unread.length ? '' : 'No configured copies';
     const summary = [coverage, isLocalRow(row) && 'Local', stored?.on && !home.syncOn && 'Automatic sync off',
-      unread.length && `Can’t read ${toolList(unread)}`, blocked.length && `Unavailable in ${toolList(blocked)}`].filter(Boolean).join(' · ');
+      fileUnread.length && `Can’t read ${toolList(fileUnread)}`, notTaken.length && `Not taken in from ${toolList(notTaken)}`,
+      blocked.length && `Unavailable in ${toolList(blocked)}`].filter(Boolean).join(' · ');
     const tip = stored?.on && !exceptions ? 'All compatible managed tools, including future tools' : undefined;
     const render = (panel?: HTMLElement) => h(`article.connection-server${panel ? '.file-anchored' : ''}`, { id: `server-${row.id}`, 'data-row': row.id, 'aria-label': row.name },
       h('div.connection-head', {},
@@ -276,12 +305,12 @@ export function mcpSigninPage() {
   const home = state.home, band = outcomeBand();
   if (!home) { placePanel(signinFiles, []); return notRead(); }
   const allRows = signinRows(home, true);
-  const grid = comparing && allRows.some(row => Object.keys(row.cells).length);
+  const grid = comparing && allRows.some(row => Object.keys(row.cells).length || hasEntryUnseen(home, row));
   if (!grid && home.sync.managed.length && allRows.length) comparing = false;
-  const rawRows = grid ? allRows.filter(row => Object.keys(row.cells).length) : allRows, platform = pagePlatform(navigator.userAgent);
+  const rawRows = grid ? allRows.filter(row => Object.keys(row.cells).length || hasEntryUnseen(home, row)) : allRows, platform = pagePlatform(navigator.userAgent);
   // The columns and the count are of every row, whichever the page shows.
-  const { tools, checked, runs } = signinColumns(home, rawRows, state.mcpSignin, platform);
-  const rows = inPlace(rawRows, checked), groups = rowGroups(rows, checked), now = rowsShownNow();
+  const { tools, checked, runs, launchBlocked } = signinColumns(home, rawRows, state.mcpSignin, platform);
+  const rows = inPlace(rawRows, checked), groups = rowGroups(home, rows, checked), now = rowsShownNow();
   const query = !grid && now.find.trim().toLowerCase();
   const visible = query ? [...groups.main, ...(groups.local ?? [])].filter(row => `${row.name} ${row.plugin ?? ''}`.toLowerCase().includes(query))
     : [...groups.main, ...(groups.local && now.localOpen ? groups.local : [])];
@@ -300,7 +329,11 @@ export function mcpSigninPage() {
   const unreadBand = unread.length ? h('div.band.band-danger', { role: 'alert' },
     h('span.band-text', {}, `Couldn’t read MCP settings for ${toolList(unread)}. Fix the settings and press Refresh.`,
       unread.map(tool => home.mcp.unreadReasons?.[tool] ? h('div', {}, home.mcp.unreadReasons[tool]) : null))) : null;
-  const notices = [band, stop, reason, unreadBand, ...failedBands];
+  const blockedReasons = Object.values(launchBlocked);
+  const launchBlockedBand = blockedReasons.length
+    ? h('div.band.band-quiet', { id: 'signin-launch-blocked', role: 'status' }, icon('triangle-alert', 14), h('span.band-text', {}, blockedReasons.join(' ')))
+    : null;
+  const notices = [band, stop, reason, unreadBand, launchBlockedBand, ...failedBands];
   const pageBands = notices.some(Boolean) ? h('div.bands', {}, notices) : null;
   if (!home.sync.managed.length || !rows.length) {
     placePanel(signinFiles, []);
@@ -318,7 +351,9 @@ export function mcpSigninPage() {
         rerender();
       } }) : null,
     checked.length ? h('span.signin-check-all', {},
-      button({ label: 'Check all', name: 'Check all: run each tool’s own command, one after another', id: 'signin-check-all', disabled: waitsFor(), onclick: () => void checkColumns(checked, true) }),
+      button({ label: 'Check all', name: 'Check all: run each tool’s own command, one after another', id: 'signin-check-all',
+        disabled: waitsFor() || (checked.every(tool => !!launchBlocked[tool]) ? checked.map(tool => launchBlocked[tool]!).join(' ') : false),
+        onclick: () => void checkColumns(checked, true) }),
       lineCard ? infoMark('signin-line-mark', 'what Check does', lineCard) : null) : null,
     checkedLabel && grid ? h('span.signin-when', { id: 'signin-checked' }, checkedLabel) : null, legend,
     needed ? neededFilter(needed, neededServers, now.neededOnly) : now.neededOnly ? neededDone(needsUnknown(rows, state.mcpSignin, runs, checked)) : null,
@@ -356,7 +391,7 @@ export function mcpSigninPage() {
   return h('div.page', {}, pageBands, h('div.scroll.signin-scroll', { id: 'mcpsignin-scroll' },
     toolbar(uncheckedNote),
     h('table.signin-table', {},
-      h('thead', {}, h('tr', {}, h('th.signin-name', { scope: 'col' }, 'MCP server'), ...tools.map(tool => columnHead(tool, checked.includes(tool), runs.includes(tool) ? checkLine(rows, [tool], openCode) : undefined)))),
+      h('thead', {}, h('tr', {}, h('th.signin-name', { scope: 'col' }, 'MCP server'), ...tools.map(tool => columnHead(tool, checked.includes(tool), runs.includes(tool) ? checkLine(rows, [tool], openCode) : undefined, launchBlocked[tool])))),
       h('tbody', {}, ...mainRows),
       groups.local ? localFold(groups.local.length, tools.length + 1, localCard) : null,
       localRows ? h('tbody', { id: 'signin-local-rows' }, ...localRows) : null)));

@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import fs, { realpathSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
-import { mkdir, readFile, readdir, rename, rm, symlink, utimes, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, readFile, readdir, readlink, rename, rm, symlink, utimes, writeFile } from 'node:fs/promises';
 import { lockPath, lockSkip, withLock } from './fslock.ts';
 import { colonNameSkip, posixModeSkip, slashPath } from './wincompat.ts';
 import { dirname, join } from 'node:path';
@@ -16,7 +16,8 @@ import { readHistory } from '../src/history.ts';
 import { libraryEntry, librarySentence } from '../src/historyactions.ts';
 import { addLabel, canAdd, harnessIs, isPartial, libraryWords, ownCopies, placeOf, rowClicks, sentences, statusLine, switchLabel, writtenEveryWay } from '../src/libraryrow.ts';
 import { readTree, type ShareContext } from '../src/share.ts';
-import { applySkills, clearSwitch, readDisk, skillChange, skillFoundFile, skillKind, skillPluginFile, skillsView, skillVersion, skillVersionFile, takeOver } from '../src/skills.ts';
+import { applySkills, clearSwitch, readDisk, skillChange, skillFoundFile, skillKind, skillPluginFile, skillsView, skillVersion, skillVersionFile } from '../src/skills.ts';
+import { takeOver } from '../src/skilltakeover.ts';
 import { serversView } from '../src/servers.ts';
 import { agentsView } from '../src/agents.ts';
 import { homePass } from '../src/homepass.ts';
@@ -1006,16 +1007,18 @@ test('Claude Code’s link turned to a place that can’t be reached, its old sh
   } finally { await box.cleanup(); }
 });
 
-test('Take over of a shared copy that a second skill reads through a link of another name: that skill is not taken for deleted, and keeps its copies', async () => {
-  const { box } = await sharedHome();
+test('Take over of a shared copy that a second skill reads through a link of another name is declined, saying why: nothing moves, and that skill keeps what it has', async () => {
+  const { box, shared } = await sharedHome();
   try {
     await symlink('../../.agents/skills/notes', folderOf(box, 'claude-cli', 'an-alias'));
     await turnOn(box, box.context, 'an-alias');
     assert.deepEqual((await itemOf(box, 'an-alias'))!.throughShared, { 'claude-cli': 'notes' });
-    assert.equal((await takeOver(box.context, box.tools, 'notes', 'codex-cli')).stopped, undefined);
+    const before = await bytes(shared), refused = await takeOver(box.context, box.tools, 'notes', 'codex-cli');
+    assert.match(refused.stopped ?? '', /Claude Code also has it as “an-alias” through a link to it, so it stays where it is\. Nothing was changed\./);
+    assert.match((await seen(box)).fact!.takeOver?.['codex-cli']?.refused ?? '', /also has it as “an-alias”/, 'the row says so before the click');
     const done = await pass(box);
-    assert.deepEqual([(await itemOf(box, 'an-alias'))!.on, await deletedHere(box), done.results.filter(result => result.outcome === 'removed')], [true, [], []]);
-    for (const tool of ['copilot-cli', 'codex-cli', 'pi-cli'] as const) assert.ok(await bytes(folderOf(box, tool, 'an-alias')), tool);
+    assert.deepEqual([await bytes(shared), (await lstat(folderOf(box, 'claude-cli', 'an-alias'))).isSymbolicLink(), (await itemOf(box, 'an-alias'))!.on, await deletedHere(box), done.writes],
+      [before, true, true, [], 0]);
   } finally { await box.cleanup(); }
 });
 
@@ -2065,7 +2068,7 @@ test('skillPluginFile reads installed (on and off), root-skill, symlinked-root a
   } finally { await box.cleanup(); }
 });
 
-test('Pi holds a link to a version the Library already knows while ~/.agents/skills holds a different unversioned skill: Take over keeps the removed shared bytes as a version', async () => {
+test('Pi reads a different, unversioned copy in ~/.agents/skills and holds a link of its own to the known version: Take over of the shared copy is declined, saying why, and nothing changes', async () => {
   const box = await sandbox(['claude-cli', 'pi-cli']);
   try {
     await put(box, 'claude-cli', { 'SKILL.md': skillText('Known version.') });
@@ -2076,47 +2079,38 @@ test('Pi holds a link to a version the Library already knows while ~/.agents/ski
     await rm(folderOf(box, 'pi-cli'), { recursive: true, force: true });
     await symlink(elsewhere, folderOf(box, 'pi-cli'));
     const shared = join(box.home, '.agents/skills/notes');
-    const unversioned = skillText('Unversioned shared bytes.');
     await mkdir(shared, { recursive: true });
-    await writeFile(join(shared, 'SKILL.md'), unversioned);
+    await writeFile(join(shared, 'SKILL.md'), skillText('Unversioned shared bytes.'));
+    const before = [await bytes(shared), (await itemOf(box))!.versions.length, (await readHistory(box.context)).length];
     const done = await takeOver(box.context, ['claude-cli', 'pi-cli'], 'notes', 'pi-cli');
-    assert.equal(done.stopped, undefined);
-    assert.equal(await bytes(shared), undefined, 'the shared folder was removed');
-    assert.match(done.results[0]?.message ?? '', /It is kept as a version\./);
-    const item = (await itemOf(box))!;
-    const kept = (await Promise.all(item.versions.map(async v => ({ hash: v.hash, skill: (await skillVersion(box.context, 'notes', v.hash))?.skill }))))
-      .find(v => v.skill === unversioned);
-    assert.ok(kept, 'the removed shared folder bytes are preserved as a version');
-    const history = await readHistory(box.context);
-    assert.equal(history.find(e => e.kind === 'took-over')?.losers?.[0]?.hash, kept.hash, 'history loser hash matches the removed shared bytes');
+    assert.match(done.stopped ?? '', /Pi also has “notes” in its skills folder, which Central Knot’s copy would meet, so it stays where it is\. Nothing was changed\./);
+    assert.deepEqual([await bytes(shared), (await itemOf(box))!.versions.length, (await readHistory(box.context)).length, await readlink(folderOf(box, 'pi-cli'))], [...before, elsewhere]);
   } finally { await box.cleanup(); }
 });
 
-test('Library lists an earlier version whose stored bytes are missing while ~/.agents/skills holds its last copy and Pi links elsewhere: Take over restores the missing bytes without listing the version twice', async () => {
+test('Take over of a shared copy holding an earlier version whose stored bytes are missing: its bytes are stored again and the version listed once; one unversioned is kept as a version and said so', async () => {
   const box = await sandbox(['claude-cli', 'pi-cli']);
   try {
+    // Pi is managed only once the shared folder holds the skill: it has it through that folder, and no copy of its own.
+    box.tools = ['claude-cli'];
     const versionA = skillText('Earlier version A.');
     await put(box, 'claude-cli', { 'SKILL.md': versionA });
     await turnOn(box);
     const hashA = (await itemOf(box))!.hash;
     await put(box, 'claude-cli', { 'SKILL.md': skillText('Current version B.') });
-    await applySkills(box.context, ['claude-cli', 'pi-cli'], []);
+    await applySkills(box.context, box.tools, []);
     await rm(join(box.home, '.central-knot/items/skills/notes/versions', hashA), { recursive: true, force: true });
     assert.equal(await skillVersion(box.context, 'notes', hashA), undefined, 'version A bytes are missing from the store before takeover');
-    const elsewhere = join(box.home, 'other-copy/notes');
-    await mkdir(elsewhere, { recursive: true });
-    await writeFile(join(elsewhere, 'SKILL.md'), skillText('Current version B.'));
-    await rm(folderOf(box, 'pi-cli'), { recursive: true, force: true });
-    await symlink(elsewhere, folderOf(box, 'pi-cli'));
     const shared = join(box.home, '.agents/skills/notes');
     await mkdir(shared, { recursive: true });
     await writeFile(join(shared, 'SKILL.md'), versionA);
-    const done = await takeOver(box.context, ['claude-cli', 'pi-cli'], 'notes', 'pi-cli');
+    box.tools = ['claude-cli', 'pi-cli'];
+    const done = await takeOver(box.context, box.tools, 'notes', 'pi-cli');
     assert.equal(done.stopped, undefined);
-    assert.equal(await bytes(shared), undefined, 'the shared folder was removed');
+    assert.equal(await bytes(shared), undefined, 'the shared folder was moved into Central Knot’s keeping');
     assert.equal((await skillVersion(box.context, 'notes', hashA))?.skill, versionA, 'the store holds version A’s bytes again after takeover');
-    const after = (await itemOf(box))!;
-    assert.equal(after.versions.filter(v => v.hash === hashA).length, 1, 'already-listed version A is not listed twice');
+    assert.equal((await itemOf(box))!.versions.filter(v => v.hash === hashA).length, 1, 'already-listed version A is not listed twice');
+    assert.doesNotMatch(done.results[0]?.message ?? '', /It is kept as a version\./, 'a version it had already is not said to be kept anew');
   } finally { await box.cleanup(); }
 });
 

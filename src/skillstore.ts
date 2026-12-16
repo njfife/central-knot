@@ -5,20 +5,23 @@
 //   items/skills/<folder>/versions/<hash>/     one version: the skill's whole folder, byte for byte (share.ts readTree)
 //   items/<folder>/<hash>/                     revisions kept before the library: read once by the migration, never deleted
 //                                              (the move of plugin parts reads alpha 1's there: partsmigrate.ts keptOf)
+//   taken/<entry>/<name>/                      a folder Take over moved out of the shared skills folder whole, as it was, kept
+//                                              for its Undo (skilltakeover.ts): it stays until that Undo moves it back
+//                                              (takenFolder; nothing here lists or clears the taken folder as a whole)
 //
 // `<folder>` is the skill's key as share.ts storeFolder writes it, so a skill keyed `agents` or `mcp` never lands among the
 // agents' or MCP servers' files. Every version is named by its content, so a second never replaces a first. Versions are kept
 // until the skill is deleted from Central Knot; a deleted skill's versions go once its deletion is older than History's days
 // (pruneDeleted), and its tombstone stays. The pass (librarypass.ts, through skills.ts skillKind) changes the items, and two
-// callers outside it: skills.ts takeOver keeps a version (library.ts keepVersion), and the profiles migration turns items Off,
+// callers outside it: skilltakeover.ts takeOver keeps a version (library.ts keepVersion), and the profiles migration turns items Off,
 // once (profilemigrate.ts). This module only reads and writes what it is given.
 import { randomUUID } from 'node:crypto';
-import { lstat, mkdir, rename } from 'node:fs/promises';
+import { lstat, mkdir, rename, rmdir, stat, utimes } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { emptyLibrary, readLibraryFile, saveLibraryFile, type RecordFile, type StoredLibrary } from './kindstore.ts';
 import type { LibraryItem } from './library.ts';
 import type { KindLibrary } from './librarypass.ts';
-import { FORMAT_VERSION, copyTree, exists, finishCopy, readRecord, readTree, removeTree, saveRecord, storeDirectory, storeFolder, writeDurably, type ShareContext } from './share.ts';
+import { FORMAT_VERSION, copyTree, errorCode, exists, finishCopy, readRecord, readTree, removeTree, saveRecord, storeDirectory, storeFolder, writeDurably, type ShareContext, type Tree } from './share.ts';
 import { NOTHING_CHANGED } from './words.ts';
 import { migrateSkills, type Migrated, type ToolsRead } from './skillmigrate.ts';
 import type { HarnessId } from './types.ts';
@@ -102,7 +105,24 @@ export async function storeVersion(context: ShareContext, key: string, { directo
     if ((await readTree(staging)).hash !== hash) throw Object.assign(new Error('It changed while it was being kept.'), { code: 'CK_CHANGED' });
     await rename(staging, target);
     await finishCopy(directory, target);
+    await copyTimes(directory, target, tree);
   } finally { await removeTree(staging).catch(() => undefined); }
+}
+
+/**
+ * Gives `to`'s files and folders the times `from`'s have, by `tree`'s names: each file, then each folder from the deepest, the top
+ * one last (a folder's time moves as its files are touched). A version keeps the times of the copy it was stored from, so a copy
+ * an Undo gives back (skills.ts skillKind dated) has its own again, and which copy is the latest reads as before (library.ts
+ * latestCopy). One that can't be set is let go.
+ */
+export async function copyTimes(from: string, to: string, tree: Tree): Promise<void> {
+  const give = async (name: string) => {
+    const info = await stat(join(from, name)).catch(() => undefined);
+    if (info) await utimes(join(to, name), info.atime, info.mtime).catch(() => undefined);
+  };
+  for (const name of tree.files.keys()) await give(name);
+  for (const name of [...tree.directories].sort((first, second) => second.length - first.length)) await give(name);
+  await give('');
 }
 
 /** Versions a migration found that no writer has stored yet (openLibrary), by where they will be stored: where they are now. */
@@ -128,4 +148,33 @@ export async function pruneDeleted(context: ShareContext, cutoff: number): Promi
   for (const item of Object.values(read.library.items)) {
     if (item.deleted && Date.parse(item.deleted.at) < cutoff) await removeTree(join(itemFolder(context, item.key), 'versions')).catch(() => undefined);
   }
+}
+
+// ---------- What Take over keeps for its Undo ----------
+
+/** An entry id Central Knot makes (a History entry's), and a folder name that stays one folder: nothing else is ever joined to a path here. */
+const ENTRY = /^[0-9A-Za-z_-]+$/;
+const oneName = (name: string) => !!name && name !== '.' && name !== '..' && !/[\\/\0]/.test(name);
+/** Whether `path` is a real folder now (never a link to one). */
+const realFolder = (path: string) => lstat(path).then(info => info.isDirectory() && !info.isSymbolicLink(), () => false);
+
+/**
+ * Where Take over keeps a folder it moved out of the shared skills folder (skilltakeover.ts): `taken/<entry>/<name>` in the store,
+ * or why not. Only an entry id and a name of one folder are taken, and only while `.central-knot`, `taken` and `taken/<entry>`
+ * are real folders, no link among them; `make`: Take over makes `taken` (once) and `taken/<entry>` (new each time) first.
+ */
+export async function takenFolder(context: ShareContext, entry: string, name: string, make = false): Promise<string | { refused: string }> {
+  const refused = { refused: 'Central Knot’s own folder for what it keeps isn’t as it should be, so nothing is moved there.' };
+  const store = storeDirectory(context.home), taken = join(store, 'taken'), held = join(taken, entry);
+  if (!ENTRY.test(entry) || !oneName(name) || !(await realFolder(store))) return refused;
+  if (make) {
+    await mkdir(taken).catch(error => { if (errorCode(error) !== 'EEXIST') throw error; });
+    if (!(await realFolder(taken))) return refused;
+    await mkdir(held);
+  }
+  return await realFolder(taken) && await realFolder(held) ? join(held, name) : refused;
+}
+/** Lets go of `taken/<entry>` once it is empty (its Undo moved the folder back, or a take-over that stopped moved nothing there). */
+export async function emptyTaken(context: ShareContext, entry: string): Promise<void> {
+  if (ENTRY.test(entry) && await realFolder(join(storeDirectory(context.home), 'taken'))) await rmdir(join(storeDirectory(context.home), 'taken', entry)).catch(() => undefined);
 }

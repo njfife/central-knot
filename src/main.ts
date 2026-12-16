@@ -11,6 +11,7 @@
 import { DEBOUNCE_MS, jsonObject, onlyAllowed, PRODUCT, record, strings } from './values.ts';
 import packageInfo from '../package.json' with { type: 'json' };
 import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, nativeTheme, net, shell, Tray, type MenuItemConstructorOptions } from 'electron';
+import { createHash } from 'node:crypto';
 import { homedir, hostname, tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join } from 'node:path';
 import { appendFileSync, mkdtempSync, readFileSync, rmSync, statSync, watch, writeFileSync } from 'node:fs';
@@ -28,9 +29,10 @@ import { everythingEntryAction, setSyncEverything, undoAdded } from './everythin
 import { chooseTools, joiningFile, manageRefused, sameJoin, whatJoiningDoes } from './toolchoice.ts';
 import { configurationObserver, pluginActivities } from './activity.ts';
 import { pruneHistory, readHistory, recordActivity } from './history.ts';
-import { applySkills, clearSwitch, restoreSkill, skillChange, skillFolders, skillFoundFile, skillPluginFile, skillVersion, skillVersionFile, skillsView, takeOver } from './skills.ts';
+import { applySkills, clearSwitch, restoreSkill, skillChange, skillFolders, skillFoundFile, skillPluginFile, skillVersion, skillVersionFile, skillsView } from './skills.ts';
+import { resolveSkills, takeOver, undoResolution, undoTakeOver } from './skilltakeover.ts';
 import { agentTools, mcpTools, noteTools, pluginTools, presentTools, takesPlugins } from './presence.ts';
-import { forgetRefusals, installedPlugins, pluginRecordFiles, sameSource, unreadableRecordFiles } from './plugins.ts';
+import { forgetRefusals, gitSetupFailure, installedPlugins, pluginRecordFiles, sameSource, unreadableRecordFiles } from './plugins.ts';
 import { readPluginRecord } from './pluginrecord.ts';
 import { wantedIn } from './library.ts';
 import { checkFeed, type FeedCheck } from './bundlefeed.ts';
@@ -68,10 +70,11 @@ import { waysFrom } from './reload.ts';
 import { deleteProfile, profilesWithLast, saveProfile, switchProfile, undoSwitch, type PluginSide } from './profiles.ts';
 import { applyUndoRestoreId, consumeRestore, homeItems, inferredNow, inUse, nameNow, pluginLive, profileNow, switchable, switchOffer, switchPreview, type LiveItem, type PluginHome, type PluginLive } from './profileplan.ts';
 import { atMostEvery, defaultHistoryDays, historyDayChoices, holdingBuild, holdsUntil, oneTurn } from './model.ts';
+import { analyzeLog, type LogAnalysis } from './logview.ts';
 import { keepEntries, linuxPlaces, placeAutostart, readAutostart, signInArgs, signInLabel, signInState, whyNoSignIn } from './signin.ts';
-import type { Activity, BaseWritten, InstructionWrite, ActionReport, Appearance, ApplyResult, BuildOutcome, OtherBuild, PartRef, AppPreferences, PluginActionResult, PluginUpdatesView, UpdateView, BaseApply, BaseDraft, BaseUndo, Change, DestinationResult, HarnessId, HistoryDays, HistoryList, HistoryPrune, HistoryWindowSaved, HomeMode, HomeView, PassResult as LibraryPass, ProfilesView, LogFolderOpened, LogTail, Snapshot, SyncNotice } from './types.ts';
+import type { Activity, BaseWritten, InstructionWrite, ActionReport, Appearance, ApplyResult, BuildOutcome, OtherBuild, PartRef, AppPreferences, PluginActionResult, PluginUpdatesView, UpdateView, BaseApply, BaseDraft, BaseUndo, Change, DestinationResult, HarnessId, HistoryDays, HistoryList, HistoryPrune, HistoryWindowSaved, HomeMode, HomeView, PassResult as LibraryPass, ProfilesView, LogFolderOpened, LogTail, SkillResolvePlanItem, SkillResolveSteps, Snapshot, SyncNotice, TakeOverExpected } from './types.ts';
 import { machineNames, writesRealHome } from './machine.ts';
-import { autoAddName, CHANGED, changedName, HOOK_SOURCE_UNREADABLE, pageNames, toolList, toolName } from './words.ts';
+import { autoAddName, CHANGED, changedName, HOOK_SOURCE_UNREADABLE, pageNames, toolList, toolName, XCODE_LICENSE_PROBLEM, XCODE_TOOLS_PROBLEM } from './words.ts';
 import { buildTag, startUpdater, type PendingUpdate } from './updater.ts';
 import { lineApp, releaseLine } from './updates.ts';
 import { autoUpdates, CHECK_EVERY_MS, PLUGIN_UPDATES_DEFAULT, type UpdatesRecord } from './pluginupdates.ts';
@@ -356,9 +359,17 @@ async function openLogFolder(): Promise<LogFolderOpened> {
   if (failed) throw new Error(failed);
   return { selected: false, logged };
 }
+let cachedLogAnalysis: { length: number; hash: string; analysis: LogAnalysis } | undefined;
+const classifyLegacyGit = (message: string): 'xcode-license' | 'xcode-tools' | undefined => {
+  if (message.includes(XCODE_LICENSE_PROBLEM)) return 'xcode-license';
+  if (message.includes(XCODE_TOOLS_PROBLEM)) return 'xcode-tools';
+  const state = gitSetupFailure(1, message, 'repository')?.state;
+  return state === 'xcode-license' || state === 'xcode-tools' ? state : undefined;
+};
 /**
  * The log's last `count` lines for Settings' Show log, read whole (trimLog halves it at each start once it passes a megabyte);
- * none before anything was logged.
+ * none before anything was logged. Analysis is cached by (length, sha256) so Raw-log "Show earlier lines" avoids re-scanning
+ * without pinning the raw log string in memory.
  */
 async function readLog(count: unknown): Promise<LogTail> {
   if (!Number.isInteger(count) || (count as number) < 1) throw new Error('Invalid line count.');
@@ -366,7 +377,11 @@ async function readLog(count: unknown): Promise<LogTail> {
   const lines = text.split('\n');
   if (lines.at(-1) === '') lines.pop();
   const shown = lines.slice(-(count as number));
-  return { lines: shown, earlier: lines.length - shown.length };
+  const hash = createHash('sha256').update(text).digest('hex');
+  const analysis = cachedLogAnalysis?.length === text.length && cachedLogAnalysis.hash === hash
+    ? cachedLogAnalysis.analysis : analyzeLog(lines, { classifyLegacy: classifyLegacyGit });
+  cachedLogAnalysis = { length: text.length, hash, analysis };
+  return { lines: shown, earlier: lines.length - shown.length, analysis };
 }
 /**
  * Applies the appearance setting. Electron's theme source decides `prefers-color-scheme` for the page, so every page's
@@ -1394,6 +1409,45 @@ const isTool = (value: unknown): value is HarnessId => isTools([value]);
 const dayBounds = (value: unknown): value is number[] => Array.isArray(value) && value.length >= 2 && value.length <= 32
   && value.every((at, index) => Number.isFinite(at) && (index === 0 || at > value[index - 1]));
 /** An object keyed by tool ids whose every value passes `valid`. */
+/**
+ * A copy Take over is asked to take as the page showed it (types.ts TakeOverExpected), field by field; anything else is no copy
+ * asked, and the click is refused as changed (skilltakeover.ts takeOver compares it with what is there).
+ */
+function takeOverAsked(value: unknown): TakeOverExpected | undefined {
+  const asked = record(value);
+  if (!asked || (asked.kind !== 'link' && asked.kind !== 'shared') || typeof asked.path !== 'string' || typeof asked.hash !== 'string') return undefined;
+  if (asked.linkTo !== undefined && typeof asked.linkTo !== 'string') return undefined;
+  const links = asked.links === undefined ? undefined : Array.isArray(asked.links) ? asked.links.map(record) : null;
+  if (links === null || links?.some(link => !link || !isTool(link.tool) || typeof link.path !== 'string' || typeof link.linkTo !== 'string')) return undefined;
+  return { kind: asked.kind, path: asked.path, hash: asked.hash, ...(asked.linkTo !== undefined ? { linkTo: asked.linkTo as string } : {}),
+    ...(links ? { links: links.map(link => ({ tool: link!.tool as HarnessId, path: link!.path as string, linkTo: link!.linkTo as string })) } : {}) };
+}
+/**
+ * Resolve skills' plan, item by item (types.ts SkillResolvePlanItem): its key and name, its steps each checked here, and what
+ * the page saw (`expected`) passed on whole, since main compares it with its own snapshot of a fresh read and any other shape
+ * is simply a change. An item with a malformed step is dropped.
+ */
+function resolvePlan(value: unknown): SkillResolvePlanItem[] {
+  return (Array.isArray(value) ? value : []).flatMap((raw): SkillResolvePlanItem[] => {
+    const asked = record(raw);
+    if (!asked || typeof asked.key !== 'string' || typeof asked.name !== 'string' || !record(asked.expected)) return [];
+    const takeIn = asked.takeIn === undefined ? undefined : record(asked.takeIn);
+    if (takeIn === undefined && asked.takeIn !== undefined) return [];
+    if (takeIn && (!isTool(takeIn.tool) || typeof takeIn.hash !== 'string')) return [];
+    const steps = asked.takeOver === undefined ? [] : Array.isArray(asked.takeOver) ? asked.takeOver : null;
+    if (steps === null) return [];
+    const takeOverSteps = steps.map(step => { const expected = takeOverAsked(step); return expected && isTool(record(step)?.tool) ? { ...expected, tool: record(step)!.tool as HarnessId } : undefined; });
+    if (takeOverSteps.some(step => !step) || (asked.adopt !== undefined && !takeOverSteps.some(step => step!.tool === asked.adopt))) return [];
+    return [{ key: asked.key, name: asked.name, expected: JSON.parse(JSON.stringify(asked.expected)) as SkillResolvePlanItem['expected'],
+      ...(takeIn ? { takeIn: { tool: takeIn.tool as HarnessId, hash: takeIn.hash as string } } : {}),
+      ...(takeOverSteps.length ? { takeOver: takeOverSteps as NonNullable<SkillResolvePlanItem['takeOver']> } : {}), ...(asked.adopt !== undefined ? { adopt: asked.adopt as HarnessId } : {}) }];
+  });
+}
+/** Resolve skills' Undo: each skill's key, name and steps (types.ts SkillResolveSteps), field by field; anything else is dropped. */
+const resolveSteps = (value: unknown): SkillResolveSteps[] => (Array.isArray(value) ? value : []).flatMap(raw => {
+  const skill = record(raw), made = strings(skill?.made);
+  return skill && typeof skill.key === 'string' && typeof skill.name === 'string' && made && Array.isArray(skill.made) && made.length === skill.made.length ? [{ key: skill.key, name: skill.name, made }] : [];
+});
 const isToolMap = <T>(value: unknown, valid: (entry: T) => boolean) => !!value && typeof value === 'object' && isTools(Object.keys(value)) && Object.values(value as Record<string, T>).every(valid);
 const isBaseApply = (value: unknown): value is BaseApply => {
   const request = value as BaseApply;
@@ -1612,10 +1666,11 @@ app.whenReady().then(async () => {
     if (typeof on !== 'boolean') throw new Error('Invalid plugin text setting.');
     await saveAppSettings({ pluginText: on });
     log(`plugin text: turned ${on ? 'on' : 'off'}`);
-    if (on) pluginText?.restart(); else pluginText?.stop();
+    if (on) pluginText?.restart(true); else pluginText?.stop();
     return preferences();
   });
   handleNow('plugin-text:view', async () => pluginText?.view() ?? { read: 0, of: 0, elsewhere: 0, reading: false, on: pluginTextOn() });
+  handleNow('plugin-text:retry', async () => { pluginText?.retry(); });
   sessionKeep = smoke ? undefined : createSessionKeeper({
     context,
     isKept: key => record(appSettings.keepSessionCosts)?.[key] === true,
@@ -1650,7 +1705,7 @@ app.whenReady().then(async () => {
     return selectHome(mode as HomeMode);
   });
   handle('discovery:start', async () => startHome());
-  handle('discovery:refresh', async asked => { if (asked === true) { forgetVersions(); forgetRefusals(); } return current ? syncThenView() : null; });
+  handle('discovery:refresh', async asked => { if (asked === true) { forgetVersions(); forgetRefusals(); carriedMarket?.forgetFailed(); pluginText?.retry(true); } return current ? syncThenView() : null; });
   // The home looked at again with no pass run, in the queue: a click's check that it still stands as drawn (matrix.ts flipInHarness).
   handle('discovery:look', async () => (current ? (await syncAndView(false, false)).view : null));
   // Writes act only on the home the window says it is showing.
@@ -1996,6 +2051,11 @@ app.whenReady().then(async () => {
       const version = typeof choice === 'string' ? choice : undefined;
       // A tool's switch cleared: skill and Pi-agent entries undo via restoreSkill; MCP entries route to restoreServer's rule-only branch.
       const shared = context(), tools = await toolsNow();
+      // A skill's copy taken over: its Undo puts back what it moved (skilltakeover.ts undoTakeOver).
+      if (past.kind === 'took-over' && past.takenOver && past.cause !== 'take-over-undo' && whose.kind === 'skills') {
+        const undone = await undoTakeOver(shared, tools, eventId);
+        return { stopped: undone.stopped, results: undone.results, harnessWrites: undone.writes, made: undone.made, reloads: undone.reloads };
+      }
       const restored = await (isClearedSwitch(past) && !past.undoneBy && whose.kind !== 'mcp' ? restoreSkill
         : whose.kind === 'mcp' ? (ctx: ShareContext, list: HarnessId[], id: string, ver?: string) => restoreServer(ctx, list, id, ver, () => readPluginItems(pluginItemsContext(ctx.overrides), ['copilot-cli']))
         : { skills: restoreSkill, agents: restoreAgent }[whose.kind])(shared, tools, eventId, version);
@@ -2136,8 +2196,19 @@ app.whenReady().then(async () => {
     if (mcp?.kind !== 'mcp' || tool !== 'copilot-cli' || (mcp.expectedName !== undefined && typeof mcp.expectedName !== 'string')) return { stopped: 'That switch cannot be cleared here. Nothing was changed.', results: [], writes: 0, reloads: [] };
     return clearServerSwitch(shared, await toolsNow(), key, tool, resume === true, mcp.expectedName, () => readPluginItems(pluginItemsContext(shared.overrides), ['copilot-cli']));
   });
-  handle('skills:take-over', async (key, tool, resume, home) => (home === current?.home && typeof key === 'string' && isTool(tool)
-    ? takeOver(context(), await toolsNow(), key, tool, resume === true) : { stopped: elsewhere, results: [], writes: 0, reloads: [] }));
+  handle('skills:take-over', async (key, tool, resume, home, expected) => {
+    if (home !== current?.home || typeof key !== 'string' || !isTool(tool)) return { stopped: elsewhere, results: [], writes: 0, reloads: [] };
+    const asked = expected === undefined ? undefined : takeOverAsked(expected);
+    if (expected !== undefined && !asked) return { stopped: 'That copy changed since the page showed it. Nothing was changed; look again.', results: [], writes: 0, reloads: [] };
+    return takeOver(context(), await toolsNow(), key, tool, resume === true, asked);
+  });
+  // Resolve skills: Apply runs each skill's steps as previewed; Undo takes each skill's entries back, newest first (skilltakeover.ts).
+  handle('skills:resolve', async (plan, resume, home) => (home === current?.home
+    ? resolveSkills(context(), await toolsNow(), resolvePlan(plan), resume === true)
+    : { stopped: elsewhere, items: [], results: [], writes: 0, made: [], reloads: [] }));
+  handle('skills:undo-resolve', async (steps, home) => (home === current?.home
+    ? undoResolution(context(), await toolsNow(), resolveSteps(steps))
+    : { stopped: elsewhere, undone: [], skipped: [], results: [], writes: 0, reloads: [] }));
   handleNow('skills:version', async (key, hash) => (current && typeof key === 'string' && typeof hash === 'string' ? (await skillVersion(context(), key, hash)) ?? null : null));
   handleNow('skills:version-file', async (key, hash, file) => (current && typeof key === 'string' && typeof hash === 'string' && typeof file === 'string' ? (await skillVersionFile(context(), key, hash, file)) ?? null : null));
   handleNow('skills:found-file', async (key, tool, rootLabel, file) => {

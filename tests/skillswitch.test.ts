@@ -7,8 +7,9 @@ import { tmpdir } from 'node:os';
 import { discover } from '../src/discovery.ts';
 import { readHistory } from '../src/history.ts';
 import { agentsView, applyAgents } from '../src/agents.ts';
-import { applySkills, clearSwitch, restoreSkill, skillsView, takeOver } from '../src/skills.ts';
-import { isDisabled, readSwitchFile, setDisabled, switchPath } from '../src/skillswitch.ts';
+import { applySkills, clearSwitch, restoreSkill, skillsView } from '../src/skills.ts';
+import { takeOver } from '../src/skilltakeover.ts';
+import { isDisabled, readSwitchFile, revertTakeOverSwitch, setDisabled, switchPath } from '../src/skillswitch.ts';
 import { setSyncEverything } from '../src/everything.ts';
 import { NO_PLUGINS, saveProfile, switchProfile } from '../src/profiles.ts';
 import { libraryWords, sentences } from '../src/libraryrow.ts';
@@ -343,6 +344,30 @@ test('Codex: a name rule is overruled by a path rule, the person’s own rule ke
   } finally { await box.cleanup(); }
 });
 
+test('Take over’s Undo of a switch it carried takes out only what it added: Codex’s exact rule (his comments, his rules and his own edit of it stay, nothing is added), Pi’s added entries (his own stay)', async () => {
+  const box = await sandbox(['codex-cli', 'pi-cli']);
+  try {
+    const file = switchPath(box.context, 'codex-cli'), target = { folder: 'alpha', name: 'alpha', skillFile: join(box.home, '.codex/skills/alpha/SKILL.md') };
+    const his = `# his notes\n[[skills.config]]\nname = "beta" # his\nenabled = false\n\n[mcp_servers.docs]\ncommand = "docs"\n`;
+    await writeFile(file, his);
+    await setDisabled(box.context, 'codex-cli', target, true);
+    assert.notEqual(await readFile(file, 'utf8'), his);
+    assert.equal(await revertTakeOverSwitch(box.context, 'codex-cli', target), undefined);
+    assert.equal(await readFile(file, 'utf8'), his, 'every byte of his as it was');
+    // His own edit of that rule since makes it his: it stays, and no rule turning it on is written in its place.
+    await setDisabled(box.context, 'codex-cli', target, true);
+    const edited = (await readFile(file, 'utf8')).replace(/enabled = false\n$/, 'enabled = true\n');
+    await writeFile(file, edited);
+    assert.equal(await revertTakeOverSwitch(box.context, 'codex-cli', target), undefined);
+    assert.equal(await readFile(file, 'utf8'), edited);
+    // Pi: only the entries the take-over added go (its last of each), his own where he put them.
+    const pi = switchPath(box.context, 'pi-cli');
+    await writeFile(pi, JSON.stringify({ theme: 'dark', skills: ['!*', '+skills/alpha/SKILL.md', 'mine', '+skills/alpha/SKILL.md'] }, null, 2));
+    assert.equal(await revertTakeOverSwitch(box.context, 'pi-cli', target, { added: ['+skills/alpha/SKILL.md'], removed: [] }), undefined);
+    assert.deepEqual(JSON.parse(await readFile(pi, 'utf8')), { theme: 'dark', skills: ['!*', '+skills/alpha/SKILL.md', 'mine'] });
+  } finally { await box.cleanup(); }
+});
+
 test('A switch set in two tools before a skill is taken in: each copy arrives where it was, still switched off (Codex by path, Copilot by its name), keeps receiving edits, and Clear the switch clears each', async () => {
   const box = await sandbox(['claude-cli', 'codex-cli', 'copilot-cli']);
   const tools: HarnessId[] = ['claude-cli', 'codex-cli', 'copilot-cli'];
@@ -422,11 +447,11 @@ test('Pi: the Undo of Let Pi load it takes back only what the click did: his own
   } finally { await box.cleanup(); }
 });
 
-test('Pi: Take over of a shared copy leaves his entry for the folder that goes, and says what it changes in his list', async () => {
+test('Pi: Take over of a shared copy leaves his entry for the folder that goes, and says what it changes in his list, as it stands after, and nothing where nothing changed', async () => {
   const tools: HarnessId[] = ['claude-cli', 'pi-cli'];
   for (const [his, after, said] of [
-    // His pattern keeps both out: the copy Central Knot puts in stays out too, and its `+` a pass added goes again.
-    [['!*', '-~/.agents/skills/notes/SKILL.md'], ['!*', '-~/.agents/skills/notes/SKILL.md'], /\+skills\/notes\/SKILL\.md taken out of Pi’s skills list/],
+    // His pattern keeps both out: the copy Central Knot puts in stays out too, and the `+` a pass added goes again: his list as it was, nothing said.
+    [['!*', '-~/.agents/skills/notes/SKILL.md'], ['!*', '-~/.agents/skills/notes/SKILL.md'], /^Moved the folder at …\/\.agents\/skills\/notes into Central Knot’s keeping; other apps that read that folder won’t find it there until you undo this\.$/],
     // His own `-` on the shared copy alone: Central Knot's copy is switched off as that one was.
     [['-~/.agents/skills/notes/SKILL.md'], ['-~/.agents/skills/notes/SKILL.md', '-skills/notes/SKILL.md'], /-skills\/notes\/SKILL\.md added to Pi’s skills list/],
   ] as const) {
@@ -441,7 +466,9 @@ test('Pi: Take over of a shared copy leaves his entry for the folder that goes, 
       assert.deepEqual(JSON.parse(await readFile(file, 'utf8')).skills, after, JSON.stringify(his));
       assert.equal((await skillsView(box.context, tools)).items.find(item => item.key === 'notes')!.loads?.['pi-cli']?.switchedOff, true);
       assert.match(done.results[0].message, said);
-      assert.match((await readHistory(box.context)).find(event => event.kind === 'took-over')?.settingsChanged?.join(' ') ?? '', said);
+      const told = (await readHistory(box.context)).find(event => event.kind === 'took-over')?.settingsChanged?.join(' ') ?? '';
+      if (his.length === 2) assert.equal(told, '', 'History says no change to his list');
+      else assert.match(told, said);
     } finally { await box.cleanup(); }
   }
 });

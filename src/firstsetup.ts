@@ -1,10 +1,12 @@
 // First setup, on the page: the one question a home is asked once (add found items automatically, or not), and the walkthrough of the
 // found items whose copies differ, one at a time. Nothing about either is stored: the answer is the home's Add found items automatically
 // (everything.ts setSyncEverything; absent in the view until it is answered: types.ts SyncView syncEverything), and the
-// walkthrough's place lives in this window until it is left. Whether the question is asked, what Yes would do, and which items
-// wait for a choice are setupcounts.ts's, pure. The question has one place: the top of the Overview (setupLead, first of what
-// needs you: overview.ts needsYou). The found items whose copies differ are one line there too (copiesLine), whose Choose copies
-// opens the walkthrough in its place: one band, bound to the item it is at by kind and key, holding that item's copy question
+// walkthrough's place and review fold state live in this window until left. Whether the question is asked, what Yes would do, the
+// partitioned summary of ready/excluded/conflicting items, and which items wait for a choice are setupcounts.ts's, pure. The question
+// has one place: the top of the Overview (setupLead, first of what needs you: overview.ts needsYou), distinguishing current effects
+// (Now, exclusions and conflicts, plus a closed-by-default item review fold with one-click file marks) from future automation and
+// future tools (Later). The found items whose copies differ are one line there too (copiesLine), whose Choose copies opens the
+// walkthrough in its place: one band, bound to the item it is at by kind and key, holding that item's copy question
 // (walkthroughBand; the Overview hands it matrix.ts libraryCopyQuestion), the latest copy preselected (library.ts latestCopy, in
 // the take-in answer). The walk is the window's: on the Library the same band stands above the list (matrix.ts listBands, with
 // the row's own copyQuestion), and each step there shows that item's row (matrix.ts showRow). Both answers' results stay on the
@@ -16,92 +18,195 @@
 import { acting, applyClick, busy, clickResumes, focusWhenDone, noToolManaged, putHistory, rerender, runSwitches, setHome, showPage, state, switchReasons,
   switchSyncEverything, tell, tellWritten, whyReadOnly, type BulkChoices, type PageKind } from './app.ts';
 import { pluginReloads, reloadsFor } from './reload.ts';
-import { button, closeButton, h, icon, infoMark, scrollIntoBox, type Child } from './dom.ts';
+import { button, closeButton, fold, h, icon, infoMark, scrollIntoBox, type Child } from './dom.ts';
 import { anyOn, kindSource } from './itemrow.ts';
+import type { LeftFound } from './library.ts';
 import { inLibrary, rowClicks } from './libraryrow.ts';
 import { plural } from './model.ts';
 import { oneUndoCovers } from './historyactions.ts';
 import { succeeded } from './pluginplan.ts';
-import { pageRows, pluginItemCount } from './pluginrows.ts';
-import { partOfPage, samePart } from './pluginstatus.ts';
 import { heldKinds } from './presence.ts';
-import { asksNow, bulkUndoNote, KINDS, setupKinds, latestDone, waitingForChoice, walkId, walkPlace, whatYesDoes, type Waiting } from './setupcounts.ts';
+import { asksNow, bulkUndoNote, KINDS, latestDone, setupSummary, waitingForChoice, walkId, walkPlace, type SetupItem, type SetupSummary, type Waiting } from './setupcounts.ts';
 import { turnEvery } from './pluginswitch.ts';
 import type { Change, HomeView, PassResult } from './types.ts';
 import { openKind, showRow, throughItemsFor } from './matrix.ts';
-import { andList, autoAddName, kindNouns, rowNames, toolList } from './words.ts';
+import { andList, autoAddName, kindNouns, rowNames, toolList, toolsPhrase } from './words.ts';
 
 
 // ---------- The question ----------
+
+/** Overview's file-panel binding for item rows inside first setup's pre-enablement review fold (overview.ts cardFiles). */
+export interface SetupFileHooks {
+  markFor(kind: PageKind, key: string, group: string, row: () => HTMLElement): HTMLElement | undefined;
+  closeOpen(): void;
+}
+
+/** Session-only open state for the pre-enablement item review fold, reset when the open home changes or setup finishes. */
+const detailFold = { home: undefined as string | undefined, open: false };
+
+/** Short reason label for each `library.ts LeftFound` value in the breakdown and item review fold. */
+const leftReasonWords: Record<LeftFound, string> = {
+  deleted: 'removed earlier',
+  'switched-off': 'switched off',
+  'held-back': 'held back',
+  'no-copy': 'no copy to add',
+  settling: 'still saving',
+  'choice-changed': 'copy changed',
+};
+
+const leftReasonSummary = (reasons: SetupSummary['leftByReason']): string => (reasons.length === 1
+  ? leftReasonWords[reasons[0]!.reason]
+  : reasons.map(({ reason, count }) => `${count} ${leftReasonWords[reason]}`).join(', '));
 
 /**
  * The Overview's one place for first setup: the question, in a home never asked (Resume first, in one that waits for it). While
  * the question is shown, its breakdown carries the differing count and Choose copies; copiesLine owns the walkthrough band and
  * the standalone line once answered.
  */
-export function setupLead(home: HomeView): HTMLElement | null {
+export function setupLead(home: HomeView, setupFile?: SetupFileHooks): HTMLElement | null {
   const asks = asksNow(home), { gate } = home.sync;
-  if (asks === 'question') return question(home);
+  if (asks === 'question') return question(home, setupFile);
+  if (detailFold.home === home.home && detailFold.open) detailFold.open = false;
   return asks === 'resume' && gate.state === 'needs-resume' ? resumeFirst(gate.reason) : null;
 }
 
 /**
- * What the question's (?) says: where Yes puts what it adds ("It" where Yes adds one item), that future additions are added too
- * when Yes adds existing items now and differing copies always wait for a choice, and what its one Undo covers (a chosen copy only where one may be chosen).
+ * What the question's (?) says: where ready/future items go, what its one Undo covers, and any shared-name overlap with
+ * installed plugins.
  */
-const yesInfo = (takes: number, choosing: boolean, sharedNames: number) => `${takes === 1 ? 'It goes' : 'Each item goes'} to the tools that lack it and can take it.${takes ? ' Items found later are added too; copies that differ wait for your choice.' : ' Copies that differ wait for your choice.'} ${oneUndoCovers('Undo', choosing)}${!sharedNames ? '' : sharedNames === 1 ? ' 1 found item shares a name with a plugin item.' : ` ${sharedNames} found items share names with plugin items.`}`;
+const yesInfo = (takes: number, choosing: boolean, sharedNames: number) =>
+  `${takes === 1 ? 'The ready item goes' : takes > 1 ? 'Each ready item goes' : 'Each item that becomes ready later goes'} to compatible managed tools that lack it. ${oneUndoCovers('Undo', choosing)}${!sharedNames ? '' : sharedNames === 1 ? ' 1 found item shares a name with a plugin item.' : ` ${sharedNames} found items share names with plugin items.`}`;
+
+/** Builds grouped item rows for the expanded pre-enablement review fold, each carrying a one-click file mark when bound. */
+function reviewGroups(home: HomeView, summary: SetupSummary, setupFile?: SetupFileHooks): HTMLElement[] {
+  const section = (groupId: string, title: string, items: readonly SetupItem[], metaOf: (item: SetupItem) => string) =>
+    h('div.setup-items-group', { 'data-group': groupId },
+      h('p.setup-items-head', {}, `${title} (${items.length})`),
+      items.map(item => {
+        let row!: HTMLElement;
+        const mark = setupFile?.markFor(item.kind, item.key, groupId, () => row);
+        row = h('div.setup-item-row', {},
+          h('span.setup-item-name', {}, h('strong.item-name', {}, item.name), mark ?? null),
+          h('span.setup-item-meta', {}, metaOf(item)));
+        return row;
+      }));
+  const groups: HTMLElement[] = [];
+  if (summary.ready.length) {
+    groups.push(section('ready', home.syncOn ? 'Ready to add' : 'Ready when sync runs', summary.ready, item =>
+      (item.to?.length ? `${kindNouns[item.kind].one} · to ${toolsPhrase(item.to, home.sync.managed)}` : kindNouns[item.kind].one)));
+  }
+  if (summary.choosing.length) {
+    groups.push(section('choosing', 'Need a copy choice', summary.choosing, item => `${kindNouns[item.kind].one} · copies differ`));
+  }
+  if (summary.onHold.length) {
+    groups.push(section('hold', 'On hold', summary.onHold, item => `${kindNouns[item.kind].one} · record unavailable`));
+  }
+  if (summary.left.length) {
+    groups.push(section('left', 'Left as is', summary.left, item => `${kindNouns[item.kind].one} · ${leftReasonWords[item.leave!]}`));
+  }
+  if (summary.fromPlugins.length) {
+    groups.push(section('plugins', 'Only from plugins', summary.fromPlugins, item => `${kindNouns[item.kind].one} · plugin ${item.plugin}`));
+  }
+  return groups;
+}
 
 /**
- * The managed destinations and the consequence of the first answer. The breakdown counts only found items and plugin
- * parts. The question never changes the separate Automatic sync switch (overview.ts needsYou offers Sync once if off).
+ * The managed destinations, current effects vs. future automation (including future tools), exclusions/conflicts, optional item
+ * review fold, and unambiguous actions. Counts come solely from setupcounts.ts setupSummary (found items and standalone plugin
+ * rows, never live library items). The question never changes the separate Automatic sync switch (overview.ts needsYou offers
+ * Sync once if off).
  */
-function question(home: HomeView) {
-  const { takes, choosing } = whatYesDoes(home), ready = setupKinds(home);
-  const foundIn = (kinds: PageKind[]) => kinds.reduce((count, kind) => count + kindSource(home, kind).facts.filter(fact => fact.takeInAnswers).length, 0);
-  const held = heldKinds(home), fromPlugins = held.reduce((count, kind) => count + pluginItemCount(home, kind), 0);
-  const found = foundIn(held) + fromPlugins;
-  const stopped = KINDS.filter(kind => !ready.includes(kind) && home[kind].items.some(item => item.takeInAnswers)).map(kind => kindNouns[kind].many);
+function question(home: HomeView, setupFile?: SetupFileHooks) {
+  if (detailFold.home !== home.home) { detailFold.home = home.home; detailFold.open = false; }
+  const summary = setupSummary(home);
+  const { held, found, ready, to, choosing: waiting, fromPlugins, onHold, stoppedKinds, left, leftByReason, sharedNames } = summary;
+  const takes = ready.length, choosing = waiting.length, excluded = found - takes;
+  if (!found && detailFold.open) detailFold.open = false;
   const ask = `Sync ${andList(held.map(kind => kindNouns[kind].many))}`;
   const managed = toolList(home.sync.managed);
-  const explanation = takes ? ''
-    : found ? 'None of the items found is ready to add now. You can add items yourself.'
-    : 'Nothing new in your tools now. You can add items yourself.';
-  const waits = stopped.length ? `Found ${andList(stopped)} wait until their record can be used.` : '';
-  // Each found item is ready to add or in one of these buckets: a plugin's parts, those whose copies differ, those of a stopped
-  // kind, and what is left (library.ts takeInAnswer's `leave`, such as deleted earlier or switched off).
-  const onHold = foundIn(held.filter(kind => !ready.includes(kind))), left = found - takes - choosing - fromPlugins - onHold;
+  const leftOutCount = home.sync.present.filter(tool => !home.sync.managed.includes(tool)).length;
+  const destinations = leftOutCount ? `Managed tools · ${managed} (${leftOutCount} left out) ` : `All compatible tools · ${managed} `;
+  const copyWhere = to.length
+    ? (takes === 1 ? `copies to ${toolsPhrase(to, home.sync.managed)}` : `adds missing copies to ${toolsPhrase(to, home.sync.managed)}`)
+    : home.sync.managed.length === 1 ? 'no other tools to copy to yet' : 'no tool copies will be written now';
+  const copyAfter = choosing === 1 ? 'copy choice opens after' : 'copy choices open after';
+  const remainder = !excluded ? ''
+    : home.syncOn && choosing === excluded
+      ? `; ${choosing} ${choosing === 1 ? 'waits' : 'wait'} for a copy choice (opens after)`
+      : home.syncOn && choosing
+        ? `; ${excluded} ${excluded === 1 ? 'stays' : 'stay'} as is (${copyAfter})`
+        : `; ${excluded} ${excluded === 1 ? 'stays' : 'stay'} untouched`;
+  const nowText = !found
+    ? 'Nothing new in your tools; turning auto-add on changes nothing now.'
+    : !takes
+      ? `0 of ${found} ready to add; nothing is added now${home.syncOn && choosing ? ` (${copyAfter})` : ''}.`
+      : !home.syncOn
+        ? `${takes} of ${found} ready to add (${takes === 1 ? 'waits' : 'wait'} until sync runs)${remainder}.`
+        : `${takes} of ${found} ready to add now (${copyWhere})${remainder}.`;
+  const futureText = home.syncOn
+    ? `Turns on ‘${autoAddName}’: items are added as they become ready, including in tools you add later (differing copies wait for your choice).`
+    : `Turns on ‘${autoAddName}’: each Sync once adds any ready items then, and turning on Automatic sync adds items as they become ready, including in tools you add later (differing copies wait for your choice).`;
+  const waits = stoppedKinds.length ? `Found ${andList(stoppedKinds.map(kind => kindNouns[kind].many))} wait until their record can be used.` : '';
   // While the question is shown, its breakdown owns the differing count and Choose copies (suppressed while #walkthrough is open).
   const walkOpen = !!(walking() && walk.home === home.home && walkingAt());
   const differing: Child[] = [`${choosing} ${choosing === 1 ? 'needs' : 'need'} a copy choice`,
     ...(walkOpen ? [] : [' ', button({ variant: 'link', size: 'micro', label: choosing === 1 ? 'Choose copy' : 'Choose copies', id: 'setup-choose', onclick: openWalkthrough })])];
-  const sharedNames = held.reduce((count, kind) => {
-    const pluginRows = pageRows(home, kind).rows, partKind = partOfPage[kind];
-    if (!pluginRows.length) return count;
-    const foundFacts = kindSource(home, kind).facts.filter(fact => fact.takeInAnswers);
-    return count + foundFacts.filter(fact => pluginRows.some(row => samePart(row, { kind: partKind, name: fact.name || fact.key }))).length;
-  }, 0);
-  const parts: Child[][] = found ? [
-    [takes ? `${takes} of ${found} ready to add` : `${plural(found, 'item')} found`],
-    ...(fromPlugins ? [[`${fromPlugins} only from plugins`]] : []),
+  // Match the expanded review fold's priority order: copy choices, on hold, left as is, then plugin-only items.
+  const parts: Child[][] = excluded ? [
     ...(choosing ? [differing] : []),
-    ...(onHold ? [[`${onHold} on hold`]] : []),
-    ...(left ? [[`${left} left as is`]] : []),
+    ...(onHold.length ? [[`${onHold.length} on hold`]] : []),
+    ...(left.length ? [[`${left.length} left as is (${leftReasonSummary(leftByReason)})`]] : []),
+    ...(fromPlugins.length ? [[`${fromPlugins.length} only from plugins`]] : []),
   ] : [];
   const breakdown = parts.flatMap((part, at) => (at ? [' · ', ...part] : part));
+  const itemsFold = found ? fold({
+    id: 'setup-items-fold', toggleId: 'setup-items-toggle', label: `Review ${plural(found, 'item')}`, open: detailFold.open,
+    bodyClass: 'setup-items-list',
+    onToggle: open => {
+      detailFold.open = open;
+      if (!open) setupFile?.closeOpen();
+      rerender();
+    },
+  }, ...(detailFold.open ? reviewGroups(home, summary, setupFile) : [])) : null;
+  if (itemsFold) itemsFold.classList.add('setup-items-fold');
+  const immediate = home.syncOn && takes > 0;
+  const yesLabel = !takes
+    ? 'Automatically add items later'
+    : !home.syncOn
+      ? autoAddName
+      : `Add ${takes} now and items later`;
+  const choiceTail = home.syncOn && choosing ? (choosing === 1 ? ' Then opens a copy choice for 1 differing item.' : ` Then opens copy choices for ${choosing} differing items.`) : '';
+  const yesTitle = !takes
+    ? !home.syncOn
+      ? `Adds nothing now. Turns on ‘${autoAddName}’: each Sync once adds any ready items then, and turning on Automatic sync adds items as they become ready, including in tools you add later. You can undo it.`
+      : `Adds nothing now. Turns on ‘${autoAddName}’ for items that become ready later, including in tools you add later.${choiceTail} You can undo it.`
+    : !home.syncOn
+      ? `Turns on ‘${autoAddName}’. Nothing is added until you turn on Automatic sync or press Sync once. You can undo it.`
+      : `Adds ${plural(takes, 'ready item')} now and turns on ‘${autoAddName}’ for items that become ready later, including in tools you add later.${choiceTail} You can undo it.`;
   const no = `Leaves it off: ${anyOn(home) ? 'what is on stays on, and ' : ''}each found item waits in the Library for Add.`;
-  return h('section.setup-question', { id: 'setup-question', 'aria-labelledby': 'setup-question-title', 'data-info-block': true },
-    h('h2.setup-title', {}, h('span', { id: 'setup-question-title' }, ask), ' ', infoMark('setup-question-info', autoAddName, yesInfo(takes, choosing > 0, sharedNames))),
-    h('p.setup-destinations', { id: 'setup-destinations' }, `All compatible tools · ${managed} `,
+  return h('section.setup-question', { id: 'setup-question', 'aria-labelledby': 'setup-question-title' },
+    h('h2.setup-title', { 'data-info-block': true }, h('span', { id: 'setup-question-title' }, ask), ' ', infoMark('setup-question-info', autoAddName, yesInfo(takes, choosing > 0, sharedNames))),
+    h('p.setup-destinations', { id: 'setup-destinations' }, destinations,
       button({ variant: 'link', size: 'small', label: 'Manage tools', id: 'setup-manage', onclick: () => showPage('harnesses') })),
-    h('p.setup-explanation', { id: 'setup-shared' }, 'Shared instructions and plugins you turn on also default to all compatible tools. Existing exceptions stay in place.'),
-    explanation ? h('p.setup-explanation', { id: 'setup-explanation' }, explanation) : null,
-    breakdown.length ? h('p.setup-breakdown', { id: 'setup-breakdown' }, ...breakdown) : null,
-    waits ? h('p.setup-text', {}, waits) : null,
+    h('p.setup-shared', { id: 'setup-shared' }, 'Shared instructions and plugins you turn on also default to all compatible managed tools, keeping existing exceptions. Tools you add later join automatically unless left out.'),
+    h('dl.setup-effects', {},
+      h('div.setup-effect', {},
+        h('dt.setup-effect-label', {}, 'Now'),
+        h('dd.setup-effect-body', {},
+          h('p.setup-now-text', { id: 'setup-now' }, nowText),
+          breakdown.length ? h('p.setup-breakdown', { id: 'setup-breakdown' }, ...breakdown) : null,
+          waits ? h('p.setup-text', {}, waits) : null)),
+      h('div.setup-effect', {},
+        h('dt.setup-effect-label', {}, 'Later'),
+        h('dd.setup-effect-body', {},
+          h('p.setup-future-text', { id: 'setup-future' }, futureText)))),
     h('div.setup-actions', {},
-      button({ variant: 'primary', label: home.syncOn ? 'Start syncing all' : autoAddName, id: 'setup-yes', disabled: acting(), onclick: () => void switchSyncEverything(true, true) }),
+      button({ variant: immediate ? 'primary' : 'outline', label: yesLabel, id: 'setup-yes', disabled: acting(), attrs: { title: yesTitle, 'aria-description': yesTitle },
+        onclick: () => void switchSyncEverything(true, true) }),
       button({ variant: 'outline', label: 'I’ll add items myself', id: 'setup-no', disabled: acting(), attrs: { title: no, 'aria-description': no },
         onclick: () => void leaveOff() }),
-      h('span.setup-undo', { id: 'setup-undo-note' }, 'Includes new items and tools. You can undo this.')));
+      h('span.setup-undo', { id: 'setup-undo-note' }, 'You can undo this.')),
+    itemsFold);
 }
 
 /** A home that waits for Resume: Resume comes first (any click resumes, as on the item lists), and the question after it. */
@@ -115,7 +220,7 @@ const resumeFirst = (reason: string) => h('p.overview-line', { id: 'setup-resume
  */
 const hasPersonalFound = (home: HomeView) => heldKinds(home).some(kind => {
   const { facts, library } = kindSource(home, kind);
-  return facts.some(fact => !inLibrary(library[fact.key]));
+  return facts.some(fact => !inLibrary(Object.hasOwn(library, fact.key) ? library[fact.key] : undefined));
 });
 
 /** Opens the Library at a kind's (or All's) Found section and moves focus there; used by first setup's band and the Overview's kind cards. */
@@ -308,7 +413,8 @@ function stillWaiting(home: HomeView): string {
   if (!waiting.length) {
     const allChosen = walk.passed.length > 0 && walk.passed.every(id => {
       const at = id.indexOf(':');
-      return !!inLibrary(home[id.slice(0, at) as PageKind].library[id.slice(at + 1)]);
+      const lib = home[id.slice(0, at) as PageKind].library, key = id.slice(at + 1);
+      return !!inLibrary(Object.hasOwn(lib, key) ? lib[key] : undefined);
     });
     return allChosen ? 'Every item has a copy chosen.' : 'No found item waits for a choice of copy now.';
   }

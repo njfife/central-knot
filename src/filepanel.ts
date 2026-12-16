@@ -96,9 +96,9 @@ const fileTargetId = (target: FileTarget) => (isCatalogHit(target) ? target.hit.
 const fileTargetName = (target: FileTarget) => (isCatalogHit(target) ? target.hit.item!.name : isKept(target) || isLeftOut(target) || isRepo(target) || isLook(target) || isIssue(target) || isPluginRow(target) ? target.name : target.name ?? target.key);
 /** An agent's or a server's current version as Central Knot holds it (storedOf): an agent's parts Read shows (readDefinition), a server's stored file. */
 const DEFINITION = 'Central Knot’s definition';
-/** Whether a library skill on a non-storedOnly place has a tool copy that differs from its stored version. */
-const liveDiffers = (t: FilePlace, target?: FileTarget): target is ItemRow => !t.storedOnly && target?.kind === 'skills'
-  && !!inLibrary(itemOf(target)) && (!!target.edited?.length || Object.values(target.hashes ?? {}).some(hash => !!hash && hash !== inLibrary(itemOf(target))!.hash));
+/** Whether a library skill on a non-storedOnly place has a copy (its own, a link's or the shared one) that differs from its stored version. */
+const liveDiffers = (t: FilePlace, target?: FileTarget): target is ItemRow => !t.storedOnly && target?.kind === 'skills' && !!inLibrary(itemOf(target))
+  && (!!target.edited?.length || [...Object.values(target.hashes ?? {}), ...Object.values(target.folderHashes ?? {})].some(hash => !!hash && hash !== inLibrary(itemOf(target))!.hash));
 /**
  * The version in Central Knot whose stored text a target's panel offers, by kind: a library skill's current version (alone
  * when every copy matches, or last after its differing copies: fileCopies; with the path of a tool's copy that holds it, where

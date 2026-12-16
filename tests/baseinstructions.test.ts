@@ -600,3 +600,136 @@ test('Undo does not follow a redirected link even to a file with byte-identical 
   assert.deepEqual(result.left, [{ tool: 'claude-cli', why: 'edited' }]);
   assert.equal(await readFile(elsewhere, 'utf8'), identical);
 });
+
+test('Adopting local instructions after a base already exists replaces the shared block once (including symlinked files) and Undo restores exact bytes', async t => {
+  const box = await sandbox();
+  t.after(box.cleanup);
+  const claude = box.file('.claude/CLAUDE.md'), codex = box.file('.codex/AGENTS.md'), copilot = box.file('.copilot/copilot-instructions.md');
+  await writeFile(claude, 'Claude local rule.\n');
+  await writeFile(codex, 'Codex only.\n');
+  await box.set('Initial shared.\n', ['claude-cli', 'codex-cli']);
+  const claudeBefore = await readFile(claude, 'utf8');
+  const codexBefore = await readFile(codex, 'utf8');
+  assert.equal(splitBase(claudeBefore).own, 'Claude local rule.\n');
+  assert.equal(splitBase(claudeBefore).copy, 'Initial shared.\n');
+
+  // Revisit: adopt Claude's local instructions to replace the existing base without duplicating generated blocks.
+  const replaced = await box.set('Claude local rule.\n', ['claude-cli', 'codex-cli'], { adopt: 'claude-cli' });
+  assert.deepEqual(replaced.left, []);
+  const claudeAfter = await readFile(claude, 'utf8');
+  const codexAfter = await readFile(codex, 'utf8');
+  assert.equal((claudeAfter.match(/<!-- Central Knot base instructions: start/g) ?? []).length, 1, 'exactly one generated block in CLAUDE.md');
+  assert.deepEqual(splitBase(claudeAfter), { own: '', copy: 'Claude local rule.\n' });
+  assert.deepEqual(splitBase(codexAfter), { own: 'Codex only.\n', copy: 'Claude local rule.\n' });
+  assert.equal((codexAfter.match(/<!-- Central Knot base instructions: start/g) ?? []).length, 1, 'exactly one generated block in AGENTS.md');
+  await assert.rejects(stat(copilot), 'excluded tool stays untouched');
+  const versions = (await baseView(box.context)).versions.map(v => v.firstLine);
+  assert.ok(versions.includes('Initial shared.'), 'previous base stays in Earlier versions');
+
+  // Undo restores every file and base.md byte for byte.
+  const undone = await undoBase(box.context, await box.snapshots(), replaced.undo!);
+  assert.deepEqual(undone.left, []);
+  assert.equal(await readFile(claude, 'utf8'), claudeBefore);
+  assert.equal(await readFile(codex, 'utf8'), codexBefore);
+  assert.equal((await baseView(box.context)).text, 'Initial shared.\n');
+
+  // Multiple tools reading one symlinked file with an existing shared block + local lines: adopt writes once with one block.
+  await rm(codex);
+  await symlink(claude, codex);
+  await box.set('Existing shared.\n', ['claude-cli', 'codex-cli']);
+  const linkedBefore = await readFile(claude, 'utf8');
+  assert.equal(splitBase(linkedBefore).own, 'Claude local rule.\n');
+  const linkedReplaced = await box.set('Claude local rule.\n', ['claude-cli', 'codex-cli'], { adopt: 'claude-cli' });
+  assert.deepEqual([linkedReplaced.written.length, linkedReplaced.left], [1, []]);
+  const linkedAfter = await readFile(claude, 'utf8');
+  assert.equal((linkedAfter.match(/<!-- Central Knot base instructions: start/g) ?? []).length, 1, 'symlinked multi-tool file keeps one generated block');
+  assert.deepEqual(splitBase(linkedAfter), { own: '', copy: 'Claude local rule.\n' });
+  await undoBase(box.context, await box.snapshots(), linkedReplaced.undo!);
+  assert.equal(await readFile(claude, 'utf8'), linkedBefore);
+
+  // Excluded plain source file included in `seen`: editing or deleting it right before Save stops applyBase without writing.
+  await rm(codex);
+  await writeFile(claude, 'Plain Claude source.\n');
+  await writeFile(codex, 'Codex only.\n');
+  await box.set('Restricted shared.\n', ['codex-cli'], { all: false });
+  const snapshots = await box.snapshots();
+  const baseBefore = await baseView(box.context);
+  const filesNow = await instructionsView(box.context, snapshots);
+  const seen = Object.fromEntries(filesNow.filter(f => f.tool === 'codex-cli' || f.tool === 'claude-cli')
+    .map(f => [f.tool, { path: f.path, hash: f.hash, ...(f.location ? { location: f.location } : {}) }]));
+  await writeFile(claude, 'Plain Claude source.\nEdited outside.\n');
+  const stoppedEdit = await applyBase(box.context, snapshots, {
+    text: 'Plain Claude source.\n', all: false, tools: ['codex-cli'], expected: baseBefore.hash, revision: baseBefore.revision, seen, adopt: 'claude-cli',
+  });
+  assert.ok(stoppedEdit.stopped && stoppedEdit.changed, 'excluded source edit stops Save via seen');
+  assert.equal((await baseView(box.context)).text, 'Restricted shared.\n');
+  await rm(claude);
+  const stoppedDelete = await applyBase(box.context, snapshots, {
+    text: 'Plain Claude source.\n', all: false, tools: ['codex-cli'], expected: baseBefore.hash, revision: baseBefore.revision, seen, adopt: 'claude-cli',
+  });
+  assert.ok(stoppedDelete.stopped && stoppedDelete.changed, 'excluded source deletion stops Save via seen');
+  // Unchanged excluded plain source allows Save to update only Codex and leaves CLAUDE.md untouched.
+  await writeFile(claude, 'Plain Claude source.\n');
+  const freshFiles = await instructionsView(box.context, snapshots);
+  const freshSeen = Object.fromEntries(freshFiles.filter(f => f.tool === 'codex-cli' || f.tool === 'claude-cli')
+    .map(f => [f.tool, { path: f.path, hash: f.hash, ...(f.location ? { location: f.location } : {}) }]));
+  const restrictedSaved = await applyBase(box.context, snapshots, {
+    text: 'Plain Claude source.\n', all: false, tools: ['codex-cli'], expected: baseBefore.hash, revision: baseBefore.revision, seen: freshSeen, adopt: 'claude-cli',
+  });
+  assert.equal(restrictedSaved.stopped, undefined);
+  assert.deepEqual(restrictedSaved.written.map(w => w.tool), ['codex-cli']);
+  assert.equal(await readFile(claude, 'utf8'), 'Plain Claude source.\n', 'excluded plain source file stays untouched');
+
+  // Failed adoption write (read-only .claude folder) followed by writable folder + automatic catch-up must never duplicate instructions.
+  await writeFile(claude, 'Adopt me once.\n');
+  await writeFile(codex, 'Codex only.\n');
+  await box.set('Before failed adopt.\n', ['claude-cli', 'codex-cli']);
+  const claudeBeforeFail = await readFile(claude, 'utf8');
+  const claudeDir = join(box.home, '.claude');
+  await withLock(claudeDir, 'dir-readonly', async () => {
+    const failed = await box.set('Adopt me once.\n', ['claude-cli', 'codex-cli'], { adopt: 'claude-cli' });
+    assert.deepEqual(failed.left, [{ tool: 'claude-cli', why: 'failed' }]);
+    assert.equal(await readFile(claude, 'utf8'), claudeBeforeFail);
+  });
+  const passAfterRevisit = await instructionPass(box.context, await box.snapshots(), true, () => false);
+  assert.equal(passAfterRevisit.status, undefined, 'automatic catch-up does not overwrite or compare a failed adoption source');
+  assert.equal(await readFile(claude, 'utf8'), claudeBeforeFail, 'failed revisit adoption never duplicates lines on catch-up');
+  // Explicit retry of adopt once writable moves local text cleanly into one shared block.
+  const retryRevisit = await box.set('Adopt me once.\n', ['claude-cli', 'codex-cli'], { adopt: 'claude-cli' });
+  assert.deepEqual(retryRevisit.left, []);
+  assert.deepEqual(splitBase(await readFile(claude, 'utf8')), { own: '', copy: 'Adopt me once.\n' });
+  assert.equal(((await readFile(claude, 'utf8')).match(/<!-- Central Knot base instructions: start/g) ?? []).length, 1);
+
+  // Initial adoption failure (no existing base block in CLAUDE.md) also protects CLAUDE.md from catch-up duplication.
+  const box2 = await sandbox();
+  t.after(box2.cleanup);
+  const claude2 = box2.file('.claude/CLAUDE.md'), codex2 = box2.file('.codex/AGENTS.md');
+  await writeFile(claude2, 'Initial adopt once.\n');
+  await writeFile(codex2, 'Codex2 only.\n');
+  await withLock(join(box2.home, '.claude'), 'dir-readonly', async () => {
+    const failedInit = await box2.set('Initial adopt once.\n', ['claude-cli', 'codex-cli'], { all: true, adopt: 'claude-cli' });
+    assert.deepEqual(failedInit.left, [{ tool: 'claude-cli', why: 'failed' }]);
+  });
+  const passAfterInit = await instructionPass(box2.context, await box2.snapshots(), true, () => false);
+  assert.equal(passAfterInit.status, undefined);
+  assert.equal(await readFile(claude2, 'utf8'), 'Initial adopt once.\n', 'failed initial adoption never duplicates lines on catch-up');
+  const retryInit = await box2.set('Initial adopt once.\n', ['claude-cli', 'codex-cli'], { all: true, adopt: 'claude-cli' });
+  assert.deepEqual(retryInit.left, []);
+  assert.deepEqual(splitBase(await readFile(claude2, 'utf8')), { own: '', copy: 'Initial adopt once.\n' });
+});
+
+test('adoptSourceProblem excludes missing, empty, base-only, leftPlain, blocked, edited and broken-marker files while allowing clean files with local text', async () => {
+  const { adoptSourceProblem } = await import('../src/basetext.ts');
+  assert.equal(adoptSourceProblem(undefined), 'missing');
+  assert.equal(adoptSourceProblem({ exists: false, text: '', base: undefined }), 'missing');
+  assert.equal(adoptSourceProblem({ exists: false, text: '', blocked: 'Unreadable', base: undefined }), 'blocked');
+  assert.equal(adoptSourceProblem({ exists: true, text: '   \n', base: undefined }), 'empty');
+  assert.equal(adoptSourceProblem({ exists: true, text: 'Local.\n', blocked: 'Unreadable' }), 'blocked');
+  assert.equal(adoptSourceProblem({ exists: true, text: withBase('', 'Shared.\n'), base: { chosen: true, state: 'same', own: '', copy: 'Shared.\n' } }), 'empty');
+  assert.equal(adoptSourceProblem({ exists: true, text: 'Shared.\n', base: { chosen: false, state: 'missing', own: 'Shared.\n', copy: undefined, leftPlain: true } }), 'empty');
+  assert.equal(adoptSourceProblem({ exists: true, text: withBase('Local.\n', 'Edited.\n'), base: { chosen: true, state: 'edited', own: 'Local.\n', copy: 'Edited.\n' } }), 'edited');
+  assert.equal(adoptSourceProblem({ exists: true, text: 'Local.\n<!-- Central Knot base instructions: end -->\n', base: undefined }), 'edited');
+  assert.equal(adoptSourceProblem({ exists: true, text: 'Local.\n', base: undefined }), undefined);
+  assert.equal(adoptSourceProblem({ exists: true, text: withBase('Local.\n', 'Shared.\n'), base: { chosen: true, state: 'same', own: 'Local.\n', copy: 'Shared.\n' } }), undefined);
+  assert.equal(adoptSourceProblem({ exists: true, text: withBase('Local.\n', 'Older.\n'), base: { chosen: true, state: 'older', issue: 'restored', own: 'Local.\n', copy: 'Older.\n' } }), undefined);
+});

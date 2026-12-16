@@ -73,8 +73,9 @@
 // each take-in by its own Undo above (takeInHeld says why one is not offered). After them, Settings' added lines and the notices
 // card's taken-in notices (stillAdded, addedUndo) and batch Undo of rule additions or bulk copy choices, with its Restore (undoesAddition, restoresAddition, canUndoBatch, choiceUndoWords, undoneAddedWords).
 // One entry is not here: a Pull that changed only Claude Code's own settings of an agent (`settingsFile`) keeps its own Undo
-// (gitrepo.ts undoSettingsChange), since no version tells such a change apart. A copy taken over (skills.ts takeOver,
-// `took-over`) has no action.
+// (gitrepo.ts undoSettingsChange), since no version tells such a change apart. A copy taken over (skilltakeover.ts takeOver,
+// `took-over` with `takenOver`) offers Undo while the skill is as it left it (takeOverHeld, which skilltakeover.ts undoTakeOver
+// asks too before it checks the folders); that Undo's entry (`take-over-undo`) and one from before it was undoable offer none.
 // To add an entry or an action: its kind (or its `cause`) in types.ts HistoryEvent, its sentence in librarySentence, its row
 // in libraryAction, the entry librarypass.ts logItem makes for it, and its case in historypage.ts describe.
 import type { IconName } from './icons.ts';
@@ -261,8 +262,17 @@ export function librarySentence(
       if (event.tookOver) return undefined;
       const [copy] = event.losers;
       if (!copy) return undefined;
-      const what = copy.linkTo !== undefined ? `the link in ${toolName(copy.tool)}’s skills folder (to ${copy.linkTo})` : `the copy at ${copy.path}`;
-      return { glyph: 'arrow-right-left', text: `Took over ${what}: ${toolName(copy.tool)} has Central Knot’s copy now, and what that copy held is a version. This has no Undo.` };
+      // One without `takenOver` is from before a take-over could be undone: said as it was then.
+      if (!event.takenOver && event.cause !== 'take-over-undo') {
+        const was = copy.linkTo !== undefined ? `the link in ${toolName(copy.tool)}’s skills folder (to ${copy.linkTo})` : `the copy at ${copy.path}`;
+        return { glyph: 'arrow-right-left', text: `Took over ${was}: ${toolName(copy.tool)} has Central Knot’s copy now, and what that copy held is a version. This has no Undo.` };
+      }
+      const shared = !!event.takenOver?.shared;
+      const what = !shared ? `the link in ${toolName(copy.tool)}’s skills folder (to ${copy.linkTo})` : `the ${copy.linkTo !== undefined ? 'link' : 'folder'} at ${copy.path}`;
+      if (event.cause === 'take-over-undo') return { glyph: 'undo-2', text: `Put back ${what}, as it was before it was taken over; Central Knot’s copies it had put in its place were taken out.` };
+      const given = event.takenOver!.tools.map(each => each.tool), kept = shared && copy.linkTo === undefined ? '; the folder is kept as it was, for Undo' : '';
+      const has = given.length ? `: ${formatTools(given, homeTools)} ${given.length === 1 ? 'has' : 'have'} Central Knot’s copy now` : '';
+      return { glyph: 'arrow-right-left', text: `Took over ${what}${has}${kept}. What it held is a version.` };
     }
     case 'kept-edit': {
       // One with a `winner` is from before the library (an edit kept over a deletion): the general sentence says it.
@@ -303,6 +313,24 @@ const tookIn = (event: HistoryEvent) => event.kind === 'chosen' || (event.kind =
  */
 export const isClearedSwitch = (event: HistoryEvent) =>
   event.kind === 'switched' && event.cause !== 'switch' && !!event.switched?.length && event.switched.every(entry => !entry.disabled);
+
+/**
+ * Why a take-over's Undo isn't offered now, judged on the skill alone (the folders are skilltakeover.ts undoTakeOver's to check):
+ * it isn't in Central Knot, or is Off, or its version changed since, or a tool holds a change no pass has taken in, or a tool it
+ * gave a copy to or took a link from isn't managed, or the skill is kept out of a tool it gave a copy to.
+ */
+export function takeOverHeld(event: HistoryEvent, item: LibraryItem | undefined, now: ItemNow): string | undefined {
+  const record = event.takenOver;
+  if (!record || event.cause === 'take-over-undo') return 'It has no Undo.';
+  if (!item || item.deleted) return 'It isn’t in Central Knot now.';
+  if (!item.on) return 'It is off now: turn it on first.';
+  if (item.hash !== record.placed) return 'Its current version changed since it was taken over.';
+  if (now.pending.length) return `${andList(now.pending.map(toolName))} ${now.pending.length === 1 ? 'holds' : 'hold'} a change no pass has taken in yet: click Refresh first.`;
+  const away = [...new Set([...record.tools, ...record.links].map(each => each.tool))].filter(tool => !now.managed.includes(tool));
+  if (away.length) return `${andList(away.map(toolName))} ${away.length === 1 ? 'isn’t' : 'aren’t'} managed here now.`;
+  const out = record.tools.map(each => each.tool).filter(tool => item.except.includes(tool));
+  return out.length ? `It is kept out of ${andList(out.map(toolName))} now.` : undefined;
+}
 
 /** An entry's action: the button's words, what it does (said before the click), and the click it sends. */
 export interface EntryAction { label: string; help: string; change: Change }
@@ -345,6 +373,12 @@ export function libraryAction(event: HistoryEvent, item: LibraryItem | undefined
   // Offered while one of those tools still loads it (`loads`, the row's: each tool's own switch now; unknown, it is offered).
   const stillCleared = !loads || event.switched?.some(entry => !loads[entry.tool]?.switchedOff);
   if (isClearedSwitch(event) && stillCleared) return { label: 'Undo', help: `Turn ${name} off again in ${andList(event.switched!.map(entry => toolName(entry.tool)))}’s own settings`, change: now };
+  // A copy taken over: its Undo puts back what it moved (skilltakeover.ts undoTakeOver does it, not a Change).
+  if (event.kind === 'took-over' && !takeOverHeld(event, item, itemNow)) {
+    const record = event.takenOver!, from = record.shared ? 'the shared skills folder' : `${toolName(record.links[0]!.tool)}’s skills folder`;
+    const out = record.tools.length ? ` and take Central Knot’s copy out of ${andList(record.tools.map(each => toolName(each.tool)))}` : '';
+    return { label: 'Undo', help: `Put ${name}’s ${record.shared && record.shared.linkTo === undefined ? 'folder' : 'link'} back in ${from}${out}, as before`, change: now };
+  }
   // A found item taken in (by a click on Add, or by Add found items automatically), while it is still as that left it: its Undo takes it
   // out again (found once more, a tombstone the rule leaves for good), each tool it was found in keeping its own copy.
   // Once it is not (takeInHeld), an `on` one offers a plain Turn it off, which gives no copy back, and a `chosen` one nothing.

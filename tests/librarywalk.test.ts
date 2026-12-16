@@ -70,7 +70,8 @@ import { asItIs, asksWhichCopy, harnessIs, placeOf, rowClicks } from '../src/lib
 import { DAY_MS } from '../src/model.ts';
 import { readRecord, readTree, saveRecord, type ShareContext } from '../src/share.ts';
 import type { LibraryItem } from '../src/library.ts';
-import { applySkills, clearSwitch, skillKind, takeOver } from '../src/skills.ts';
+import { applySkills, clearSwitch, skillKind } from '../src/skills.ts';
+import { takeOver } from '../src/skilltakeover.ts';
 import { isDisabled, readSwitchFile, setDisabled } from '../src/skillswitch.ts';
 import { chooseTools } from '../src/toolchoice.ts';
 import type { Change, HarnessId, HistoryDays, HistoryEvent, PassResult, SourceResult } from '../src/types.ts';

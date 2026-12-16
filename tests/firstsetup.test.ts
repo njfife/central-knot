@@ -16,10 +16,11 @@ import { readHistory, replaceHistory } from '../src/history.ts';
 import { entriesNow, everythingAction, everythingDone, everythingPlan, everythingSentence, libraryAction } from '../src/historyactions.ts';
 import { rowClicks } from '../src/libraryrow.ts';
 import { applyServers, restoreServer, serversView } from '../src/servers.ts';
-import { asksNow, latestDone, takenOutEarlier, waitingForChoice, walkPlace, whatYesDoes, type Waiting } from '../src/setupcounts.ts';
+import { asksNow, latestDone, setupSummary, takenOutEarlier, waitingForChoice, walkPlace, whatYesDoes, type Waiting } from '../src/setupcounts.ts';
 import { newRecord, readRecord, remember, saveRecord, syncGate, writeAccess, type ShareContext } from '../src/share.ts';
 import { partsRecordPath } from '../src/partsmigrate.ts';
-import { applySkills, restoreSkill, skillKind, skillsView, takeOver } from '../src/skills.ts';
+import { applySkills, restoreSkill, skillKind, skillsView } from '../src/skills.ts';
+import { takeOver } from '../src/skilltakeover.ts';
 import { restoreAll } from '../src/librarypass.ts';
 import { chooseTools } from '../src/toolchoice.ts';
 import { inUse, liveItems } from '../src/profileplan.ts';
@@ -1258,4 +1259,119 @@ test('Aggregate switch-off Undo records exact take-in location: rejects route sw
     assert.equal((await skillsView(box3.context, ocManaged)).library.notes.deleted, undefined);
     assert.equal(await readFile(join(box3.home, skillRoot['codex-cli'], 'notes/SKILL.md'), 'utf8'), skill('notes', 'Edited OpenCode linked original.'));
   } finally { await box3.cleanup(); }
+});
+
+test('setupSummary partitions 0 of 38, mixed counts with multiple left-as-is reasons, stopped kinds and first use without counting source Off library items', async () => {
+  const box = await sandbox();
+  try {
+    // 1) 0 of 38 on real files: 32 plugin-only skills, 3 differing skills, 3 switched-off skills.
+    for (const name of ['check-notes', 'draft-summary', 'sort-inbox']) {
+      await putSkill(box, skillRoot['claude-cli'], name, 'Claude copy.', 1_000_000);
+      await putSkill(box, skillRoot['codex-cli'], name, 'Codex copy.', 5_000_000);
+    }
+    let codexToml = '[plugins."writing-kit@sample-codex"]\nenabled = true\n';
+    for (let i = 1; i <= 3; i++) {
+      const name = `paused-${i}`;
+      await putSkill(box, skillRoot['codex-cli'], name, 'Disabled copy.', 2_000_000);
+      codexToml += `\n[[skills.config]]\nname = "${name}"\nenabled = false\n`;
+    }
+    await writeFile(join(box.home, '.codex/config.toml'), codexToml);
+    const pluginItems = [{
+      tool: 'codex-cli' as HarnessId,
+      plugin: 'writing-kit',
+      marketName: 'sample-codex',
+      items: Array.from({ length: 32 }, (_, i) => ({ kind: 'skill' as const, name: `kit-${i + 1}` })),
+    }];
+    const zeroView = { ...(await homeView(box)), pluginItems } as unknown as HomeView;
+    const zeroSum = setupSummary(zeroView);
+    assert.deepEqual([zeroSum.found, zeroSum.ready.length, zeroSum.choosing.length, zeroSum.fromPlugins.length, zeroSum.onHold.length, zeroSum.left.length],
+      [38, 0, 3, 32, 0, 3]);
+    assert.deepEqual(zeroSum.leftByReason, [{ reason: 'switched-off', count: 3 }]);
+    assert.equal(zeroSum.ready.length, whatYesDoes(zeroView).takes);
+    // Turning the rule on in this 0-of-38 home changes zero tool files now.
+    const beforeZero = await filesIn(box);
+    await setSyncEverything(box.context, true, true);
+    await background(box);
+    assert.deepEqual(await filesIn(box), beforeZero);
+
+    // 2) Mixed counts + multiple left reasons (deleted + switched-off) + stopped kind + Off source library item excluded.
+    const mixedBox = await sandbox();
+    try {
+      await putSkill(mixedBox, skillRoot['claude-cli'], 'ready-a', 'Ready A.');
+      await putSkill(mixedBox, skillRoot['claude-cli'], 'ready-b', 'Ready B.');
+      await putSkill(mixedBox, skillRoot['claude-cli'], 'clash', 'Claude clash.', 1_000_000);
+      await putSkill(mixedBox, skillRoot['codex-cli'], 'clash', 'Codex clash.', 5_000_000);
+      await putSkill(mixedBox, skillRoot['codex-cli'], 'paused', 'Paused copy.');
+      await writeFile(join(mixedBox.home, '.codex/config.toml'), '[[skills.config]]\nname = "paused"\nenabled = false\n');
+      // Create and delete `removed-one` so a tombstone exists while a tool still has a copy.
+      await putSkill(mixedBox, skillRoot['claude-cli'], 'removed-one', 'Removed.');
+      await applySkills(mixedBox.context, tools, [rowClicks.on(pageRow(rowOf(await skillsView(mixedBox.context, tools), 'removed-one')), undefined)]);
+      const withRemoved = await skillsView(mixedBox.context, tools);
+      await applySkills(mixedBox.context, tools, [rowClicks.remove(pageRow(rowOf(withRemoved, 'removed-one')), withRemoved.library['removed-one'])]);
+      await putSkill(mixedBox, skillRoot['claude-cli'], 'removed-one', 'Removed.');
+      // Create a found agent in a stopped kind.
+      await writeFile(join(mixedBox.home, '.claude/agents/scout.md'), '---\nname: scout\ndescription: Scout.\n---\nScout.\n');
+      const mixedView = { ...(await homeView(mixedBox)), pluginItems: [{ ...pluginItems[0]!, items: pluginItems[0]!.items.slice(0, 2) }] } as unknown as HomeView;
+      mixedView.agents = { ...mixedView.agents, gate: { state: 'stopped', reason: 'The agents record is damaged.' } };
+      // Inject an Off source library item (with stray takeInAnswers to prove the live-library guard).
+      mixedView.skills.library['from-source'] = { key: 'from-source', name: 'from-source', on: false, except: [], applied: {}, own: {}, hash: 'h-src', versions: [], source: 'src-1', seen: 'h-src' };
+      mixedView.skills.items.push({ key: 'from-source', name: 'from-source', description: '', on: false, copies: {}, except: [], cannot: {}, edited: [],
+        fromSource: { link: 'https://example.test/skills' }, takeInAnswers: { click: { leave: 'no-copy' }, rule: { leave: 'no-copy' } } } as never);
+      const mixedSum = setupSummary(mixedView);
+      const bucketTotal = mixedSum.ready.length + mixedSum.choosing.length + mixedSum.fromPlugins.length + mixedSum.onHold.length + mixedSum.left.length;
+      const leftTotal = mixedSum.leftByReason.reduce((sum, entry) => sum + entry.count, 0);
+      assert.equal(mixedSum.found, bucketTotal);
+      assert.equal(mixedSum.left.length, leftTotal);
+      assert.deepEqual([mixedSum.found, mixedSum.ready.length, mixedSum.choosing.length, mixedSum.fromPlugins.length, mixedSum.onHold.length, mixedSum.left.length],
+        [8, 2, 1, 2, 1, 2]);
+      assert.deepEqual(mixedSum.stoppedKinds, ['agents']);
+      assert.deepEqual(mixedSum.leftByReason, [{ reason: 'deleted', count: 1 }, { reason: 'switched-off', count: 1 }]);
+      assert.equal(mixedSum.ready.length, whatYesDoes(mixedView).takes);
+      assert.equal([...mixedSum.ready, ...mixedSum.choosing, ...mixedSum.fromPlugins, ...mixedSum.onHold, ...mixedSum.left].some(item => item.key === 'from-source'), false);
+    } finally { await mixedBox.cleanup(); }
+
+    // 3) First use: empty tools beside an Off source library item -> 0 found.
+    const emptyBox = await sandbox();
+    try {
+      const emptyView = await homeView(emptyBox);
+      emptyView.skills.library['from-source'] = { key: 'from-source', name: 'from-source', on: false, except: [], applied: {}, own: {}, hash: 'h-src', versions: [], source: 'src-1', seen: 'h-src' };
+      emptyView.skills.items.push({ key: 'from-source', name: 'from-source', description: '', on: false, copies: {}, except: [], cannot: {}, edited: [],
+        fromSource: { link: 'https://example.test/skills' }, takeInAnswers: { click: { leave: 'no-copy' }, rule: { leave: 'no-copy' } } } as never);
+      const emptySum = setupSummary(emptyView);
+      assert.deepEqual([emptySum.found, emptySum.ready.length, emptySum.to.length, emptySum.choosing.length, emptySum.fromPlugins.length, emptySum.onHold.length, emptySum.left.length],
+        [0, 0, 0, 0, 0, 0, 0]);
+    } finally { await emptyBox.cleanup(); }
+
+    // 4) Unseen harness destination (unreadable Codex config beside readable Claude MCP server): ready count stays 1, unseen tool omitted from copy targets.
+    const unseenBox = await sandbox();
+    try {
+      await writeFile(join(unseenBox.home, '.claude.json'), JSON.stringify({ mcpServers: { docs: { command: 'npx', args: ['-y', '@example/docs'] } } }));
+      await writeFile(join(unseenBox.home, '.codex/config.toml'), '[mcp_servers.broken\n');
+      const unseenView = await homeView(unseenBox, ['claude-cli', 'codex-cli']);
+      const docsFact = unseenView.mcp.items.find(item => item.key === 'docs');
+      assert.ok(docsFact?.unseen?.['codex-cli'], 'unreadable Codex config marks codex-cli unseen on the found MCP server');
+      const unseenSum = setupSummary(unseenView);
+      assert.deepEqual([unseenSum.found, unseenSum.ready.length, unseenSum.to, unseenSum.ready[0]?.to], [1, 1, [], []]);
+      assert.deepEqual(whatYesDoes(unseenView), { takes: 1, to: [], choosing: 0 });
+      // Preview-only home (access.allowed === false) puts found items on hold without mislabeling healthy kinds as stopped.
+      const previewOnly = { ...unseenView, sync: { ...unseenView.sync, access: { allowed: false, reason: 'Preview only.' } } } as unknown as HomeView;
+      const previewSum = setupSummary(previewOnly);
+      assert.deepEqual([previewSum.ready.length, previewSum.onHold.length, previewSum.stoppedKinds], [0, 1, []]);
+    } finally { await unseenBox.cleanup(); }
+
+    // 5) Prototype-key item names (constructor, __proto__) on a structured-cloned view (as IPC returns) are never hidden as library items.
+    const protoBox = await sandbox();
+    try {
+      await putSkill(protoBox, skillRoot['claude-cli'], 'constructor', 'Constructor skill.');
+      await putSkill(protoBox, skillRoot['claude-cli'], '__proto__', 'Proto Claude.', 1_000_000);
+      await putSkill(protoBox, skillRoot['codex-cli'], '__proto__', 'Proto Codex.', 5_000_000);
+      await putSkill(protoBox, skillRoot['claude-cli'], 'normal', 'Normal skill.');
+      const cloned = structuredClone(await homeView(protoBox, ['claude-cli', 'codex-cli']));
+      const protoSum = setupSummary(cloned);
+      assert.deepEqual([protoSum.found, protoSum.ready.map(item => item.key), protoSum.choosing.map(item => item.key)],
+        [3, ['constructor', 'normal'], ['__proto__']]);
+      assert.deepEqual([whatYesDoes(cloned).takes, whatYesDoes(cloned).choosing, waitingForChoice(cloned).map(item => item.key)],
+        [2, 1, ['__proto__']]);
+    } finally { await protoBox.cleanup(); }
+  } finally { await box.cleanup(); }
 });

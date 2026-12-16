@@ -24,7 +24,7 @@ import { clockTimesApart, dayAndTime } from './model.ts';
 import { agentsKeptIn, takesPlugins } from './presence.ts';
 import { linkLabel, pluginOf } from './sourcelink.ts';
 import type { Change, HarnessId, ItemNotice, LibraryFacts, PluginItemNotice, TakenInNotice } from './types.ts';
-import { andList, andParts, byToolOrder, deletedIn, kindNouns, pageNames, readsIt, sentence, toolName, toolShortNames, toolsPhrase } from './words.ts';
+import { andList, andParts, byToolOrder, deletedIn, kindNouns, pageNames, readsIt, sentence, toolName, toolNames, toolShortNames, toolsPhrase } from './words.ts';
 
 /** One part of a sentence naming items (`sentences().takenInParts`): plain text, or an item's name with its index in `notice.items`. */
 export type SentencePart = string | { index: number; name: string };
@@ -132,6 +132,10 @@ export interface LibraryRow {
   /** Skills: for each tool, managed tools that read its skills folder and would load the skill from there (skills.ts readers). */
   readBy?: LibraryFacts['readBy'];
   loads?: LibraryFacts['loads']; alsoLoads?: LibraryFacts['alsoLoads']; takeOver?: LibraryFacts['takeOver'];
+  /** Skills: how each tool has it outside Central Knot's own folder, by where it is (types.ts SkillWay), which anotherWayWord names. */
+  way?: LibraryFacts['way'];
+  /** Tools with no copy of their own that have it through a plugin (types.ts LibraryFacts plugin). */
+  plugin?: LibraryFacts['plugin'];
   /** Harnesses whose own switch turns it off there (types.ts LibraryFacts switchedOff), said as offInOwnSettings says it. */
   switchedOff?: readonly string[];
   /** `pluginOn`: the tools with no copy of their own that have it on through an installed plugin (pluginrows.ts pluginOnIn): an Off item is still on there. */
@@ -383,6 +387,45 @@ export type SwitchDrawn = ReturnType<typeof switchDrawn>;
 /** A tool's own state in its word, where it stands in place of the switch (toolSwitch; `cannot` and `unseen` on a tool's tab: tabToolSwitch). */
 export const TOOL_STATE_WORDS = { 'switched-off': 'Switched off', 'another-way': 'Another way', 'own-copy': 'Own copy', cannot: 'Can’t take it', unseen: 'Can’t read' } as const;
 /**
+ * The word for how a tool has an item outside Central Knot's own folder, where its switch would stand, by where it is (the row's
+ * `way`, types.ts SkillWay; else the tool whose folder it reads, a copy Take over names, or a plugin): `Via <Tool>`, `Shared copy`
+ * (~/.agents/skills), `Via link`, `Via plugin`, `Linked folder` (its own skills folder a link or another's), `Other folder`.
+ * "Another way" only where nothing says which (an MCP server or an agent, whose rows carry none of these).
+ */
+export function anotherWayWord(row: Pick<LibraryRow, 'way' | 'readsFrom' | 'takeOver' | 'anotherWay' | 'plugin'> | undefined, tool: string, short = true): string {
+  const via = (from: HarnessId) => `Via ${(short ? toolShortNames : toolNames)[from]}`;
+  const way = row?.way?.[tool as HarnessId];
+  if (way) return way.kind === 'tool-folder' ? via(way.from) : WAY_WORDS[way.kind];
+  const from = row?.readsFrom?.[tool as HarnessId];
+  if (from) return via(from);
+  const take = row?.takeOver?.[tool as HarnessId]?.kind;
+  if (take) return WAY_WORDS[take];
+  if (row?.plugin?.[tool as HarnessId]) return WAY_WORDS.plugin;
+  // A row with no `way` (made by a page or a test, not read): the words of its line, where they say which.
+  const words = row?.anotherWay?.[tool], named = words && (Object.keys(toolNames) as HarnessId[]).find(each => each !== tool && words.includes(`${toolNames[each]}’s`));
+  if (named) return via(named);
+  return words?.includes('.agents/skills') ? WAY_WORDS.shared : words?.includes('through a link') ? WAY_WORDS.link : TOOL_STATE_WORDS['another-way'];
+}
+const WAY_WORDS = { shared: 'Shared copy', link: 'Via link', plugin: 'Via plugin', 'pinned-root': 'Linked folder', folder: 'Other folder' } as const;
+/**
+ * How a tool has an item outside Central Knot, as a sentence says it: one tool or many (`one`, `many`), and after "still reads"
+ * (`still`; `stillMany` where several items each have their own, a link); `key` groups tools alike.
+ */
+function wayClause(row: LibraryRow | undefined, tool: string): { key: string; one: string; many: string; still: string; stillMany?: string } {
+  const way = row?.way?.[tool as HarnessId], from = way?.kind === 'tool-folder' ? way.from : row?.readsFrom?.[tool as HarnessId];
+  const reads = (what: string, still: string, key: string) => ({ key, one: `reads ${what}`, many: `read ${what}`, still });
+  if (from) return reads(`${toolName(from)}’s copy`, `from ${toolName(from)}’s folder`, `tool:${from}`);
+  const wait = row && !way ? readsFolderOf(row, tool) : undefined;
+  if (wait) return reads(`${toolName(wait)}’s skills folder once it’s on there`, `from ${toolName(wait)}’s folder`, `wait:${wait}`);
+  const kind = way?.kind ?? row?.takeOver?.[tool as HarnessId]?.kind ?? (row?.plugin?.[tool as HarnessId] ? 'plugin' : undefined);
+  if (kind === 'shared') return reads('the shared copy', 'from the shared folder', 'shared');
+  if (kind === 'link') return { key: 'link', one: 'reads it through a link', many: 'read it through links', still: 'through a link', stillMany: 'through links' };
+  if (kind === 'plugin') return { key: 'plugin', one: 'has it through a plugin', many: 'have it through a plugin', still: 'through a plugin' };
+  if (kind === 'pinned-root') return { key: 'pinned', one: 'reads it in its linked skills folder', many: 'read it in their linked skills folders', still: 'in a linked skills folder' };
+  if (kind === 'folder') return reads('a copy in another folder', 'from another folder', 'folder');
+  return { key: 'other', one: 'has it another way', many: 'have it another way', still: 'another way' };
+}
+/**
  * What stands in a row's switch place on one tool's own tab (matrix.ts tabSwitch): the tool switch (which already answers
  * `unseen` where the tool's copy can't be read), except where a switch would stand for a tool that reads another tool's copy
  * (`another-way`: kept out there, a switch would change nothing it loads).
@@ -478,18 +521,26 @@ export function switchedOffWords(row: LibraryRow, tools: readonly string[]): str
   return held.length ? [`${sentence(named(held, tools))} ${one ? 'has a copy' : 'have copies'} switched off in ${one ? 'its' : 'their'} own settings.`] : [];
 }
 /**
- * What a result says after an Off of items tools still read another way (otherReaders; its row says which way), one click's
- * or a run's alike: a sentence for the items the same tools read ("Codex and Pi still read a and b another way."). `name`: the
- * item as the result names it.
+ * What a result says after an Off of items tools still read outside Central Knot (otherReaders), one click's or a run's alike: a
+ * sentence for the items the same tools read the same way, saying the way ("Codex and Pi still read a and b from the shared
+ * folder."). `name`: the item as the result names it.
  */
 export function stillReadWords(rows: readonly { name: string; row: LibraryRow }[], tools: readonly string[]): string[] {
-  const byReaders = new Map<string, { readers: string[]; names: string[] }>();
+  const groups = new Map<string, { readers: string[]; names: string[]; clause: ReturnType<typeof wayClause> }>();
   for (const { name, row } of rows) {
-    const readers = otherReaders(row, tools), key = readers.join();
-    if (readers.length) byReaders.set(key, { readers, names: [...(byReaders.get(key)?.names ?? []), name] });
+    const byWay = new Map<string, { readers: string[]; clause: ReturnType<typeof wayClause> }>();
+    for (const tool of otherReaders(row, tools)) {
+      const clause = wayClause(row, tool), had = byWay.get(clause.key);
+      if (had) had.readers.push(tool); else byWay.set(clause.key, { readers: [tool], clause });
+    }
+    for (const [way, { readers, clause }] of byWay) {
+      const key = `${readers.join()}|${way}`, had = groups.get(key);
+      if (had) had.names.push(name); else groups.set(key, { readers, names: [name], clause });
+    }
   }
   // Every name: who still reads what is the point of the sentence.
-  return [...byReaders.values()].map(({ readers, names }) => `${sentence(named(readers, tools))} still ${readers.length === 1 ? 'reads' : 'read'} ${andList(names)} another way.`);
+  return [...groups.values()].map(({ readers, names, clause }) =>
+    `${sentence(named(readers, tools))} still ${readers.length === 1 ? 'reads' : 'read'} ${andList(names)} ${names.length > 1 ? clause.stillMany ?? clause.still : clause.still}.`);
 }
 /** What a result says of found items whose copies differ, which wait for a choice of copy, every one named: one click's or a run's alike. */
 export const copiesDiffer = (names: readonly string[]) =>
@@ -534,23 +585,15 @@ function readsFolderOf(row: LibraryRow, tool: string): HarnessId | undefined {
   return row.readsFrom?.[tool as HarnessId]
     ?? Object.entries(row.readBy ?? {}).find(([, list]) => list?.includes(tool as HarnessId))?.[0] as HarnessId | undefined;
 }
-/** How tools in `another` have a taken-in item from refreshed row facts: active reader, awaiting folder reader, else fallback. */
+/** How tools in `another` have a taken-in item, from refreshed row facts, the tools that have it the same way said together (wayClause). */
 function wayPhrase(another: readonly string[], row?: LibraryRow): string {
   if (!another.length) return '';
-  const reading = new Map<string, string[]>(), waiting = new Map<string, string[]>(), rest: string[] = [];
+  const groups = new Map<string, { tools: string[]; clause: ReturnType<typeof wayClause> }>();
   for (const tool of another) {
-    const from = row?.readsFrom?.[tool as HarnessId];
-    const wait = !from && row ? readsFolderOf(row, tool) : undefined;
-    if (from) reading.set(from, [...(reading.get(from) ?? []), tool]);
-    else if (wait) waiting.set(wait, [...(waiting.get(wait) ?? []), tool]);
-    else rest.push(tool);
+    const clause = wayClause(row, tool), had = groups.get(clause.key);
+    if (had) had.tools.push(tool); else groups.set(clause.key, { tools: [tool], clause });
   }
-  const parts = [
-    ...[...reading].map(([from, list]) => `${andList(list.map(toolName))} ${list.length === 1 ? 'reads' : 'read'} ${toolName(from)}’s copy`),
-    ...[...waiting].map(([from, list]) => `${andList(list.map(toolName))} ${list.length === 1 ? 'reads' : 'read'} ${toolName(from)}’s skills folder once it’s on there`),
-    ...(rest.length ? [`${andList(rest.map(toolName))} ${rest.length === 1 ? 'has' : 'have'} it another way`] : []),
-  ];
-  return `; ${parts.join('; ')}`;
+  return `; ${[...groups.values()].map(({ tools, clause }) => `${andList(tools.map(toolName))} ${tools.length === 1 ? clause.one : clause.many}`).join('; ')}`;
 }
 /** Whether a row's placeTag is drawn under `heading` (matrix.ts Role): false when Found, Away, Unread, or Off already says a routine row's place. */
 export function showsPlaceTag(heading: 'on' | 'found' | 'off' | 'away' | 'unread' | 'results', row: LibraryRow, item: LibraryItem | undefined, tools: readonly string[]): boolean {
@@ -645,7 +688,7 @@ export function offTabNotes(row: LibraryRow, item: LibraryItem | undefined, tool
 export function switchLabel(row: LibraryRow, item: LibraryItem | undefined, tools: readonly string[], leftOut: readonly string[] = []): string {
   const name = row.name ?? row.key;
   if (placeOf(item) === 'on') {
-    const loads = loadingIn(row, item, tools), said = keptOutLoading(loads);
+    const loads = loadingIn(row, item, tools), said = keptOutLoading(loads, row);
     const where = loads.loading.length < tools.length || said.length ? [` in ${loads.loading.length} of ${tools.length} tools`, ...said].join('; ') : '';
     return `${name}: on${where}. Click to take it out of every tool; Central Knot keeps it.`;
   }
@@ -702,9 +745,9 @@ export function loadingIn(row: LibraryRow, item: LibraryItem | undefined, tools:
   const own = loading.filter(tool => out(tool) && harnessIs(row, item, tool) === 'own-copy');
   return { loading, own, another: loading.filter(tool => out(tool) && !own.includes(tool)) };
 }
-/** What loadingIn's tools kept out say, as the tag and the switch say it: how many run their own copy, and which have it another way. */
-const keptOutLoading = ({ own, another }: { own: readonly string[]; another: readonly string[] }) => [own.length === 1 ? '1 runs its own copy' : own.length ? `${own.length} run their own copies` : '',
-  another.length ? `${andList(another.map(toolName))} ${another.length === 1 ? 'has' : 'have'} it another way` : ''].filter(Boolean);
+/** What loadingIn's tools kept out say, as the tag and the switch say it: how many run their own copy, and how the others have it (wayPhrase). */
+const keptOutLoading = ({ own, another }: { own: readonly string[]; another: readonly string[] }, row?: LibraryRow) => [own.length === 1 ? '1 runs its own copy' : own.length ? `${own.length} run their own copies` : '',
+  another.length ? wayPhrase(another, row).slice(2) : ''].filter(Boolean);
 
 /**
  * What Add found items automatically does with a found item, as its row says it while the rule is on (the take-in table's answer for
@@ -718,12 +761,12 @@ export function ruleSays(answer: TakeInAnswer): string {
     'switched-off': 'It’s off in every tool that has it. Use Add to bring it in.',
     settling: '', 'held-back': '', 'no-copy': '', 'choice-changed': '' }[answer.leave];
 }
-/** Where a found item is: "in Claude Code and Codex", or, with no copy of a harness's own, "Pi has it another way". */
+/** Where a found item is: "in Claude Code and Codex", or, with no copy of a harness's own, how they have it ("Copilot CLI and Pi read the shared copy"). */
 function foundWhere(row: LibraryRow, item: LibraryItem | undefined, tools: readonly string[]) {
   const own = harnessesWhere(row, item, tools, 'own-copy');
   if (own.length) return `in ${named(own, tools)}`;
   const another = harnessesWhere(row, item, tools, 'another-way');
-  return `${sentence(named(another, tools))} ${another.length === 1 ? 'has' : 'have'} it another way`;
+  return sentence(wayPhrase(another, row).slice(2));
 }
 
 /**
@@ -767,7 +810,7 @@ export function sentences(words: RowWords) {
         const card = keptOut ? hasLine(row, item, tool, where) : `${where} reads this ${noun} from ${toolName(from)}’s folder; Central Knot writes nothing to ${where} meanwhile.`;
         return { kind: 'via', from, word: `Via ${toolShortNames[from]}`, card };
       }
-      if (!readsFolderOf(row, tool)) return { kind: 'another-way', word: TOOL_STATE_WORDS['another-way'], card: hasLine(row, item, tool, where) };
+      if (!readsFolderOf(row, tool)) return { kind: 'another-way', word: anotherWayWord(row, tool), card: hasLine(row, item, tool, where) };
     }
     if (!inLib && is === 'own-copy') {
       const card = row.anotherWay?.[tool] ? hasLine(row, item, tool, where) : undefined;
@@ -933,7 +976,7 @@ export function sentences(words: RowWords) {
     const switchableOut = openCodeReader ? out.filter(tool => tool !== 'opencode-cli') : out;
     const otherAnother = openCodeReader ? loads.another.filter(tool => tool !== 'opencode-cli') : loads.another;
     const runningOwn = running(loads.own, 'runs its own copy', 'run their own copies');
-    const runningAnother = running(otherAnother, 'has it another way', 'have it another way');
+    const runningAnother = otherAnother.length ? `${sentence(wayPhrase(otherAnother, row).slice(2))}.` : '';
     const keptOut = claudeAndOpenCode ? claudeReaderTitle
       : !plugin ? [switchableOut.length ? `Kept out of ${andList(switchableOut.map(toolName))}.` : '', compact ? runningOwn : '', compact ? runningAnother : '',
         switchableOut.length ? 'Its switch there, in the opened row, puts it back.' : '', readerNote].filter(Boolean).join(' ')
@@ -943,7 +986,7 @@ export function sentences(words: RowWords) {
     // With an unread capable tool, never claim exhaustive "… only" or "in no tool"; name only confirmed-absent tools.
     const awayWords = !open && notIn.length ? `${plugin ? 'not in' : 'kept out of'} ${andList(notIn.map(toolName))}` : '';
     const where = claudeAndOpenCode ? 'On in Claude Code · also read by OpenCode'
-      : out.length ? (compact ? `in ${loading.length} of ${tools.length} tools` : [`in ${loading.length} of ${tools.length} tools`, ...keptOutLoading(loads), awayWords].filter(Boolean).join(' · '))
+      : out.length ? (compact ? `in ${loading.length} of ${tools.length} tools` : [`in ${loading.length} of ${tools.length} tools`, ...keptOutLoading(loads, row), awayWords].filter(Boolean).join(' · '))
       : cannotMissing.length ? (unread || loading.length * 2 > tools.length ? (absent.length ? `not in ${andList(absent.map(toolName))}` : '') : !loading.length ? 'in no tool' : `${andList(loading.map(toolName))} only`) : '';
     const whereTitle = [...cannotMissing.map(tool => row.cannot![tool]!), claudeAndOpenCode || out.length ? keptOut : ''].filter(Boolean).join(' ');
     // A plugin copy turned off in a tool (whole plugin disabled or its own skill/item switch off): said apart from confirmed absence.
