@@ -20,7 +20,8 @@
 // 2026-11-21 against stand-in servers in throwaway homes (tests/mcpsignin/: Claude Code 2.1.330, Codex 0.169.1 and 0.171.0, Pi
 // 1.6.0, OpenCode 1.19.6).
 import { claudeServerName } from './pluginstatus.ts';
-import { offIn, pageRows, pluginTools } from './pluginrows.ts';
+import { offIn, pageRows, pluginTools, type PluginRow } from './pluginrows.ts';
+import { itemOffNow } from './pluginswitch.ts';
 import { compareVersions, record } from './values.ts';
 import { plural, timeOrDay } from './model.ts';
 import { andList, harnessIds, toolNames } from './words.ts';
@@ -172,7 +173,7 @@ export interface SigninCell { name?: string; copy?: string; off: boolean; transp
  * One server: a Library row of the person's own (its key) or of a plugin (the plugin's row key, and the plugin), how it runs where
  * that is known (stdio: on this computer; LibraryFacts and PluginItem transport), with a cell for each managed tool that has it.
  */
-export interface SigninRow { id: string; name: string; plugin?: string; transport?: LibraryFacts['transport']; cells: Partial<Record<HarnessId, SigninCell>> }
+export interface SigninRow { id: string; name: string; plugin?: string; incomplete?: HarnessId[]; transport?: LibraryFacts['transport']; cells: Partial<Record<HarnessId, SigninCell>> }
 
 /** Transport of `row`'s copy in `tool`, preferring that tool's own copy metadata over the row's shared transport. */
 const cellTransport = (row: SigninRow, cell: SigninCell) => cell.transport ?? row.transport;
@@ -202,7 +203,7 @@ const pluginCell = (tool: HarnessId, plugin: string, server: string, off: boolea
 };
 
 /** A row of the person's own in one tool: its own copy there by the copy's name, or the plugin it has it through there. */
-function ownCell(fact: LibraryFacts, tool: HarnessId): SigninCell | undefined {
+function ownCell(fact: LibraryFacts, tool: HarnessId, folded?: PluginRow[]): SigninCell | undefined {
   const copy = fact.copies[tool], given = fact.plugin?.[tool];
   if (copy) return {
     name: copy.folder, copy: `${copy.hash} ${copy.ownHash ?? ''}`, off: !!fact.switchedOff?.includes(tool),
@@ -210,17 +211,25 @@ function ownCell(fact: LibraryFacts, tool: HarnessId): SigninCell | undefined {
     ...(copy.remoteUrl !== undefined ? { remoteUrl: copy.remoteUrl } : {}),
     ...(copy.launchProblem ? { launchProblem: copy.launchProblem } : {}),
   };
-  return given ? pluginCell(tool, given.plugin, given.name ?? fact.name, !!given.off, given.version, given.hash) : undefined;
+  if (!given) return undefined;
+  const source = folded?.find(row => row.plugin === given.plugin && row.marketName === given.marketplace);
+  const cell = pluginCell(tool, given.plugin, given.name ?? fact.name, !!given.off, given.version, given.hash);
+  const problem = source?.copies[tool]?.launchProblem;
+  if (problem) cell.launchProblem = problem;
+  return cell;
 }
 
 /** Configured servers, plus Library rows without a copy when requested by Connections. The grid and checks use only configured rows. */
 export function signinRows(home: Pick<HomeView, 'pluginItems' | 'skills' | 'mcp' | 'agents'>, includeLibrary = false): SigninRow[] {
   const tools = home.mcp.tools, cells = (made: (tool: HarnessId) => SigninCell | undefined) => Object.fromEntries(tools.flatMap(tool => { const cell = made(tool); return cell ? [[tool, cell]] : []; }));
-  const own = home.mcp.items.map(fact => ({ id: fact.key, name: fact.name, transport: fact.transport, cells: cells(tool => ownCell(fact, tool)) }));
-  const plugins = pageRows(home, 'mcp').rows.map(row => ({ id: row.key, name: row.name, plugin: row.plugin,
+  const { rows: installed, folded } = pageRows(home, 'mcp');
+  const own = home.mcp.items.map(fact => ({ id: fact.key, name: fact.name, transport: fact.transport,
+    ...(fact.incomplete?.length ? { incomplete: [...fact.incomplete] } : {}), cells: cells(tool => ownCell(fact, tool, folded.get(fact.key))) }));
+  const plugins = installed.map(row => ({ id: row.key, name: row.name, plugin: row.plugin,
     transport: Object.values(row.copies).find(copy => copy?.transport)?.transport,
     cells: cells(tool => (pluginTools(row).includes(tool)
       ? { ...pluginCell(tool, row.plugin, row.copies[tool]!.name, !!offIn(row, tool), row.installs[tool]?.version, row.copies[tool]?.hash),
+          ...(row.copies[tool]?.launchProblem ? { launchProblem: row.copies[tool]!.launchProblem } : {}),
           ...(row.copies[tool]?.transport ? { transport: row.copies[tool]!.transport } : {}) }
       : undefined)) }));
   // A qualified plugin name can itself be another configured name, or occur in two marketplaces.
@@ -230,6 +239,7 @@ export function signinRows(home: Pick<HomeView, 'pluginItems' | 'skills' | 'mcp'
     const byName = new Map<string, SigninCell>();
     for (const row of rows) {
       const cell = row.cells[tool];
+      if (cell && !cell.off && cell.launchProblem && !row.incomplete?.includes(tool)) (row.incomplete ??= []).push(tool);
       if (!cell?.name || cell.off) continue;
       const first = byName.get(cell.name);
       if (first) first.ambiguous = cell.ambiguous = true;
@@ -246,11 +256,18 @@ export const cellTools = (checks: SigninChecks, row: SigninRow) => harnessIds.fi
  * (a recorded copy with `launchProblem` or an unmanaged/hand-edited entry flagged in `fact.incomplete`). Running that
  * tool's list command would spawn the broken entry, so Check / Check all holds that tool back until the entry is off or fixed.
  */
-export function launchBlockedTools(home: Pick<HomeView, 'mcp'>, rows: SigninRow[]): Partial<Record<HarnessId, string>> {
+export function launchBlockedTools(home: Pick<HomeView, 'mcp' | 'pluginItems'>, rows: SigninRow[]): Partial<Record<HarnessId, string>> {
   const out: Partial<Record<HarnessId, string>> = {};
   for (const tool of STARTS_LOCAL) {
-    if (!home.mcp.tools.includes(tool) || home.mcp.unread?.includes(tool)) continue;
+    if (!home.mcp.tools.includes(tool)) continue;
     const names: string[] = [];
+    // The command starts installed servers too, even if a related direct copy occupies their Library row.
+    for (const install of home.pluginItems ?? []) {
+      if (install.tool !== tool || install.off) continue;
+      for (const item of install.items) {
+        if (item.kind === 'mcp' && item.launchProblem && !itemOffNow(install, item) && !names.includes(item.name)) names.push(item.name);
+      }
+    }
     for (const row of rows) {
       const cell = row.cells[tool];
       if (cell && !cell.off && cell.launchProblem && !names.includes(row.name)) names.push(row.name);
@@ -609,7 +626,7 @@ export function followView(checks: SigninChecks, home: HomeView, { refresh = fal
       }
     }
   }
-  if (columnsChanged) delete checks.all;
+  if (columnsChanged || (checks.all && Object.keys(launchBlockedTools(home, signinRows(home))).length)) delete checks.all;
   if (checks.checking) checks.checking.asked = still(checks.checking.tool, checks.checking.asked);
   // Sign-ins too, as SigninRun says.
   for (const [key, run] of Object.entries(checks.signins ?? {})) {

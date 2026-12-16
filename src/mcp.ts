@@ -57,7 +57,7 @@ export interface McpEntry {
 export interface OwnPart { name: string; place?: string[]; urlKey?: 'url'; extras: Record<string, unknown> }
 export const ownText = (own: OwnPart) => JSON.stringify(own);
 /** One entry's own part as text (servers.ts serverKind ownOf, and a source's .mcp.json entry: atlink.ts serversAt). */
-export const ownPartOf = (entry: McpEntry) => ownText({ name: entry.name, place: entry.place, urlKey: entry.urlKey, extras: entry.extras });
+export const ownPartOf = (entry: OwnPart) => ownText({ name: entry.name, place: entry.place, urlKey: entry.urlKey, extras: entry.extras });
 
 /**
  * A server's parts in the order a sentence lists them, with each one's words, and for a map, the words for one entry of it:
@@ -201,14 +201,29 @@ export function hostBound(name: string, server: NeutralServer): string | undefin
  * arguments, or preload. Host-owned `.app` servers that work on this computer stay in `hostBound`, not here.
  */
 export function launchProblem(server: NeutralServer): string | undefined {
+  const problem = missingLaunchTarget(server);
+  if (problem) return problem;
+  const serialized = JSON.stringify(server);
+  if (PLUGIN_ONLY.test(serialized) || hasUnresolvedHostTemplate(serialized, server.env)) {
+    return 'It uses host-specific template variables that only its host tool fills in.';
+  }
+  return undefined;
+}
+
+/** The host resolves its own plugin variables. Check only known launch shapes inside an installed plugin. */
+export function pluginLaunchProblem(tool: HarnessId, name: string, entry: string): string | undefined {
+  const raw = record(JSON.parse(entry));
+  if (!raw) return 'The server entry must be a JSON object.';
+  if (typeof raw.type === 'string' && !JSON_TRANSPORTS.has(raw.type)) return undefined;
+  const parsed = fromJson(name, tool, '', raw);
+  return parsed.rawProblem ?? missingLaunchTarget(parsed.server);
+}
+
+function missingLaunchTarget(server: NeutralServer): string | undefined {
   if (server.transport === 'stdio') {
     if (!server.command?.trim()) return 'It has no command to run.';
   } else if (!server.url?.trim()) {
     return 'It has no URL.';
-  }
-  const serialized = JSON.stringify(server);
-  if (PLUGIN_ONLY.test(serialized) || hasUnresolvedHostTemplate(serialized, server.env)) {
-    return 'It uses host-specific template variables that only its host tool fills in.';
   }
   if (server.transport === 'stdio') {
     const { exe, rest } = unwrapCommand(server);
@@ -336,8 +351,16 @@ function jsonServers(text: string, tool: HarnessId): { name: string; place: stri
   return Object.entries(servers).map(([name, raw]) => ({ name, place: ['mcpServers', name], raw }));
 }
 
+interface ToolEntries {
+  entries: McpEntry[];
+  /** Held names, including valid forms Central Knot doesn't edit. Never treated as absent. */
+  invalid?: string[];
+  /** Held names whose entries aren't objects at all, such as JSON null. */
+  malformed?: Set<string>;
+}
+
 /** Parses one tool's settings file text into MCP entries and held/invalid names without touching disk. */
-function parseToolEntries(text: string, tool: HarnessId, file: string): { entries: McpEntry[]; invalid?: string[] } {
+function parseToolEntries(text: string, tool: HarnessId, file: string): ToolEntries {
   if (tool === 'codex-cli') {
     // `[[…]]` blocks (Codex's `[[skills.config]]`) are never servers.
     const tables = readTomlTables(text).filter(table => !table.array);
@@ -404,24 +427,27 @@ function parseToolEntries(text: string, tool: HarnessId, file: string): { entrie
     }
     return { entries, invalid: [...inline] };
   }
-  const valid = (raw: unknown): raw is Record<string, unknown> => !!raw && typeof raw === 'object' && !Array.isArray(raw);
-  const servers = jsonServers(text, tool);
-  if (tool === 'opencode-cli') {
+  const servers = jsonServers(text, tool), entries: McpEntry[] = [];
+  const invalid = new Set<string>(), malformed = new Set<string>();
+  for (const server of servers) {
+    const { name, place } = server, raw = record(server.raw);
+    if (!raw) malformed.add(name);
     // A name in both places is held: which one OpenCode uses was not measured.
-    const held = (server: { name: string; raw: unknown }) => !valid(server.raw) || servers.filter(other => other.name === server.name).length > 1;
-    return { entries: servers.filter(server => !held(server)).map(server => fromOpenCode(server.name, file, server.raw as Record<string, unknown>, server.place)),
-      invalid: [...new Set(servers.filter(held).map(server => server.name))] };
+    if (!raw || (tool === 'opencode-cli' && servers.some(other => other !== server && other.name === name))) {
+      invalid.add(name);
+      continue;
+    }
+    entries.push(tool === 'opencode-cli' ? fromOpenCode(name, file, raw, place)
+      : tool === 'antigravity-cli' ? fromAntigravity(name, file, raw) : fromJson(name, tool, file, raw));
   }
-  const read = ({ name, raw }: { name: string; raw: unknown }) =>
-    (tool === 'antigravity-cli' ? fromAntigravity(name, file, raw as Record<string, unknown>) : fromJson(name, tool, file, raw as Record<string, unknown>));
-  return { entries: servers.filter(server => valid(server.raw)).map(read), invalid: servers.filter(server => !valid(server.raw)).map(server => server.name) };
+  return { entries, invalid: [...invalid], ...(malformed.size ? { malformed } : {}) };
 }
 
 /**
  * Reads one tool's servers. A file that cannot be read gives a problem, never a guess. `text` is the file as read, so a write can
  * check nothing changed since.
  */
-export async function readTool(context: Pick<ShareContext, 'home' | 'overrides'>, tool: HarnessId): Promise<{ entries: McpEntry[]; problem?: string; exists: boolean; text?: string; /** Server names whose entry is there but is not a server (say, null), or is written in a form Central Knot does not edit: held, never read as absent or written. */ invalid?: string[] }> {
+export async function readTool(context: Pick<ShareContext, 'home' | 'overrides'>, tool: HarnessId): Promise<ToolEntries & { problem?: string; exists: boolean; text?: string }> {
   const file = mcpFile(context, tool);
   let text: string;
   try { text = await readFile(file, 'utf8'); } catch (error) { return { entries: [], exists: false, problem: errorCode(error) === 'ENOENT' ? undefined : `${file} could not be read.` }; }
@@ -589,7 +615,9 @@ export async function editEntry(context: ShareContext, tool: HarnessId, name: st
     const now = await readTool(context, tool);
     if (now.problem) return { stopped: now.problem };
     const current = now.entries.find(entry => entry.name === name);
-    if ((current?.hash ?? undefined) !== expected) return { stopped: `${harnesses[tool].name}'s entry for ${name} changed just now. Nothing was written; it is read again next time.`, changed: true };
+    // A removal must match the own part already kept by the pass. Malformed fields can disappear from the shared hash.
+    const unsafeRemoval = !server && (!current || current.rawProblem || ownPartOf(current) !== ownPartOf({ name, place, urlKey, extras: extras ?? {} }));
+    if (current?.hash !== expected || unsafeRemoval) return { stopped: `${harnesses[tool].name}'s entry for ${name} changed just now. Nothing was written; it is read again next time.`, changed: true };
     const written = writeEntry(now.text ?? '', tool, name, server, extras ?? current?.extras ?? {}, place, urlKey ?? current?.urlKey);
     await writeFileChecked(file, written, now.exists ? now.text : undefined, !!lock);
     if (server && onWritten) {

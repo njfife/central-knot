@@ -18,14 +18,15 @@ import { everythingEntryAction, setSyncEverything } from '../src/everything.ts';
 import { readHistory } from '../src/history.ts';
 import { entriesNow, libraryAction, librarySentence } from '../src/historyactions.ts';
 import { asItIs, libraryWords, sentences, statusLine, writtenEveryWay } from '../src/libraryrow.ts';
-import { readTool, writeEntry } from '../src/mcp.ts';
+import { readTool, serverHash, writeEntry } from '../src/mcp.ts';
+import { signinColumns, signinRows } from '../src/mcpsignin.ts';
 import { discover } from '../src/discovery.ts';
 import { homePass, passTells, syncOnceReport } from '../src/homepass.ts';
 import { mcpSwitchPath, withMcpSwitch } from '../src/mcpswitch.ts';
 import { readPluginItems } from '../src/pluginitems.ts';
 import { pageRows, rowCount } from '../src/pluginrows.ts';
 import { applyServers, clearServerSwitch, restoreServer, serverEntry, serversView } from '../src/servers.ts';
-import { storedEntry } from '../src/serverstore.ts';
+import { openLibrary, saveLibrary, storedEntry, storeVersion } from '../src/serverstore.ts';
 import { libraryGate, sha256, writeAccess, type ShareContext } from '../src/share.ts';
 import { readTomlTables } from '../src/textedit.ts';
 import type { Change, HarnessId, HomeView, LibraryFacts } from '../src/types.ts';
@@ -762,6 +763,69 @@ async function inBox(body: (box: Box) => Promise<void>) {
 const three: HarnessId[] = ['claude-cli', 'copilot-cli', 'codex-cli'], copilotAndCodex: HarnessId[] = ['copilot-cli', 'codex-cli'];
 /** A settings file whose one server, docs, runs `command`. */
 const docsRuns = (command: string) => JSON.stringify({ mcpServers: { docs: { command } } });
+
+/** Earlier versions could apply bare Node. Connections can still remove that exact copy. */
+async function recordedBareNode(box: Box) {
+  await libraryGate(box.context, { start: true });
+  const server = { transport: 'stdio' as const, command: 'node' }, hash = serverHash(server);
+  await storeVersion(box.context, 'docs', server);
+  const { library } = await openLibrary(box.context);
+  library.items.docs = { key: 'docs', name: 'docs', on: true, except: [], hash, applied: { 'claude-cli': hash }, own: {},
+    versions: [{ hash, at: '2026-12-01T10:00:00Z', from: { how: 'found' } }] };
+  await saveLibrary(box.home, library);
+  const docs = { command: 'node', timeout: 30 };
+  await writeFile(box.path('claude-cli'), JSON.stringify({ mcpServers: { docs } }));
+  return docs;
+}
+
+const removeFromClaude = (box: Box) => applyServers(box.context, all, [{ ...on('docs'), except: ['claude-cli'], seenOn: true }], { writeIn: 'claude-cli' });
+
+for (const [what, edit] of [['its own timeout', { timeout: 50 }], ['malformed args', { args: 'new-script.js' }]] as const) {
+  test(`Remove from Claude Code keeps a save of ${what} made under Claude’s lock even with the same shared hash`, () => inBox(async box => {
+    const original = await recordedBareNode(box);
+    const file = box.path('claude-cli'), lock = `${file}.lock`;
+    await mkdir(lock);
+    let ready!: () => void;
+    const waiting = new Promise<void>(resolve => { ready = resolve; });
+    box.context.fault = step => { if (step === 'before-remove') ready(); };
+    const removing = removeFromClaude(box);
+    assert.equal(await Promise.race([waiting, removing]), undefined, 'the pass reached removal');
+    const saved = JSON.stringify({ mcpServers: { docs: { ...original, ...edit } } });
+    await writeFile(file, saved);
+    await fs.rmdir(lock);
+    const result = await removing;
+    assert.equal(await readFile(file, 'utf8'), saved);
+    assert.equal(result.writes, 0);
+    assert.ok(result.results.some(entry => entry.harness === 'claude-cli' && entry.outcome === 'held' && entry.removal && /changed/.test(entry.message)));
+  }));
+}
+
+test('A stored launch problem remains visible after removing the last applied copy', () => inBox(async box => {
+  await recordedBareNode(box);
+  const done = await removeFromClaude(box);
+  assert.equal(done.writes, 1);
+  const row = await box.row('docs');
+  assert.deepEqual(row?.copies, {});
+  assert.match(row?.storedLaunchProblem ?? '', /bare node/);
+}));
+
+test('A malformed standalone sibling blocks checks only in its enabled tool, while valid uneditable forms stay out of sync', () => inBox(async box => {
+  const settings = JSON.stringify({ mcpServers: { healthy: { command: 'serve' }, broken: null } });
+  await writeFile(box.path('pi-cli'), settings);
+  await writeFile(box.path('claude-cli'), settings);
+  await writeFile(mcpSwitchPath(box.context, 'claude-cli'), JSON.stringify({ deniedMcpServers: [{ serverName: 'broken' }] }));
+  await writeFile(box.path('codex-cli'), '[mcp_servers]\ninline = { command = "serve" }\n');
+  const local = { type: 'local', command: ['serve'] };
+  await writeFile(box.path('opencode-cli'), JSON.stringify({ mcp: { both: local, servers: { both: local } } }));
+  const mcp = await box.view();
+  const home = { home: box.home, mode: 'custom', snapshots: [], pluginItems: [], mcp } as unknown as HomeView;
+  const columns = signinColumns(home, signinRows(home), { home: box.home, columns: {} }, 'linux');
+  assert.equal(columns.runs.includes('pi-cli'), false);
+  assert.ok(columns.runs.includes('claude-cli'));
+  assert.deepEqual(mcp.items.filter(row => row.incomplete).map(row => [row.key, row.incomplete]), [['broken', ['pi-cli']]]);
+  for (const key of ['both', 'inline']) assert.ok(mcp.items.find(row => row.key === key)?.unseen);
+}));
+
 /** Checks a TOML text with an independent parser (Python 3.11+); where none is installed (the Mac's Python 3.9), it is skipped. */
 function validToml(text: string) {
   const parsed = spawnSync('python3', ['-c', 'import sys,tomllib; tomllib.loads(sys.stdin.read())'], { input: text, encoding: 'utf8' });

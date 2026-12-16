@@ -500,14 +500,98 @@ test('Multi-tool batch Undo partial failure ("Undo the rest") cleans up fresh Li
   } finally { await box.cleanup(); }
 });
 
-test('IPC validation refuses malformed place-items / remove-items requests without modifying files', async () => {
+test('Reviewed placement refuses newly offered items before a native install or placement in either kind of tool', async () => {
+  const box = await codexOnlyFixture();
+  try {
+    await box.markets.view();
+    const reviewed = (await box.markets.detail(box.marketDir, 'synth-skills'))!.reviewRevision!;
+    assert.ok(reviewed);
+    await putFile(join(box.plugDir, 'skills/extra/SKILL.md'), skillMd('extra'));
+    const before = await snapshotHome(box.home);
+    for (const [act, tool] of [['place-items', 'claude-cli'], ['let-in', 'pi-cli'], ['let-in', 'codex-cli']] as const) {
+      const res = await box.markets.turn(box.marketDir, 'synth-skills', act, tool, box.home, undefined, undefined, undefined, reviewed);
+      assert.ok(res.changed && res.stopped, tool);
+      assert.deepEqual(res.done, []);
+    }
+    assert.deepEqual(box.calls, []);
+    assert.deepEqual(await snapshotHome(box.home), before);
+  } finally { await box.cleanup(); }
+});
+
+test('Single Put only keeps a personal copy arriving between preflight and the write pass', async t => {
+  const box = await codexOnlyFixture();
+  try {
+    const only = { kind: 'skill', key: 'alpha' } as const;
+    await box.markets.turn(box.marketDir, 'synth-skills', 'let-in', 'pi-cli', box.home, only);
+    const kind = sourceKinds()[0]!.kind, recover = kind.recover;
+    const file = join(box.home, '.copilot/skills/alpha/SKILL.md'), own = skillMd('alpha', 'Personal copy');
+    let added = false;
+    t.mock.method(kind, 'recover', async (...args: Parameters<typeof recover>) => {
+      if (!added && args[1] === 'copilot-cli') { added = true; await putFile(file, own); }
+      return recover(...args);
+    });
+    const put = await box.markets.turn(box.marketDir, 'synth-skills', 'let-in', 'copilot-cli', box.home, only);
+    assert.ok(added);
+    assert.equal(put.done[0]?.report.outcome, 'held');
+    await sourceKinds()[0]!.apply(box.host.share!(), box.tools, [], {});
+    assert.equal(await readFile(file, 'utf8'), own);
+  } finally { await box.cleanup(); }
+});
+
+test('Add to all from a Codex-only marketplace skips a tool’s own copy, an incompatible skill and a disabled switch', async () => {
+  const box = await codexOnlyFixture();
+  try {
+    await putFile(join(box.home, '.copilot/settings.json'), JSON.stringify({ disabledSkills: ['mine'] }));
+    await box.markets.view();
+    const put = (key: string, tools: HarnessId[] = ['claude-cli', 'copilot-cli', 'codex-cli', 'pi-cli']) =>
+      box.markets.turn(box.marketDir, 'synth-skills', 'let-in', undefined, box.home, { kind: 'skill', key }, undefined, tools);
+    const fresh = await put('alpha', ALL_TOOLS);
+    assert.deepEqual(fresh.done.filter(step => step.report.changed).map(step => step.tool), ALL_TOOLS);
+    assert.deepEqual(Object.keys(((await snapshotHome(box.home)).records.skills as { items: object }).items), ['alpha']);
+    assert.equal((await box.markets.undoTurn(box.marketDir, 'synth-skills', fresh.before!, fresh.back!, box.home)).stopped, undefined);
+    const mine = await put('mine');
+    assert.equal(mine.stopped, undefined);
+    assert.deepEqual(mine.done.filter(step => step.report.changed).map(step => step.tool), ['codex-cli', 'pi-cli']);
+    assert.equal(await readFile(join(box.home, '.claude/skills/mine/SKILL.md'), 'utf8'), box.personalMine);
+    assert.match(mine.done.find(step => step.tool === 'copilot-cli')!.report.message, /off|disabled/i);
+    const before = await snapshotHome(box.home);
+    const handlers = new Map<string, (...args: unknown[]) => Promise<unknown>>();
+    const reg = (channel: string, work: (...args: unknown[]) => Promise<unknown>) => { handlers.set(channel, work); };
+    registerMarketplaces({ handle: reg, handleNow: reg }, { ...box.host, writeAccess: async () => ({ allowed: false, reason: 'Preview only.' }) });
+    const checked = await handlers.get('plugins:turn')!(box.marketDir, 'synth-skills', 'let-in', null, box.home,
+      { kind: 'skill', key: 'mine' }, null, ['codex-cli', 'pi-cli']) as { stopped?: string };
+    assert.equal(checked.stopped, 'Preview only.', 'IPC accepts one skill and an explicit list');
+    const checkedUndo = await handlers.get('plugins:undo-turn')!(box.marketDir, 'synth-skills', mine.before, mine.back, box.home) as { stopped?: string };
+    assert.equal(checkedUndo.stopped, 'Preview only.', 'IPC accepts the mixed Undo plan');
+    const long = await put('long-desc');
+    assert.equal(long.stopped, undefined);
+    assert.equal(long.done.find(step => step.tool === 'copilot-cli')?.report.outcome, 'held');
+    assert.match(await readFile(join(box.home, '.claude/skills/long-desc/SKILL.md'), 'utf8'), /Long desc body/);
+    const after = await snapshotHome(box.home);
+    assert.deepEqual(Object.keys((after.records.skills as { items: object }).items).sort(), ['long-desc', 'mine']);
+    assert.ok(!Object.keys(after.toolDisk).some(path => path.startsWith('.copilot/skills/')));
+    assert.equal((await box.markets.undoTurn(box.marketDir, 'synth-skills', long.before!, long.back!, box.home)).stopped, undefined);
+    const undone = await snapshotHome(box.home);
+    assert.deepEqual(undone.records, before.records);
+    assert.deepEqual(undone.toolDisk, before.toolDisk);
+    assert.deepEqual(box.calls, []);
+  } finally { await box.cleanup(); }
+});
+
+test('IPC validation refuses malformed place-items, remove-items and scoped Put only requests without modifying files', async () => {
   const box = await codexOnlyFixture();
   try {
     const handlers = new Map<string, (...args: unknown[]) => Promise<unknown>>();
     const reg = (channel: string, work: (...args: unknown[]) => Promise<unknown>) => { handlers.set(channel, work); };
     registerMarketplaces({ handle: reg, handleNow: reg }, box.host);
     const turnIpc = handlers.get('plugins:turn')!;
+    const start = await snapshotHome(box.home);
     const badCases: unknown[][] = [
+      [box.marketDir, 'synth-skills', 'let-in', null, box.home, { kind: 'skill', key: 'alpha' }, null, 'all'],
+      [box.marketDir, 'synth-skills', 'let-in', null, box.home, { kind: 'skill', key: 'alpha' }, null, ['pi-cli', 'pi-cli']],
+      [box.marketDir, 'synth-skills', 'let-in', null, box.home, { kind: 'mcp', key: 'root-mcp' }, null, ['pi-cli']],
+      [box.marketDir, 'synth-skills', 'let-in', 'codex-cli', box.home, { kind: 'skill', key: 'alpha' }, null, ['pi-cli']],
+      [box.marketDir, 'synth-skills', 'let-in', null, box.home, null, null, ['pi-cli']],
       [box.marketDir, 'synth-skills', 'place-items', 'pi-cli', box.home, null, null, null],
       [box.marketDir, 'synth-skills', 'place-items', null, box.home, null, null, []],
       [box.marketDir, 'synth-skills', 'place-items', null, box.home, null, null, ['claude-cli', 'claude-cli']],
@@ -520,6 +604,11 @@ test('IPC validation refuses malformed place-items / remove-items requests witho
       const res = await turnIpc(...args) as { stopped?: string };
       assert.match(res.stopped ?? '', /malformed/i, `expected malformed refusal for ${JSON.stringify(args.slice(2))}`);
     }
+    const only = { kind: 'skill', key: 'alpha' } as const;
+    assert.ok((await box.markets.turn(box.marketDir, 'synth-skills', 'let-in', undefined, '/stale', only, undefined, ALL_TOOLS)).stopped);
+    box.host.leftOut = async () => ['pi-cli'];
+    assert.ok((await box.markets.turn(box.marketDir, 'synth-skills', 'let-in', undefined, box.home, only, undefined, ALL_TOOLS)).stopped);
+    assert.deepEqual(await snapshotHome(box.home), start);
   } finally { await box.cleanup(); }
 });
 

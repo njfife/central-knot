@@ -57,7 +57,7 @@ test('The newest copy is picked by itself only where its times tell it and every
   assert.deepEqual(Object.values(initialDraft(skills)).map(choice => choice.copy), ['skip', 'skip', { tool: 'codex-cli', hash: 'b' }]);
 });
 
-test('Presets: Include links and Include shared turn on every one that can be picked, and off again; a link that leads to a shared copy picked goes with it; Skip all leaves everything', () => {
+test('Presets: Manage linked skills and Manage shared skills turn on every one that can be picked, and off again; a link that leads to a shared copy picked goes with it; Skip all leaves everything', () => {
   const both = fact('both', { on: true, way: { 'copilot-cli': shared('s', { links: [{ tool: 'claude-cli', path: '/h/.claude/skills/x', linkTo: '../../.agents/skills/x' }] }), 'claude-cli': link('s') } });
   const waiting = fact('waiting', { copies: { 'claude-cli': copy('a'), 'codex-cli': copy('b') }, takeInAnswers: differ(), way: { 'pi-cli': link('c', { path: '/h/.pi/agent/skills/x' }) } });
   const skills = resolvableSkills(home([both, waiting], { both: item('both', 's') }));
@@ -67,6 +67,27 @@ test('Presets: Include links and Include shared turn on every one that can be pi
   assert.deepEqual([draft.both!.takeShared, draft.both!.takeLinks, draft.waiting!.takeShared], [true, [], false], 'the link to the shared copy goes with it');
   assert.equal(withPreset(skills, draft, 'shared').both!.takeShared, false, 'pressed again, off');
   assert.deepEqual(withPreset(skills, draft, 'skip-all').both, { copy: 'keep', takeShared: false, takeLinks: [] });
+});
+
+test('Add all to managed fills a skipped draft once, keeps choices, and leaves unresolved or incompatible copies for the person', () => {
+  const different = { copies: { 'claude-cli': copy('a'), 'codex-cli': copy('b') }, takeInAnswers: differ('a') };
+  const blocked = { 'claude-cli': [{ tool: 'codex-cli' as const, reason: 'no description' }] };
+  const uniform = { way: { 'claude-cli': link('a') }, takeInAnswers: same('claude-cli', 'a') };
+  const both = { 'claude-cli': link('s'), 'pi-cli': shared('s', { links: [{ tool: 'claude-cli', path: '/h/.claude/skills/x', linkTo: '../../.agents/skills/x' }] }) };
+  const view = home([
+    fact('newer', different), fact('picked', different), fact('linked', uniform), fact('both', { on: true, way: both }),
+    fact('tie', { ...different, takeInAnswers: differ(), way: both }), fact('blocked', { ...different, choiceAllBlocks: blocked }),
+    fact('incompatible', { ...uniform, choiceAllBlocks: blocked }),
+  ], { both: item('both', 'old') });
+  const skills = resolvableSkills(view), draft = withPreset(skills, initialDraft(skills), 'skip-all');
+  draft.picked!.copy = { tool: 'codex-cli', hash: 'b' };
+  draft.both!.takeLinks = ['claude-cli'];
+  draft.both!.adopt = 'claude-cli';
+  const all = withPreset(skills, draft, 'all');
+  assert.deepEqual(withPreset(skills, all, 'all'), all);
+  assert.deepEqual(previewResolution(skills, all, view).plan.map(p => [p.key, p.takeIn?.hash, p.takeOver?.map(step => step.kind), p.adopt]), [
+    ['newer', 'a', undefined, undefined], ['picked', 'b', undefined, undefined], ['linked', 'a', ['link'], undefined], ['both', undefined, ['shared'], 'pi-cli'],
+  ]);
 });
 
 test('The preview counts the tools written in the managed tools’ order, skips a tool that reads another’s folder that will hold a copy, and builds each skill’s steps: Add, Take over, one made current', () => {
@@ -202,7 +223,7 @@ test('Mixed synthetic tool home: shared-newer copy, 3-step adopt (shared + link 
     const before = await diskHome(box);
     const view = await realHomeOf(box), skills = resolvableSkills(view);
     assert.deepEqual(skills.map(s => s.key), ['adopted', 'arrived', 'excluded', 'shared-wins']);
-    let draft = withPreset(skills, withPreset(skills, initialDraft(skills), 'links'), 'shared');
+    const draft = withPreset(skills, initialDraft(skills), 'all');
     draft.adopted = { ...draft.adopted!, adopt: 'shared' };
     draft.excluded = { copy: 'skip', takeShared: false, takeLinks: [] };
     const preview = previewResolution(skills, draft, view);

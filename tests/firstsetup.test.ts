@@ -455,7 +455,7 @@ test('The one Undo after later changes: each take-in edited, turned Off, deleted
     const undone = await everythingEntryAction(box.context, tools, switchOn.id);
     const undo = (await history(box)).find(event => event.id === undone.made![0])!;
     assert.equal(everythingSentence(undo).text, 'Undone: switched off. 3 items are out of Central Knot; each tool they were found in keeps its own. Left in: '
-      + 'deleted (deleted from Central Knot since), edited (changed since), offed (turned off since), shared (a copy it was found in taken over since) '
+      + 'deleted (deleted from Central Knot since), edited (changed since), offed (turned off since), shared (Central Knot now manages a copy where it was found) '
       + 'and first and second (you chose their copies: each has its own Undo).');
     const after = await filesIn(box), docsPut = ['.copilot/mcp-config.json', '.codex/config.toml'];
     for (const [path, bytes] of Object.entries(before)) {

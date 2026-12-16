@@ -67,6 +67,7 @@ export const sources = {
   confirmRemove: undefined as string | undefined,
   /** Saved sources whose branch/folder/commit fold is open on this visit. */
   openWhere: new Set<string>(),
+  dismissedOpen: false,
   /** Lines with no file mark and more than one file, whose file list fold is open on this visit. */
   openFileLists: new Set<string>(),
   /** The one Compare open on a waiting line, on this visit (compareLine). */
@@ -86,6 +87,7 @@ export function forgetSourcePrompts(homeChanged = false): void {
   sources.problem = sources.retryUndo = undefined;
   sources.confirmRemove = undefined;
   sources.openWhere.clear();
+  sources.dismissedOpen = false;
   sources.openFileLists.clear();
   sources.compare = undefined;
   closeLookFile();
@@ -716,6 +718,45 @@ function addForm(allowed: boolean) {
     sources.preview ? previewPanel(sources.preview) : null);
 }
 
+const readProblems = ['problem', 'unread'] as const;
+type ReadProblem = typeof readProblems[number];
+
+async function toggleSourceIssue(source: SourceView, kind: ReadProblem) {
+  const home = state.home?.home, visit = state.visit, issue = source.issues?.[kind];
+  if (!home || !issue) return;
+  const dismiss = !issue.dismissed;
+  try {
+    await api().setReadDismissed('library', home, issue.issueId, dismiss);
+  } catch {
+    if (state.home?.home === home && state.visit === visit) announce('Couldn’t save this change. Try again.');
+    return;
+  }
+  if (state.home?.home !== home) return;
+  const current = sources.view?.sources.find(row => row.id === source.id)?.issues?.[kind];
+  if (current?.issueId !== issue.issueId) return;
+  if (dismiss) current.dismissed = true; else delete current.dismissed;
+  if (state.visit !== visit) return;
+  rerender();
+  document.getElementById(dismiss ? 'source-dismissed-toggle' : `source-dismiss-${kind}-${source.id}`)?.focus();
+  announce(`${dismiss ? 'Dismissed' : 'Restored'} the issue for ${linkLabel(source.link)}.`, true);
+}
+
+/** A saved row's last fetch and the contents of its cached copy can independently have a problem. */
+function sourceIssueLine(source: SourceView, kind: ReadProblem, dismissed: boolean) {
+  const issue = source.issues?.[kind];
+  if (!source[kind] || !!issue?.dismissed !== dismissed) return null;
+  const fetch = kind === 'problem', label = linkLabel(source.link), action = dismissed ? 'Restore' : 'Dismiss';
+  const words = dismissed ? source[kind] : fetch ? `Couldn’t fetch it at the last check: ${source.problem} What came from it stays as it is; below is its last read.`
+    : source.holds === 'marketplace' || source.holds === 'listed'
+      ? `${source.unread} This source turns nothing off. Remove this source, then preview its link again, above, to see how it can go on ${pageNames.plugins}.`
+      : `${source.unread} Until it can be read, this source turns nothing off.`;
+  return h('p.source-refused.source-issue', {},
+    dismissed ? null : icon(fetch ? 'circle-alert' : 'triangle-alert', 14, fetch ? 'tone-danger' : 'tone-warning'),
+    h('span', {}, dismissed ? [h('strong', {}, label), ' · '] : null, words),
+    issue ? button({ variant: 'link', size: 'micro', label: action, id: `source-${action.toLowerCase()}-${kind}-${source.id}`,
+      name: `${action} ${fetch ? 'fetch' : 'read'} issue for ${label}`, disabled: acting(), onclick: () => void toggleSourceIssue(source, kind) }) : null);
+}
+
 /** One source's row: its link and where it reads, why its last check failed, each item there, Sync this source and Remove. */
 function sourceRow(source: SourceView) {
   const label = linkLabel(source.link), locked = !!acting() || !state.home?.sync.access.allowed;
@@ -760,10 +801,7 @@ function sourceRow(source: SourceView) {
     asking ? h('div.band.source-confirm', { role: 'alert' }, h('span.band-text', {}, `Remove this source? ${removeWords()}`),
       button({ variant: 'outline', size: 'small', label: 'Remove', id: `source-remove-confirm-${source.id}`, disabled: acting(), onclick: () => void remove(source) }),
       button({ variant: 'ghost', size: 'small', label: 'Cancel', id: `source-remove-cancel-${source.id}`, onclick: () => { sources.confirmRemove = undefined; rerender(); } })) : null,
-    source.problem ? h('p.source-refused', {}, icon('circle-alert', 14, 'tone-danger'), h('span', {}, `Couldn’t fetch it at the last check: ${source.problem} What came from it stays as it is; below is its last read.`)) : null,
-    source.unread ? sayLine('triangle-alert', 'tone-warning', source.holds === 'marketplace' || source.holds === 'listed'
-      ? `${source.unread} This source turns nothing off. Remove this source, then preview its link again, above, to see how it can go on ${pageNames.plugins}.`
-      : `${source.unread} Until it can be read, this source turns nothing off.`) : null,
+    readProblems.map(kind => sourceIssueLine(source, kind, false)),
     notComingLine(source.notComing, `source-not-coming-info-${source.id}`),
     source.names.length || removed.length ? h('ul.source-names', {}, source.names.map(name => compareLine(source, name, nameRow(name, false, source.id, nameButton(name), idOf('wait-info', name)))),
       removed.map(({ fact, kind }) => removedRow(fact, kind, locked, source.link, source.id))) : null);
@@ -784,6 +822,8 @@ export function sourcesPage(): HTMLElement {
   const allowed = view.access.allowed;
   marksDrawn = [];
   const form = addForm(allowed), rows = view.sources.map(sourceRow);
+  const dismissed = view.sources.flatMap(source => readProblems.map(kind => sourceIssueLine(source, kind, true))).filter(Boolean);
+  if (!dismissed.length) sources.dismissedOpen = false;
   const bandMarks = bandMark(sourceFiles), band = outcomeBand(undefined, bandMarks);
   // The one file open, at the mark it was opened at: inside that mark's line, marked as History's row is; or under the band.
   const file = placePanel(sourceFiles, [...(band ? bandMarks.values() : []), ...marksDrawn]), line = file?.mark.mark.closest('li');
@@ -796,6 +836,8 @@ export function sourcesPage(): HTMLElement {
       form,
       view.sources.length ? h('section.source-list', { 'aria-labelledby': 'source-list-title' },
         h('h2.eyebrow', { id: 'source-list-title' }, `Sources · ${view.sources.length}`),
+        dismissed.length ? fold({ id: 'source-dismissed', toggleId: 'source-dismissed-toggle', label: `Dismissed issues · ${dismissed.length}`,
+          open: sources.dismissedOpen, onToggle: open => { sources.dismissedOpen = open; } }, dismissed) : null,
         h('ul.source-rows', {}, rows))
         : h('p.source-empty', { id: 'source-empty' }, h('strong', {}, 'No sources yet'))));
 }

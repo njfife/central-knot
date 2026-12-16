@@ -9,7 +9,7 @@ import { dirname, join } from 'node:path';
 import { holdsAt, pluginItems, serverAt } from '../src/atlink.ts';
 import { installedContents, pluginContents, pluginDetail, pluginFiles, searchedParts } from '../src/catalogdetail.ts';
 import { createMarketplaces, type MarketplaceEngine, type MarketplaceHost } from '../src/marketplaces.ts';
-import { cannotHold, fromJson, mcpFile, readTool, runsFrom, serverHash } from '../src/mcp.ts';
+import { cannotHold, fromJson, mcpFile, pluginLaunchProblem, readTool, runsFrom, serverHash } from '../src/mcp.ts';
 import {
   answerFor, askedNow, cellCheckable, cellKey, cellNow, cellSays,
   followView, launchBlockedTools, readAnswer, signinColumns, signinRows, summaryCheckedAt, syncSaved,
@@ -19,7 +19,7 @@ import { checkSignin } from '../src/mcpsigninrun.ts';
 import { readPlugin } from '../src/pluginlibrary.ts';
 import { savePluginRecord } from '../src/pluginrecord.ts';
 import * as engine from '../src/plugins.ts';
-import { applyServers, serversView } from '../src/servers.ts';
+import { applyServers, serverEntry, serversView } from '../src/servers.ts';
 import { storeVersion, saveLibrary, openLibrary } from '../src/serverstore.ts';
 import { sharedFileAt } from '../src/librarypass.ts';
 import { libraryGate, type ShareContext } from '../src/share.ts';
@@ -796,6 +796,65 @@ test('Recorded bare Node heals cleanly on manual disk repair or manual disk dele
   }
 });
 
+test('An installed plugin needs a launch target, while host-resolved paths and preloads still work in the host', () => {
+  const issue = (entry: object) => pluginLaunchProblem('claude-cli', 'cua_repl', JSON.stringify(entry));
+  assert.match(issue({ command: 'node', args: [] })!, /bare node/);
+  for (const raw of ['null', '[]', 'false', '"broken"']) assert.ok(pluginLaunchProblem('claude-cli', 'bad', raw), raw);
+  assert.match(issue({ command: 'node', args: 'wrong' })!, /list of arguments/);
+  assert.match(issue({ type: 'http', url: '' })!, /no URL/);
+  assert.equal(issue({ command: 'node', args: ['${CLAUDE_PLUGIN_ROOT}/server.mjs'] }), undefined);
+  assert.equal(issue({ command: 'node', env: { NODE_OPTIONS: '--import ./init.mjs' } }), undefined);
+  assert.equal(issue({ command: '/Applications/Example Host.app/Contents/Resources/node_repl' }), undefined);
+});
+
+test('Connections can remove only a matching applied copy and opens each affected tool’s own definition', async () => {
+  const box = await makeSyntheticHome(['claude-cli', 'copilot-cli', 'antigravity-cli', 'pi-cli']);
+  try {
+    await libraryGate(box.context, { start: true });
+    const bare = { transport: 'stdio' as const, command: 'node' }, hash = serverHash(bare);
+    const { library } = await openLibrary(box.context);
+    await storeVersion(box.context, 'cua_repl', bare);
+    library.items.cua_repl = {
+      key: 'cua_repl', name: 'cua_repl', hash, on: true, except: [],
+      applied: { 'claude-cli': hash, 'copilot-cli': hash, 'antigravity-cli': hash }, own: {},
+      versions: [{ hash, at: '2026-12-01T10:00:00Z', from: { how: 'found' } }],
+    };
+    for (const tool of box.tools) {
+      await put(mcpFile(box.context, tool), JSON.stringify({ mcpServers: { cua_repl: { command: 'node', note: tool } } }));
+    }
+    await saveLibrary(box.home, library);
+    const home = {
+      home: box.home, mode: 'custom', syncOn: true, readId: 1,
+      sync: { managed: box.tools, present: box.tools, access: { allowed: true }, gate: { state: 'ready' } },
+      snapshots: box.tools.map(harness => ({ harness, probe: { state: 'ok' } })),
+      pluginItems: [], mcp: await serversView(box.context, box.tools),
+    } as unknown as HomeView;
+    state.home = home;
+    state.mcpSignin = { home: home.home, columns: {} };
+    setRenderer(() => {});
+    const draw = () => (renderedRoot = mcpSigninPage() as unknown as FakeNode);
+    let reading: ReturnType<typeof serverEntry> | undefined;
+    api.serverEntry = (seen, key, tool) => reading = serverEntry(box.context, box.tools, seen, key as string, tool as HarnessId);
+    for (const tool of box.tools) {
+      const page = draw();
+      assert.equal(!!findById(page, `connection-remove-${tool}-cua_repl`), tool !== 'pi-cli', 'only a previously applied copy can be removed');
+      const line = page.querySelector(`[data-tool="${tool}"]`)!;
+      const view = line.querySelector('.row-file-btn');
+      assert.ok(view && textOf(view).includes('View entry'), tool);
+      view.click();
+      await reading;
+      await new Promise(done => setImmediate(done));
+      const panel = findById(draw(), 'file-panel-mcpsignin')!;
+      assert.equal(panel.querySelector('select'), null, 'the entry is pinned to the chosen tool');
+      assert.ok(textOf(panel).includes('Show in folder') && textOf(panel).includes('Copy path'));
+      assert.ok(textOf(panel.querySelector('pre') ?? undefined).includes(tool));
+    }
+  } finally {
+    delete api.serverEntry;
+    await box.cleanup();
+  }
+});
+
 test('Rejected IPC check clears stale saved status and Connections separates file-unread from per-entry unseen without folding hand-broken local rows', async () => {
   const mkHome = (extra: Partial<HomeView['mcp']> = {}): HomeView => ({
     home: '/tmp/h-ui', mode: 'actual', syncOn: true,
@@ -849,7 +908,7 @@ test('Rejected IPC check clears stale saved status and Connections separates fil
   assert.deepEqual(keptSaved, [], 'rejected check persists cleared saved records');
 
   // 2. Hand-broken stdio server in Pi stays visible outside Local fold, shows "Not taken in from Pi" (not "Can't read Pi"),
-  // shows visible paused-checks band, avoids "Can't read" under Manage tools, and renders "Not taken in" in Compare tools
+  // shows visible paused-checks band and renders "Not taken in" in Compare tools
   const hMixed = mkHome();
   state.home = hMixed;
   state.mcpSignin = { home: hMixed.home, columns: {} };
@@ -861,18 +920,15 @@ test('Rejected IPC check clears stale saved status and Connections separates fil
   const handText = textOf(handCard);
   assert.ok(handText.includes('Not taken in from Pi'), 'summary says Not taken in from Pi');
   assert.equal(handText.includes('Can’t read Pi'), false, 'summary does not say Can’t read Pi for a readable file');
-  assert.ok(handText.includes('Fix or remove it in Pi’s settings file.'), 'includes actionable hint');
-  // Expand Manage tools and ensure Pi does not show contradictory "Can't read" beside "Not taken in"
-  const manageBtn = findById(page, 'server-tools-hand_broken');
-  manageBtn?.onclick?.({});
-  const managedPage = mcpSigninPage() as unknown as FakeNode;
-  const managedHandText = textOf(findById(managedPage, 'server-hand_broken'));
-  assert.equal(managedHandText.includes('Can’t read'), false, 'Manage tools does not contradict Not taken in with Can’t read');
-  // Switch to Compare tools and ensure hand-broken Pi copy renders "Not taken in" (never "Not in Pi")
-  findById(managedPage, 'signin-compare')?.onclick?.({});
+  assert.ok(handText.includes('View entry') && handText.includes('Refresh'), 'offers the exact entry and recovery');
+  assert.equal(findById(page, 'server-tools-hand_broken'), undefined);
+  assert.equal(findById(page, 'connection-remove-pi-cli-hand_broken'), undefined, 'no write against an unclaimed entry');
+  // Compare offers a direct way to the same tool's repair.
+  findById(page, 'signin-compare')?.onclick?.({});
   const comparePage = mcpSigninPage() as unknown as FakeNode;
   const piCompareCell = findById(comparePage, 'signin-cell-pi-cli-hand_broken');
   assert.ok(piCompareCell && textOf(piCompareCell).includes('Not taken in'), 'Compare tools shows Not taken in for hand-broken Pi entry');
+  assert.ok(findById(piCompareCell, 'signin-fix-pi-cli-hand_broken'));
   // Switch back to By server for subsequent assertions
   findById(comparePage, 'signin-compare')?.onclick?.({});
 

@@ -110,12 +110,18 @@ async function readDisk(context: ShareContext, managed: HarnessId[], library: Ki
   for (const tool of managed) {
     const read = await readTool(context, tool), file = mcpFile(context, tool);
     if (read.problem) { disk.unseen.set(`${tool}:*`, read.problem); disk.unreadPaths!.set(tool, file); disk.problems.push(read.problem); disk.problemPaths!.set(read.problem, file); continue; }
-    const notTaken = (name: string, why: string) => {
-      disk.unseen.set(`${tool}:${itemKey(name)}`, why); disk.unseenNames.set(itemKey(name), name);
-      disk.namedIn.set(itemKey(name), (disk.namedIn.get(itemKey(name)) ?? new Set<HarnessId>()).add(tool));
+    const notTaken = (name: string, why: string, incomplete = false) => {
+      const key = itemKey(name);
+      disk.unseen.set(`${tool}:${key}`, why); disk.unseenNames.set(key, name);
+      disk.namedIn.set(key, (disk.namedIn.get(key) ?? new Set<HarnessId>()).add(tool));
+      if (incomplete) {
+        const swFile = disk.switches.get(tool);
+        const offHere = !!swFile && !swFile.problem && mcpDisabled(tool, swFile.text, name);
+        if (!offHere) disk.incomplete.set(key, (disk.incomplete.get(key) ?? new Set<HarnessId>()).add(tool));
+      }
     };
     for (const name of read.invalid ?? []) {
-      notTaken(name, `${toolName(tool)}’s entry for it is not written in a form Central Knot edits, so it is left alone.`);
+      notTaken(name, `${toolName(tool)}’s entry for it is not written in a form Central Knot edits, so it is left alone.`, read.malformed?.has(name));
       const msg = `${file}: “${name}” is not written as a server entry Central Knot can edit, so it is left alone.`;
       disk.problems.push(msg); disk.problemPaths!.set(msg, file);
     }
@@ -130,14 +136,9 @@ async function readDisk(context: ShareContext, managed: HarnessId[], library: Ki
         ?? (!recordedSame ? (entry.hostBound ?? problem) : undefined)
         ?? (seen.has(key) || disk.unseen.has(`${tool}:${key}`) ? twice : undefined);
       if (why) {
-        notTaken(entry.name, why);
         // Only genuinely malformed or unlaunchable entries block local-spawning checks and advise editing settings;
         // valid host-owned .app servers (e.g., Xcode mcpbridge, ChatGPT node_repl) stay untouched without blocking Check.
-        if (entry.rawProblem || (!entry.hostBound && problem)) {
-          const swFile = disk.switches.get(tool);
-          const offHere = !!swFile && !swFile.problem && mcpDisabled(tool, swFile.text, entry.name);
-          if (!offHere) disk.incomplete.set(key, (disk.incomplete.get(key) ?? new Set<HarnessId>()).add(tool));
-        }
+        notTaken(entry.name, why, !!entry.rawProblem || (!entry.hostBound && !!problem));
       } else seen.set(key, entry);
     }
     // A name seen twice is unseen for both entries.
@@ -202,7 +203,7 @@ export const serverKind: Kind<NeutralServer, McpEntry, ServerDisk> = {
   refusesToLoad: async (_context, _item, tool, server) => cannotHold(tool, server),
   remove: async (context, _item, here) => {
     context.fault?.('before-remove');
-    const stopped = await editEntry(context, here.tool, here.name, here.hash, undefined);
+    const stopped = await editEntry(context, here.tool, here.name, here.hash, undefined, here.extras, here.place, here.urlKey);
     return !stopped ? 'removed' : stopped.locked ? { held: stopped.stopped } : stopped.changed ? 'changed' : 'failed';
   },
   historyAction: libraryAction,
@@ -494,6 +495,7 @@ async function rowFacts(look: ServerLook, key: string, item: LibraryItem | undef
   const switchProblem = Object.fromEntries(entries.flatMap(entry => { const problem = disk.switches.get(entry.tool)?.problem; return problem ? [[entry.tool, problem]] : []; }));
   const edited = made ? pendingEdits(made) : [];
   const shape = item ? await readVersion(look.context, key, item.hash) : entries[0]?.server;
+  const storedLaunchProblem = item && shape ? launchProblem(shape) : undefined;
   const copilotName = item && !slot['copilot-cli'] && item.own['copilot-cli'] ? (await keptOwn(look.context, item, 'copilot-cli'))?.name : undefined;
   const copilotSpell = copilotServerName({ copies, plugin, copilotName }, name);
   const copilotFile = disk.switches.get('copilot-cli'), copilotEntry = slot['copilot-cli'];
@@ -508,6 +510,7 @@ async function rowFacts(look: ServerLook, key: string, item: LibraryItem | undef
     ...some('plugin', plugin), ...some('unseen', unseen), ...some('switchedOff', switchedOff), ...some('switchProblem', switchProblem),
     ...(copilotName ? { copilotName } : {}), ...(copilotOff ? { copilotOff } : {}), ...(copilotCleared ? { copilotCleared } : {}), ...(shape ? { transport: shape.transport } : {}),
     ...(fromSource ? { fromSource } : {}), ...(disk.namedIn.has(key) ? { namedIn: [...disk.namedIn.get(key)!] } : {}),
+    ...(storedLaunchProblem ? { storedLaunchProblem } : {}),
     ...(disk.incomplete.has(key) ? { incomplete: [...disk.incomplete.get(key)!] } : {}),
   };
 }

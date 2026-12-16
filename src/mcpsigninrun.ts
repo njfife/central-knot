@@ -1,6 +1,6 @@
 // One MCP sign-in check, in main (MAP.md, "MCP sign-in"): a tool's own list command (mcpsignin.ts listCommand) or, for Copilot CLI
 // on this computer's home on macOS and Linux, an abortable `--version` check and isolated headless protocol 3 or 4 session (copilotmcp.ts checkCopilotMcp),
-// run once on a click for the home on screen, and its answer read of the servers asked about (mcpsignin.ts readAnswer); and one
+// run from Connections or an explicit Check for the home on screen, and its answer read of the servers asked about (mcpsignin.ts readAnswer); and one
 // sign-in, the tool's own, started on a click (startSignin, which says its whole course). The binary is this computer's own command
 // line, never a desktop app's copy (discovery.ts findCli). Each check runs from an empty folder made for the run and removed after
 // it (one that can't be removed is left and said in the app's log: launch.ts clearRunFolder), in a process group of its own (on

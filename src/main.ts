@@ -58,6 +58,7 @@ import { dayByDay, sessionRows } from './sessionrow.ts';
 import { checkSignin, startSignin, stopChecks, stopCopilotCheck, stopSignin } from './mcpsigninrun.ts';
 import { callbackPort, createSigninKeeper, hasOwnPort, signinRows, snapshotVersion } from './mcpsignin.ts';
 import { linkLabel } from './sourcelink.ts';
+import { sourceIssues, type SourceIssues } from './sourceissues.ts';
 import { readItemTexts, readPluginItems, sessionSettings } from './pluginitems.ts';
 import { parseHookRef, parseHookSourceAsk, readHookSource } from './hooksource.ts';
 import { hookRunRefused, runHook, stopHookRun, stopHookRuns } from './hookrun.ts';
@@ -131,7 +132,7 @@ const BUILD = own.bundleId;
 /** The marketplace a bundled build carries, as unpacked at open (bundle.ts); undefined for any other build, or when it couldn't be unpacked. */
 let bundle: ActiveBundle | undefined;
 let window: BrowserWindow;
-let current: { mode: HomeMode; home: string; label: string; canonical: string } | undefined;
+let current: { mode: HomeMode; home: string; label: string; canonical: string; issues?: Partial<Record<'plugins' | 'library', SourceIssues>> } | undefined;
 /** Pending receipt for undoing the last source removal in the open home (sources.ts createSourceUndo). */
 const sourceUndo = createSourceUndo();
 /** Whether the open home can be written; read with each view, so the menus can say "preview only" like the window. */
@@ -251,6 +252,7 @@ function send(channel: 'history:changed' | 'sync:changed' | 'sync:request' | 'se
 /** The home last opened, so a start at sign-in syncs it again; and whether to start at sign-in (on by default). */
 interface AppSettings { home?: { mode: HomeMode; path?: string }; startAtSignIn?: boolean; /** The first close said once that Central Knot keeps running. */ closeExplained?: boolean; /** Light, dark, or as the system is set (the default). */ appearance?: Appearance; /** How long History keeps things. */ historyDays?: HistoryDays; /** Plugins are updated automatically (pluginupdates.ts). */ pluginUpdates?: boolean; /** What marketplace plugins hold is read (plugintext.ts); on unless turned off. */ pluginText?: boolean; /** An update prepared for the next launch to report on (updater.ts). */ update?: PendingUpdate;
   /** Each home's managed tools as its last pass saw them, and the arrivals its Overview says, by home (arrivals.ts ToolsSeen; read through seenIn). */ toolsSeen?: Record<string, unknown>;
+  /** Current read issues dismissed per canonical home and reader (sourceissues.ts). */ dismissedReads?: Record<string, unknown>;
   /** Each home where session costs are kept under `.central-knot/sessions/`, by canonical home path (sessionkeep.ts); absent until enabled. */ keepSessionCosts?: Record<string, unknown>;
   /** Each home's compact saved MCP sign-in outcomes (mcpsignin.ts SavedSigninRecord[]), by canonical home path; skipped for Practice. */ signinKept?: Record<string, unknown> }
 const appSettingsPath = () => join(app.getPath('userData'), 'app-settings.json');
@@ -306,6 +308,16 @@ function saveAppSettings(change: Partial<AppSettings> | ((saved: AppSettings) =>
   settingsWrites = write.catch(() => undefined).finally(() => { pendingSettings--; });
   return write;
 }
+function readIssues(reader: 'plugins' | 'library') {
+  const key = JSON.stringify([current!.canonical, reader]);
+  return (current!.issues ??= {})[reader] ??= sourceIssues(key, record(appSettings.dismissedReads)?.[key],
+    ids => saveAppSettings(saved => {
+      const dismissedReads = { ...record(saved.dismissedReads) };
+      if (ids.length) dismissedReads[key] = ids; else delete dismissedReads[key];
+      return { dismissedReads };
+    }), error => logFailure('settings', error));
+}
+
 /** Serialized per-home MCP sign-in persistence in `app-settings.json`: joins `settingsWrites` synchronously on arrival and lets reopen/Quit observe pending writes. */
 const signinKeeper = createSigninKeeper(
   () => appSettings.signinKept,
@@ -1671,6 +1683,12 @@ app.whenReady().then(async () => {
   });
   handleNow('plugin-text:view', async () => pluginText?.view() ?? { read: 0, of: 0, elsewhere: 0, reading: false, on: pluginTextOn() });
   handleNow('plugin-text:retry', async () => { pluginText?.retry(); });
+  handleNow('settings:read-dismissed', async (reader, home, issueId, dismissed) => {
+    if (!current || home !== current.home || (reader !== 'plugins' && reader !== 'library') || typeof issueId !== 'string' || typeof dismissed !== 'boolean') throw new Error(notOpenHome);
+    const opened = current;
+    await readIssues(reader).set(issueId, dismissed);
+    if (reader === 'plugins' && current === opened && pluginText) send('plugin-text:changed', pluginText.view());
+  });
   sessionKeep = smoke ? undefined : createSessionKeeper({
     context,
     isKept: key => record(appSettings.keepSessionCosts)?.[key] === true,
@@ -1714,9 +1732,12 @@ app.whenReady().then(async () => {
     typeof change?.key === 'string' && typeof change.on === 'boolean' && Array.isArray(change.except)
     && (change.scopeFrom === undefined || ((change.scopeFrom === null || toolsOnly(change.scopeFrom))
       && toolsOnly(change.except) && typeof change.seenOn === 'boolean' && change.writeIn === undefined))
+    && (change.addOnly === undefined || (toolsOnly(change.addOnly) && change.scopeFrom !== undefined && change.on
+      && change.version === undefined && change.deleted === undefined && change.giveBack === undefined))
     && (change.use === undefined || harnessIds.includes(change.use)) && (change.useHash === undefined || typeof change.useHash === 'string') && (change.seenOn === undefined || typeof change.seenOn === 'boolean')
   ).map(change => ({ key: change.key, on: change.on, except: ids(change.except), use: change.use, useHash: change.useHash, seenOn: change.seenOn,
     ...(change.scopeFrom !== undefined ? { scopeFrom: change.scopeFrom === null ? null : ids(change.scopeFrom) } : {}),
+    ...(change.addOnly !== undefined ? { addOnly: ids(change.addOnly) } : {}),
     ...(harnessIds.includes(change.writeIn as HarnessId) ? { writeIn: change.writeIn } : {}),
     ...(typeof change.version === 'string' ? { version: change.version } : {}), ...(typeof change.deleted === 'boolean' ? { deleted: change.deleted } : {}),
     ...(change.giveBack && typeof change.giveBack === 'object' ? { giveBack: Object.fromEntries(Object.entries(change.giveBack).filter(([tool, hash]) => harnessIds.includes(tool as HarnessId) && typeof hash === 'string')) } : {}) }));
@@ -1758,20 +1779,24 @@ app.whenReady().then(async () => {
   // What marketplace plugins hold, read by itself in the background from when a home opens (plugintext.ts). Test-only, read only
   // when set: CK_PLUGIN_TEXT=never for none (the end-to-end run's other flows, which a fetch from GitHub would walk into).
   if (!smoke && process.env.CK_PLUGIN_TEXT !== 'never') {
-    pluginText = pluginTextJob({ dataDir: join(app.getPath('userData'), 'plugins'), on: pluginTextOn, log, listings: () => markets.listings(handoff.id), changed: view => { send('plugin-text:changed', view); textChanged(); } });
+    pluginText = pluginTextJob({ dataDir: join(app.getPath('userData'), 'plugins'), on: pluginTextOn, log, listings: () => markets.listings(handoff.id),
+      issues: () => current && readIssues('plugins'), changed: view => { send('plugin-text:changed', view); textChanged(); } });
     if (current) pluginText.restart();
   }
   // Sources read again by themselves once a day, on the plugin updates' schedule turn below (sources.ts checkDue holds the
   // rhythm, and pauses with Automatic sync); each check is Check now's, its pass taking its turn in the queue.
+  const sourceContext = () => ({ ...context(), sourceIssues: readIssues('library') });
   let checkingSources = false;
   async function sourcesTurn() {
     if (!current || checkingSources) return;
     checkingSources = true;
     try {
-      for (const { link, done } of await checkDue(context(), toolsNow, queued, { syncOn })) {
+      const checked = await checkDue(sourceContext(), toolsNow, queued, { syncOn });
+      for (const { link, done } of checked) {
         logOutcome(`sources:check ${linkLabel(link)} (by itself)`, [], done);
-        if (done.sourced?.length || done.results?.length) send('sync:changed');
       }
+      // A failed read or a recovery can change the row even when no items changed.
+      if (checked.length) send('sync:changed');
     } catch (error) { logFailure('sources (by itself)', error); } finally { checkingSources = false; }
   }
   // Plugin updates that arrive by themselves (pluginupdates.ts): each step takes its turn in the queue, like the page's own
@@ -2245,7 +2270,7 @@ app.whenReady().then(async () => {
   // Sources (sources.ts): a Git link read on a click, never written. Look and Check now fetch outside the queue, so a slow
   // network never holds a sync pass up; what a check brings takes its turn with every other change (`queued`).
   const sourceElsewhere = { stopped: elsewhere, reloads: [], view: null };
-  handleNow('sources:view', async () => (current ? sourcesView(context(), await toolsNow()) : null));
+  handleNow('sources:view', async () => (current ? sourcesView(sourceContext(), await toolsNow()) : null));
   handleNow('sources:preview', async (link, home) => (home === current?.home && typeof link === 'string' ? previewSource(context(), await toolsNow(), link) : { refused: elsewhere, link: String(link ?? '') }));
   handleNow('sources:look-file', async (home, token, kind, key, file) => (home === current?.home && typeof token === 'string' && typeof kind === 'string' && typeof key === 'string'
     && (file === undefined || typeof file === 'string') ? (await lookItemFile(context(), token, kind, key, file)) ?? null : null));
@@ -2262,18 +2287,18 @@ app.whenReady().then(async () => {
     const answer = await compareItem(shared, toolsNow, home, id, kind, key, file, queued);
     return current === opened ? answer : null;
   });
-  handle('sources:add', async (token, home) => (home === current?.home && typeof token === 'string' ? addSource(context(), await toolsNow(), token) : sourceElsewhere));
-  handleNow('sources:check', async (id, home) => (home === current?.home && typeof id === 'string' ? checkSource(context(), toolsNow, id, queued) : sourceElsewhere));
+  handle('sources:add', async (token, home) => (home === current?.home && typeof token === 'string' ? addSource(sourceContext(), await toolsNow(), token) : sourceElsewhere));
+  handleNow('sources:check', async (id, home) => (home === current?.home && typeof id === 'string' ? checkSource(sourceContext(), toolsNow, id, queued) : sourceElsewhere));
   // A click on a name's line: its kind and click passed on as sent (as text), and refused there unless both are known.
   handle('sources:row', async (id, kind, key, click, home) => (home === current?.home && typeof id === 'string' && typeof key === 'string'
-    ? rowClick(context(), await toolsNow(), id, String(kind), key, String(click)) : sourceElsewhere));
+    ? rowClick(sourceContext(), await toolsNow(), id, String(kind), key, String(click)) : sourceElsewhere));
   handle('sources:remove', async (id, home) => {
     if (typeof home !== 'string' || home !== current?.home || typeof id !== 'string') return sourceElsewhere;
-    const { removed, ...result } = await removeSource(context(), await toolsNow(), id);
+    const { removed, ...result } = await removeSource(sourceContext(), await toolsNow(), id);
     return removed ? { ...result, undoToken: sourceUndo.remember(home, removed) } : result;
   });
   handleNow('sources:restore', async (token, home) => (typeof home === 'string' && home === current?.home && typeof token === 'string'
-    ? sourceUndo.restore(token, home, () => current?.home, (saved, stillValid) => restoreSource(context(), toolsNow, saved, queued, stillValid)) : sourceElsewhere));
+    ? sourceUndo.restore(token, home, () => current?.home, (saved, stillValid) => restoreSource(sourceContext(), toolsNow, saved, queued, stillValid)) : sourceElsewhere));
   await loading;
   if (smoke) {
     try {

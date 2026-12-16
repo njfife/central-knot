@@ -2,7 +2,7 @@
 // it, whether it is installed there, how many plugins a tool has installed (pluginsInstalled; for one that takes none, takesItemsOnly)
 // and how many of a marketplace's are installed (installedFrom), whether it is installed in none (installedNowhere, for Find), and
 // a short summary of what it holds.
-import type { Components, HarnessId, HomeView, InstallState, InstalledCopy, MarketplaceView, Outcome, PartKind, PartRef, PluginItemLine, PluginContents, PluginDetail, PluginView, PluginsView, YourName } from './types.ts';
+import type { Components, HarnessId, HomeView, InstallState, InstalledCopy, MarketplaceView, OfferedPart, Outcome, PartKind, PartRef, PluginItemLine, PluginContents, PluginDetail, PluginView, PluginsView, YourName } from './types.ts';
 import { groupBy, plural } from './model.ts';
 import { SAFE_NAME, compareVersions, isCommitHash, record } from './values.ts';
 import { andList, orList, toolNames as names } from './words.ts';
@@ -709,7 +709,7 @@ const kindWords = (kind: PartKind, several: boolean) => (several ? partWords[kin
 /** What each reason says of `list` (its names; `several`), one plain sentence (`own` states the clash alone; the plugin page states the consequence and carries the action). */
 const OUT = {
   own: (list: string, _several: boolean, _kind: PartKind, tool: string) => `${tool} has its own ${list}.`,
-  shared: (list: string, several: boolean, _kind: PartKind, tool: string) => `${list}: ${tool} reads yours from the shared skills folder, which Central Knot never writes. Take ${several ? 'each' : 'it'} over on ${several ? 'their Library rows' : 'its Library row'} to use the plugin’s.`,
+  shared: (list: string, several: boolean, _kind: PartKind, tool: string) => `${list}: ${tool} reads yours from the shared skills folder. Choose Manage on ${several ? 'their Library rows' : 'its Library row'} to use the plugin’s.`,
   kept: (list: string, several: boolean, _kind: PartKind, tool: string) => `${list} ${several ? 'are' : 'is'} kept out of ${tool}: tick to let ${several ? 'them' : 'it'} in, unless ${tool} has its own by that name.`,
   off: (list: string, several: boolean) => `${list} ${several ? 'were' : 'was'} turned off on ${several ? 'their rows' : 'its row'}: tick to turn ${several ? 'them' : 'it'} on.`,
   deleted: (list: string, several: boolean) => `${list} ${several ? 'were' : 'was'} deleted here: tick to bring ${several ? 'them' : 'it'} back.`,
@@ -913,30 +913,44 @@ export function hasCompatibleItemsForTool(plugin: PluginView, tool: HarnessId, d
  */
 export function remainingCompatItems(entry: MarketplaceView, plugin: PluginView, tool: HarnessId, detail?: PluginDetail | null, home?: HomeView): number | undefined {
   if (!detail?.offered || detail.problem || detail.offeredItems === undefined) return undefined;
-  const lines = entry.items?.[plugin.name]?.lines ?? [];
-  const aloneActive = new Set(activeAloneLines(entry, plugin.name, tool).map(l => `${l.kind}:${l.key}`));
-  const link = pluginLink(plugin.name, entry.name);
-  let remaining = 0;
-  for (const part of detail.offeredItems) {
-    if (!holds(tool, part.kind) || !part.key.trim() || part.key.length > 300 || itemKey(part.key) !== part.key) continue;
-    if (part.unreadable || part.leftOut || part.cannot?.[tool]) continue;
-    if (aloneActive.has(`${part.kind}:${part.key}`)) continue;
-    const line = lines.find(l => l.kind === part.kind && l.key === part.key);
-    if (line && (line.state === 'deleted' || line.state === 'going' || line.state === 'not-brought' || line.state === 'alike')) continue;
+  return compatibleItems(entry, plugin.name, tool, detail.offeredItems, home).ready.length;
+}
+
+/** Individual placement preview for the plugin page and skill scope review. Count offered keys, never raw files. */
+export function compatibleItems(entry: MarketplaceView, plugin: string, tool: HarnessId, offered: readonly OfferedPart[], home?: HomeView) {
+  const id = (part: Pick<OfferedPart, 'kind' | 'key'>) => `${part.kind}:${part.key}`;
+  const lines = new Map(entry.items?.[plugin]?.lines.map(line => [id(line), line]));
+  const already = new Set(activeAloneLines(entry, plugin, tool).map(id));
+  const link = pluginLink(plugin, entry.name);
+  const ready: OfferedPart[] = [], conflicts: OfferedPart[] = [], present: OfferedPart[] = [], skipped: OfferedPart[] = [];
+  const seen = new Set<string>(), duplicates = new Set<string>();
+  for (const p of offered) (seen.has(id(p)) ? duplicates : seen).add(id(p));
+  for (const part of offered) {
+    const line = lines.get(id(part));
+    if (!holds(tool, part.kind) || !part.key.trim() || part.key.length > 300 || itemKey(part.key) !== part.key || duplicates.has(id(part))
+        || part.unreadable || part.leftOut || part.cannot?.[tool] || line?.state === 'going') { skipped.push(part); continue; }
+    if (already.has(id(part)) || (!takesPlugins(tool) && line?.on && !line.except?.includes(tool) && !line.switchedOff?.includes(tool))) {
+      present.push(part); continue;
+    }
     const kindView = home?.[pageOfPart[part.kind]];
     const facts = kindView?.items.find(each => each.key === part.key);
     const libItem = kindView?.library && Object.hasOwn(kindView.library, part.key) ? kindView.library[part.key] : undefined;
-    if (libItem?.deleted) continue;
+    if ((takesPlugins(tool) && (libItem?.deleted || line?.state === 'deleted')) || facts?.switchedOff?.includes(tool)
+        || facts?.unseen?.[tool] || kindView?.unread?.includes(tool)) { skipped.push(part); continue; }
     const liveLib = !!libItem && !libItem.deleted;
     const curVer = libItem ? libItem.versions[currentIndex(libItem)] : undefined;
     const mine = liveLib && ((!!facts?.fromSource && !facts.fromSource.removed && facts.fromSource.link === link)
       || (!facts?.fromSource && curVer?.from?.how === 'source' && curVer.from.link === link));
-    if (liveLib && !mine) continue;
-    if (facts?.copies[tool] && libItem?.applied[tool] === undefined) continue;
-    if (facts?.anotherWay?.[tool] || facts?.switchedOff?.includes(tool) || facts?.unseen?.[tool] || kindView?.unread?.includes(tool)) continue;
-    remaining++;
+    // Found rows project a read from a future Claude Code copy. OpenCode can take this skill until that copy exists.
+    const way = facts?.way?.[tool];
+    const projected = way?.kind === 'tool-folder' && way.managed && !facts?.readsFrom?.[tool] && !facts?.loads?.[tool];
+    if (line?.state === 'not-brought' || line?.state === 'alike' || (liveLib && !mine)
+        || (facts?.copies[tool] && libItem?.applied[tool] === undefined) || (facts?.anotherWay?.[tool] && !projected)) {
+      conflicts.push(part); continue;
+    }
+    ready.push(part);
   }
-  return remaining;
+  return { ready, conflicts, present, skipped };
 }
 
 /**

@@ -54,6 +54,7 @@ import { readVersion as storedSkill, type SkillContent } from './skillstore.ts';
 import { readVersion as storedServer } from './serverstore.ts';
 import { copyOf, lookOf, readSources, recordedIds, saveSources, sourcesFolder, stageOf, type Recorded, type SourceRecord } from './sourcestore.ts';
 import { linkLabel, readLink, splitRef } from './sourcelink.ts';
+import type { SourceIssues } from './sourceissues.ts';
 import type { Change, CompareFile, DestinationResult, FileRead, HarnessId, LibraryFacts, PassResult, SourceCompare, SourceFound,
   SourceName, SourcePreview, SourceResult, SourceRowClick, SourcesView, SourceView, ToPlugins } from './types.ts';
 import { githubRepo, record } from './values.ts';
@@ -719,7 +720,7 @@ export async function checkDue(context: ShareContext, toolsNow: () => Promise<Ha
  * The Sources page: each source with its last read, why that read isn't whole if it isn't, what the table says of each item
  * there and of each item linked to it, kind by kind (namesOf), and why the last Check now couldn't fetch it, if it couldn't.
  */
-export async function sourcesView(context: ShareContext, tools: HarnessId[]): Promise<SourcesView> {
+export async function sourcesView(context: ShareContext & { sourceIssues?: SourceIssues }, tools: HarnessId[]): Promise<SourcesView> {
   const access = await writeAccess(context);
   const { sources, problem } = await readSources(context.home);
   const libraries = await librariesNow(context, tools), recorded = await recordedIds(context.home);
@@ -727,6 +728,7 @@ export async function sourcesView(context: ShareContext, tools: HarnessId[]): Pr
     const { id, addedAt, readAt } = source, found = await lastFound(context, source);
     return { ...foundOf(source, found, linesOf(source, found, libraries, recorded)), id, addedAt, readAt, ...(source.problem ? { problem: source.problem } : {}) };
   }));
+  if (!problem) context.sourceIssues?.library(views);
   return { sources: views, kinds: sourceKinds().map(entry => entry.kind.kind), access, ...(problem ? { problem } : {}) };
 }
 

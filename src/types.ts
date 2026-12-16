@@ -231,6 +231,8 @@ export interface DesktopApi {
   pluginText(): Promise<PluginTextView>;
   /** Tries unread plugin-text sources again now (plugintext.ts retry). */
   retryPluginText(): Promise<void>;
+  /** Hides or restores one current read issue in this home. Does not change what is read or retried. */
+  setReadDismissed(reader: 'plugins' | 'library', home: string, issueId: string, dismissed: boolean): Promise<void>;
   /** The reading moved on: a plugin read, a run begun or ended. */
   onPluginTextChanged(callback: (view: PluginTextView) => void): void;
   /** The main process asks for a page (the Settings… menu item). */
@@ -338,10 +340,11 @@ export interface DesktopApi {
   updatePlugin(source: string, marketName: string, plugin: string, tools: HarnessId[], home: string, reviewed?: string, run?: string): Promise<PluginActionResult>;
   /**
    * A whole plugin's switch (`on`, `off`), Add, or one tool's box on its page (`keep-out`, `let-in`): recorded first, then run as its table
-   * owes (marketplaces.ts turn). `only`: with one tool's `let-in` in Pi, OpenCode or Antigravity, that one item put in (Put only <item> here);
-   * with `'take-apart'`, the skill to turn off alone, paired with `confirm` (confirmed material consequences checked before uninstall).
+   * owes (marketplaces.ts turn). With `let-in`, `only` selects one item for a tool or one skill for the explicit tools in `scope`.
+   * With `take-apart` it identifies the skill to turn off alone, paired with `confirm`. A broader click from skill details
+   * supplies `reviewed` from the plugin detail it showed, checked before acting.
    */
-  turnPlugin(source: string, plugin: string, what: PluginTurn, tool: HarnessId | undefined, home: string, only?: Pick<YourName, 'kind' | 'key'>, confirm?: TakeApartConfirm, scope?: PluginScope): Promise<PluginTurnResult>;
+  turnPlugin(source: string, plugin: string, what: PluginTurn, tool: HarnessId | undefined, home: string, only?: Pick<YourName, 'kind' | 'key'>, confirm?: TakeApartConfirm, scope?: PluginScope, reviewed?: string): Promise<PluginTurnResult>;
   /** The Undo of a turn: its record put back, then `back` run (marketplaces.ts undoTurn). */
   undoPluginTurn(source: string, plugin: string, before: PluginEntry | null, back: PluginOp[], home: string): Promise<{ stopped?: string; done: PluginDone[] }>;
   /** Use the plugin's: one name he has, the plugin's taken over his in one tool (marketplaces.ts take); its Undo is a turn's (undoPluginTurn). */
@@ -574,6 +577,8 @@ export interface Change {
   /** Previous exceptions as shown at a whole-item switch or destination edit, or null for Add to selected.
    * A source may be outside the selection. */
   scopeFrom?: HarnessId[] | null;
+  /** Standalone skill Add to all: destinations shown empty, to include only if still vacant when written. */
+  addOnly?: HarnessId[];
   /** A found item: the tool whose copy the selected destinations should use. */
   use?: HarnessId;
   /** The content ID of the chosen copy as the person saw it. A copy changed since is not used. */
@@ -1131,6 +1136,7 @@ export interface PartRef { kind: PartKind; name: string }
  */
 export interface PluginItem { kind: PartKind; name: string; description: string; /** MCP servers: what it runs or connects to. */ runs?: string;
   /** MCP servers: how it runs, where its entry says (PluginContents mcpServers). */ transport?: NeutralServer['transport'];
+  /** A known incomplete launch definition in this tool’s installed plugin. */ launchProblem?: string;
   /** MCP servers: sha256 digest of the installed entry JSON (pluginitems.ts). */ hash?: string;
   /**
    * Skills and agents: the name its plan key is made of (profileplan.ts pluginItemKey): a skill's folder's and an agent's file's
@@ -1566,6 +1572,8 @@ export interface LibraryFacts {
   copilotCleared?: string;
   /** MCP servers: the tools whose settings name it in an entry never taken in, so no copy (servers.ts readDisk notTaken): the file panel reads it. */
   namedIn?: HarnessId[];
+  /** Why the stored MCP definition cannot be written back to a tool, even by Undo. */
+  storedLaunchProblem?: string;
   /** MCP servers: the tools where this server has an enabled incomplete/bare-Node entry not taken in (servers.ts readDisk). */
   incomplete?: HarnessId[];
   /** Skills, found: each read copy's folder content hash by its real directory (own and outside copies), for deduplication and reload detection. */
@@ -1796,7 +1804,7 @@ export interface AppPreferences { appearance: Appearance; signIn: SignIn; histor
  * the command, and when the next automatic retry is actually scheduled (`retryAt` in ms since epoch; omitted when reading is
  * off or while that source is actively being retried).
  */
-export interface PluginTextFailure {
+export interface PluginTextFailure extends Partial<ReadIssue> {
   /** What operation failed (e.g. "Checking server capabilities", "Listing plugin files", "Reading plugin files"). */
   operation: string;
   /** Short readable repository label (e.g. "SAP/open-ux-tools" or "example.test/missing"). */
@@ -1823,8 +1831,9 @@ export interface PluginTextFailure {
  * text read at the pin now listed (one whose pin moved and whose new read hasn't landed is not counted); `elsewhere` of them are
  * kept in other repositories (what the first reading downloads); `reading` while a run goes on; `on`: its switch (Settings);
  * `failures`: current failed reads for listed plugins, grouped by source and cause (omitted when none failed).
+ * `readingOther`: while failures are listed, another plugin without a diagnosis is also being fetched.
  */
-export interface PluginTextView { read: number; of: number; elsewhere: number; reading: boolean; on: boolean; failures?: PluginTextFailure[] }
+export interface PluginTextView { read: number; of: number; elsewhere: number; reading: boolean; on: boolean; failures?: PluginTextFailure[]; readingOther?: true }
 /** One line of what automatic plugin updates did: when, which plugin of which marketplace, and the words. `warn`: it needs reading (a step failed, or has a note). */
 export interface PluginUpdateLine { at: number; source: string; plugin: string; text: string; reloads?: ReloadChange[]; warn?: true; /** A failed update that is tried again by itself. */ again?: true }
 /**
@@ -1938,7 +1947,12 @@ export interface SourceFound {
  * A source as the Sources page shows it: its last read (sourcestore.ts: a cache; none kept here reads as nothing at the link's
  * folder), when it was read, and why the last Check now couldn't fetch it (`problem`).
  */
-export interface SourceView extends SourceFound { id: string; addedAt: string; readAt?: string; problem?: string }
+export interface SourceView extends SourceFound {
+  id: string; addedAt: string; readAt?: string; problem?: string;
+  issues?: Partial<Record<'problem' | 'unread', ReadIssue>>;
+}
+/** Local presentation of one current read problem. The reader keeps its full diagnosis either way. */
+export interface ReadIssue { issueId: string; dismissed?: true }
 /** The Sources page: each source, and the kinds a source brings in this version (sources.ts's table, in its order), which its sentences about every source name. */
 export interface SourcesView { sources: SourceView[]; kinds: ItemKind[]; access: WriteAccess; problem?: string }
 /**

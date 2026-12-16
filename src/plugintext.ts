@@ -29,6 +29,7 @@ import { searchedFile, searchedParts } from './catalogdetail.ts';
 import { plural } from './model.ts';
 import { catalogFolder, eachLimited, gitFailure, gitSetupFailure, parseCatalog, runGit, sameSource, sourceKey, type RunOptions, type RunResult } from './plugins.ts';
 import { errorCode, writeDurably } from './share.ts';
+import type { SourceIssues } from './sourceissues.ts';
 import { githubRepo, isFolder, record } from './values.ts';
 import type { CatalogPlugin, PluginContents, PluginTextFailure, PluginTextView } from './types.ts';
 
@@ -543,6 +544,8 @@ export interface PluginTextHost {
   on(): boolean;
   /** The marketplaces listed in the open home (marketplaces.ts listings), or undefined with none open. */
   listings(): Promise<Listed | undefined>;
+  /** Local dismissal ledger for the home being opened, captured on restart. */
+  issues?(): SourceIssues | undefined;
   /** What Settings shows changed. */
   changed(view: PluginTextView): void;
   log(line: string): void;
@@ -558,6 +561,7 @@ export function pluginTextJob(host: PluginTextHost): PluginTextJob {
   const file = join(host.dataDir, 'plugin-text.json'), stage = join(host.dataDir, 'text-fetch'), clock = host.now ?? Date.now;
   const limits: ReadLimits = { probeBytes: host.limits?.probeBytes ?? PROBE_READ, readBytes: host.limits?.readBytes ?? MOST_READ };
   let kept = new Map<string, PluginText>(), loaded = false;
+  let issues = host.issues?.();
   /** The listing as last told (`said`), or asked for when a home opened: its catalogs as read (`read`), and once they are (`done`). A newer telling replaces it. */
   let told: { said: Listed; read: Promise<Listing>; done?: Listing } | undefined;
   /** The last completed listing read for the current home (cleared on restart), so `show()` never flashes 0/0 while a newer listing re-parses. */
@@ -649,6 +653,7 @@ export function pluginTextJob(host: PluginTextHost): PluginTextJob {
           plugins: new Set(),
           marketplaces: new Set(),
           failure: {
+            ...issues?.issue(key, groupKey),
             operation: OPERATIONS[problem.step],
             sourceLabel: repoLabel(url),
             source: url,
@@ -674,12 +679,19 @@ export function pluginTextJob(host: PluginTextHost): PluginTextJob {
   }
 
   /** Pushes the count and failures (view) to Settings and to Find (main.ts textChanged). */
-  const show = (busy: boolean) => {
+  const show = (busy: boolean, finished?: string) => {
     const on = host.on();
-    const wanted = [...((told?.done ?? lastDone)?.wanted.values() ?? [])];
+    const listing = told?.done ?? lastDone;
+    const wanted = [...(listing?.wanted.values() ?? [])];
     const read = wanted.filter(isKeptAtFrom);
     const failures = currentFailures(wanted, on);
-    shown = { read: read.length, of: wanted.length, elsewhere: wanted.filter(want => want.remote).length, reading: busy, on, ...(failures.length ? { failures } : {}) };
+    if (issues) {
+      const whole = !busy && listing?.complete && listing.read.size === listing.markets.size;
+      issues.plugins(failures.map(failure => failure.issueId!), finished, whole ? () => wanted.flatMap(want => want.remote ? [fetchKey(want.remote)] : []) : undefined);
+    }
+    const readingOther = busy && failures.length && wanted.some(want => want.remote && trying.has(fetchKey(want.remote)) && !problemFor(want));
+    shown = { read: read.length, of: wanted.length, elsewhere: wanted.filter(want => want.remote).length, reading: busy, on,
+      ...(failures.length ? { failures } : {}), ...(readingOther ? { readingOther: true } : {}) };
     host.changed(shown);
   };
 
@@ -758,7 +770,7 @@ export function pluginTextJob(host: PluginTextHost): PluginTextJob {
       for (const want of stillWanted) {
         failed.set(want.key, { source: want.source, from: want.from!, fetchKey: fetch.key, url: fetch.url, at: fetch.at, problem: got.failure });
       }
-      show(true);
+      show(true, fetch.key);
       return;
     }
 
@@ -813,7 +825,7 @@ export function pluginTextJob(host: PluginTextHost): PluginTextJob {
         if (successBuffer.length >= BATCH_LOG_REPOS) flushSuccesses();
       }
     }
-    show(true);
+    show(true, fetch.key);
   }
 
   /** The outstanding fetches, AT_ONCE at a time, each begun only while one of its plugins is still wanted at the same `from`; saved after each AT_ONCE. */
@@ -903,6 +915,8 @@ export function pluginTextJob(host: PluginTextHost): PluginTextJob {
       if (fresh) wakeWaits(); else clearTimeout(later);
       told = undefined;
       lastDone = undefined;
+      const next = host.issues?.();
+      if (next !== issues) { issues = next; show(true); }
       if (running) { again = true; cancel.abort(); } else start();
     },
     listed(next, fresh) {
@@ -920,7 +934,10 @@ export function pluginTextJob(host: PluginTextHost): PluginTextJob {
       start();
     },
     stop() { again = false; cancel.abort(); clearTimeout(later); return (running ?? Promise.resolve()).then(() => save()).then(() => show(false)); },
-    view: () => ({ ...shown, on: host.on(), ...(shown.failures ? { failures: shown.failures.map(item => ({ ...item, plugins: [...item.plugins], marketplaces: [...item.marketplaces], ...(item.truncated ? { truncated: { ...item.truncated } } : {}) })) } : {}) }),
+    view: () => ({ ...shown, on: host.on(), ...(shown.failures ? { failures: shown.failures.map(({ dismissed, ...item }) => ({
+      ...item, ...(item.issueId && issues?.status(item.issueId)), plugins: [...item.plugins], marketplaces: [...item.marketplaces],
+      ...(item.truncated ? { truncated: { ...item.truncated } } : {}),
+    })) } : {}) }),
     texts: () => [...kept.values()],
   };
 }

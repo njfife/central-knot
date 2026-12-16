@@ -4,6 +4,7 @@
 // tool that takes none, turn it on or off there: its box on the plugin's page, `keep-out`, `let-in`); where the tool lacks the plugin,
 // the item is known and the tool holds its kind, `place` with `only` (Put only <item> here) and the whole plugin's act beside it (`alt`);
 // a sentence where nothing can be done (`none`). A button's or turn's `title` says what its click does, on its hover.
+// Skills lead with the individual action. skillScope sends wider actions through skillscope.ts for review before any writes.
 // matrix.ts pluginLine draws the answer in the line's two cells, and works out from the line's facts what no click there changes. Whole
 // plugin (wholeCell): a button's act or a tab's turn as the plugin's box (Install, Put all items here, ticked or unticked); where the
 // tool has the plugin and no click there turns it, the same box drawn read-only, ticked while it is on, its hover saying what does act
@@ -157,6 +158,17 @@ export function lineControl(facts: LineFacts): LineControl {
     : takesPlugins(facts.tool) ? install(facts) : place(facts);
 }
 
+/** A skill's secondary action always needs review. An install-only blocker still allows compatible individual items. */
+export type SkillScope = LineAct | 'place-items';
+export function skillScope(facts: LineFacts, control: LineControl): SkillScope | undefined {
+  if (facts.kind !== 'skill') return undefined;
+  if (control.control === 'turn') return facts.through?.install.off ? 'let-in' : 'keep-out';
+  if (!facts.through && !facts.installed && !facts.unknownHere && !facts.dropped
+      && typeof facts.box === 'object' && facts.box.installOnly && !facts.box.ticked) return 'place-items';
+  if (control.control !== 'button') return undefined;
+  return control.only ? control.alt && (control.alt.act ?? 'place') : control.act;
+}
+
 /** Why a tool that has the plugin installed has no copy on this row: unreadable files, folded onto an own row, Codex and an agent, or another version. */
 export function lacksIt(install: InstalledPlugin, kind: PartKind, shownOn?: string): string {
   const tool = names[install.tool];
@@ -170,7 +182,8 @@ const unlisted = (marketName: string) => `its marketplace “${marketName}” is
 /** Why it can't go into a tool from here: its marketplace's catalog no longer lists it (`dropped`, its evidence), or no listing here has it. */
 const missing = ({ dropped, marketName, plugin }: LineFacts) => (dropped ? `its marketplace “${marketName}” no longer lists ${plugin}` : unlisted(marketName));
 /** Whether the plugin brings anything in its tool besides this item: another item, or hooks. */
-const bringsMore = (item: PluginItemAt) => item.install.items.some(entry => !samePart(entry, item)) || !!item.install.hooks?.length;
+const bringsMore = (item: PluginItemAt) => item.install.items.some(entry => !samePart(entry, item)) || !!item.install.hooks?.length
+  || !!item.install.hooksUnread?.length || !!item.install.unread?.length;
 
 /**
  * Whether Claude Code's skill, had through its plugin there, could be put in alone once the plugin is uninstalled there: Uninstall…

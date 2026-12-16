@@ -6,6 +6,7 @@ import { readFile, readdir, realpath, stat } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { installedContents, readHooks } from './catalogdetail.ts';
+import { pluginLaunchProblem } from './mcp.ts';
 import { openCodeSettings } from './harnesses.ts';
 import { readJsonc, readTomlTables } from './textedit.ts';
 import { nameOfFile, record, text } from './values.ts';
@@ -45,7 +46,12 @@ export async function readPluginItems(context: PluginContext, tools: HarnessId[]
       }));
       const items: PluginItem[] = [
         ...skills,
-        ...contents.mcpServers.map(server => ({ kind: 'mcp' as const, name: server.name, description: '', runs: server.runs, ...(server.transport ? { transport: server.transport } : {}), ...(server.entry !== undefined ? { hash: sha256(server.entry) } : {}) })),
+        ...contents.mcpServers.map(server => {
+          const issue = server.entry !== undefined && pluginLaunchProblem(tool, server.name, server.entry);
+          return { kind: 'mcp' as const, name: server.name, description: '', runs: server.runs,
+            ...(server.transport ? { transport: server.transport } : {}), ...(issue ? { launchProblem: issue } : {}),
+            ...(server.entry !== undefined ? { hash: sha256(server.entry) } : {}) };
+        }),
         ...(loadsKind(tool, 'agent') ? contents.agents.map(file('agent')) : []),
       ];
       const skillsOff = (state.skillsOff ?? []).map(entry => entry.skill);

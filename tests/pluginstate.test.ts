@@ -890,6 +890,68 @@ test('installCatalogPlugin gates on viewCurrent and exact source, reports partia
   }
 });
 
+test('Add to all holds each line, issues one selected-skill turn and groups results and Undo. Compatible items stays a separate one-tool click', async () => {
+  const { addPluginSkillToAll, lineBusy, turnFromLine } = await import('../src/pluginstate.ts');
+  const tools: HarnessId[] = ['claude-cli', 'codex-cli', 'pi-cli'];
+  const source = '/markets/team', plugin = 'kit', marketName = 'team', home = '/tmp/h';
+  const view = setupWorld({ source, origins: ['central-knot'], name: marketName, kind: 'folder', sourceLabel: 'team',
+    plugins: [{ name: plugin, description: '' }], states: { kit: {} } }, tools);
+  state.page = 'library';
+  const only = { kind: 'skill', key: 'triage' } as const;
+  const aims = tools.map(tool => ({ source, marketName, plugin, tool, home, act: 'place', only, item: { kind: 'skill', name: 'Triage Helper' } } as const));
+  const calls: unknown[][] = [], undone: unknown[][] = [];
+  const back = tools.slice(1).reverse().map(tool => ({ source, marketName, plugin, tool, action: 'items-back' as const, writeIn: tool, tools: [tool] }));
+  api.plugins = async () => view;
+  api.refresh = async () => state.home;
+  api.turnPlugin = async (...args) => {
+    calls.push(args);
+    return { done: tools.map(tool => ({ source, marketName, plugin, tool, action: 'install-items', report: tool === 'claude-cli'
+      ? { ...failReport(tool, 'Claude Code kept your copy.'), outcome: 'held' }
+      : { ...okReport(tool, 'installed'), reloads: [{ tool, kind: 'skill', key: only.key, on: true }] } })), before: null, back };
+  };
+  api.undoPluginTurn = async (...args) => {
+    undone.push(args);
+    return { done: back.map(op => ({ ...op, report: okReport(op.tool, 'uninstalled') })) };
+  };
+  try {
+    await loadPlugins(false, state.home!.readId);
+    addPluginSkillToAll([{ ...aims[0]!, home: '/stale' }]);
+    addPluginSkillToAll([aims[0]!, { ...aims[1]!, plugin: 'another' }]);
+    addPluginSkillToAll([aims[0]!, aims[0]!]);
+    assert.equal(calls.length, 0);
+    addPluginSkillToAll(aims);
+    for (const tool of tools) assert.match(lineBusy(plugin, marketName, tool) ?? '', /Triage Helper/);
+    addPluginSkillToAll(aims);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(calls.length, 1);
+    assert.deepEqual(calls[0], [source, plugin, 'let-in', undefined, home, only, undefined, tools]);
+    assert.match(state.outcome?.text ?? '', /Triage Helper.*Codex.*Pi/);
+    assert.match(state.outcome?.text ?? '', /kept your copy/);
+    assert.deepEqual(state.outcome?.reloads?.map(change => change.tool), ['codex-cli', 'pi-cli']);
+    assert.equal(state.outcome?.act?.label, 'Undo');
+    state.outcome!.act!.run();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(undone, [[source, plugin, null, back, home]]);
+    assert.match(state.outcome?.text ?? '', /Undone.*Triage Helper.*(Pi.*Codex|Codex.*Pi)/);
+    assert.doesNotMatch(state.outcome?.text ?? '', /Claude Code/);
+    api.turnPlugin = async (...args) => {
+      calls.push(args);
+      return { done: [{ ...back[0], tool: 'claude-cli', action: 'install-items', report: { ...okReport('claude-cli', 'installed'), message: '2 skills are on in Claude Code.' } }] };
+    };
+    const reviewed = 'a'.repeat(64);
+    turnFromLine({ ...aims[0]!, act: 'place-items', only: undefined, reviewed }, { placement: 'header' });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(calls[1], [source, plugin, 'place-items', 'claude-cli', home, undefined, undefined, undefined, reviewed]);
+    assert.match(state.outcome?.text ?? '', /2 skills are on in Claude Code/);
+  } finally {
+    delete api.turnPlugin;
+    delete api.undoPluginTurn;
+    delete api.refresh;
+    delete api.plugins;
+    resetMarket();
+  }
+});
+
 test('Single-item turnPlugin sends exact 6th IPC arg, shows item-specific waiting/result/Undo copy, isolates sibling dedup/failures, and restores focus on placement and Undo', async () => {
   const tools: HarnessId[] = ['claude-cli', 'pi-cli', 'opencode-cli'];
   const baseEntry: MarketplaceView = {

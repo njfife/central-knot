@@ -2613,6 +2613,7 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .setting-plugin-text-failures { display: flex; flex-direction: column; gap: 8px; padding-top: 2px; font-size: 12px; line-height: 17px; }
 .setting-failure-item { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: 8px 10px; border: 1px solid var(--line); border-radius: 7px; background: var(--surface); }
 .setting-failure-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; min-width: 0; }
+.setting-failure-head > .btn { margin-left: auto; }
 .setting-failure-source { color: var(--ink); font-weight: 600; overflow-wrap: anywhere; }
 .setting-failure-ref { font-family: var(--mono); font-size: 11px; color: var(--ink-faint); overflow-wrap: anywhere; }
 .setting-failure-meta { color: var(--ink-soft); overflow-wrap: anywhere; }
@@ -2955,6 +2956,46 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 /* There (the dock's pane) the heads take the cells' narrower widths too: measured on the details, as wide as the lines' pane. */
 .details.details-grid:has(> .details-tools-section > .details-tools-plugin) { container: plugin-lines / inline-size; }
 @container plugin-lines (max-width: 440px) { .details.details-grid .details-tools-head-cols { grid-template-columns: minmax(0, 1fr) 144px 92px; } }
+
+/* In the skill directory, put the switch first and keep plugin actions visually secondary. */
+.skill-review-open { display: inline-flex; align-items: center; gap: 5px; min-height: 26px; padding: 0; background: none; border: 0; color: var(--accent-ink); font: 500 12px var(--sans); }
+.skill-state { min-width: 20px; text-align: left; color: var(--ink-soft); }
+.skill-review-open[data-state="on"] .skill-state { color: var(--ink); }
+.skill-review-open:hover .skill-review-label { text-decoration: underline; text-underline-offset: 3px; }
+.skill-review-open:disabled { opacity: .5; }
+.details-tools-lead:has(.btn) { flex: 1; min-width: 0; gap: 4px; }
+.details-tools-lead > .btn { margin-left: auto; margin-right: 8px; color: var(--accent-ink); }
+.details.details-grid .skill-columns.details-tools-head-cols { grid-template-columns: minmax(0, 1fr) 108px 190px; }
+.details.details-grid .skill-columns .details-tool-head { grid-template-columns: 132px minmax(0, 1fr) 108px 190px; }
+.details-tools-plugin.skill-columns .details-tool-head > .line-cell-item { grid-column: 3; background: var(--surface); box-shadow: none; }
+.details-tools-plugin.skill-columns .details-tool-head > .line-cell-whole { grid-column: 4; flex-wrap: wrap; gap: 2px 4px; background: var(--surface); }
+.skill-columns .tool-switch { min-height: 24px; padding-inline: 3px; }
+.skill-columns .tool-switch-word { min-width: 18px; }
+.skill-more { display: inline-flex; flex-direction: column; align-items: flex-start; justify-content: center; min-height: 24px; padding: 0; font: inherit; font-size: 12px; color: var(--accent-ink); background: none; border: 0; cursor: pointer; }
+.skill-more:hover:not(:disabled) { text-decoration: underline; text-underline-offset: 3px; }
+.skill-more:disabled { cursor: default; color: var(--ink-soft); }
+.line-cell-whole:has(.skill-more) .plugin-uninstall { margin-left: auto; color: var(--ink-soft); }
+.skill-columns .plugin-uninstall > svg { display: none; }
+@container plugin-lines (max-width: 562px) {
+  .details.details-grid .skill-columns .details-tool-head { grid-template-columns: minmax(0, 1fr) 0 98px 132px; }
+  .details.details-grid .skill-columns.details-tools-head-cols { grid-template-columns: minmax(0, 1fr) 98px 132px; }
+  .skill-columns .line-cell-whole:has(.skill-more) .plugin-uninstall { display: grid; place-items: center; width: 22px; height: 24px; }
+  .skill-columns .line-cell-whole:has(.skill-more) .plugin-uninstall > span { display: none; }
+  .skill-columns .line-cell-whole:has(.skill-more) .plugin-uninstall > svg { display: block; }
+}
+@container plugin-lines (max-width: 458px) {
+  .skill-columns .details-tools-lead:has(.btn) .tool-head-label { display: none; }
+  .skill-columns .details-tools-lead > .btn { order: -1; margin: 0; }
+}
+@media (max-height: 600px) {
+  .ov-page:not(.harness-tab-body) .details:not(.details-bare, .details-file-only) .skill-columns .details-tool { padding-block: 3px; }
+  .ov-page:not(.harness-tab-body) .details:not(.details-bare, .details-file-only) .skill-columns .line-cell { --tool-pad-y: 3px; }
+}
+.destination-picker.skill-review { width: min(460px, 92vw); }
+.skill-review-problem:empty { display: none; }
+.skill-review-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 16px; }
+.skill-review-actions .btn { height: auto; min-height: 32px; max-width: 100%; padding-block: 5px; white-space: normal; overflow-wrap: anywhere; }
+.skill-review-actions .btn.ghost { margin-left: auto; }
 /* Uninstall… on a tool's line (matrix.ts lineUninstall): its question under the line, as the line's result is. */
 .details-tool > .uninstall-ask { margin: 2px 0 0; flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 8px; padding: 5px 8px; }
 .details-tool > .uninstall-ask > .band-text { flex: 1 1 280px; overflow-wrap: anywhere; }
@@ -3770,6 +3811,9 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .source-note { font-size: 12px; line-height: 16px; color: var(--ink-soft); }
 .source-refused { display: flex; align-items: baseline; gap: 6px; margin: 0; font-size: 12px; line-height: 16px; }
 .source-refused > svg { flex: none; align-self: flex-start; margin-top: 2px; }
+.source-issue > span { overflow-wrap: anywhere; }
+.source-issue > .btn { margin-left: auto; flex: none; }
+#source-dismissed .fold-body { display: grid; gap: 6px; color: var(--ink-soft); }
 .source-names { list-style: none; margin: 0; padding: 0; }
 .source-name { display: grid; grid-template-columns: 16px minmax(0, 1fr); column-gap: 10px; align-items: start; padding: 8px 0; box-shadow: inset 0 -1px 0 var(--line); }
 .source-name:last-child { box-shadow: none; }
@@ -3925,7 +3969,7 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 /* MCP connections. Tool results are shared with opened Library and tool rows, including the narrow dock. */
 #signin-compare { margin-inline-start: auto; }
 .connections .signin-top { gap: 8px 12px; }
-.connections .find-input { flex: 1 1 150px; max-width: 340px; height: 32px; border: 1px solid var(--control-line); border-radius: 7px; padding-inline: 10px; background: var(--surface); }
+.connections .find-input { flex: 1 1 115px; min-width: 100px; max-width: 340px; height: 32px; border: 1px solid var(--control-line); border-radius: 7px; padding-inline: 10px; background: var(--surface); }
 .connections .find-input:focus { box-shadow: 0 0 0 2px var(--focus); }
 .connection-scope, .connection-summary, .connection-effect, .connection-source, .connection-note, .connection-result time {
   color: var(--ink-soft); font-size: 12px; line-height: 1.5; font-weight: 400;
@@ -3941,6 +3985,10 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .connection-rule { margin-left: auto; font-size: 12.5px; font-weight: 550; }
 .connection-summary { margin: 4px 0 5px; }
 .connection-effect { color: var(--ink); }
+.connection-fix { display: flex; align-items: center; gap: 12px; margin: 4px 0; font-size: 12.5px; line-height: 1.45; }
+.connection-fix > span { flex: 1; }
+.connection-repair .row-file-btn { margin: 0; width: auto; height: 30px; grid-auto-flow: column; gap: 5px; padding: 0 8px; font: 500 12px var(--sans); }
+.signin-cell > .btn { display: block; }
 .connection-file, .connection-server .compare-block { padding: 10px; background: var(--picked); border-radius: 8px; margin-block: 8px; }
 .connection-list { container: connection / inline-size; min-width: 0; }
 .connection-line { display: grid; grid-template-columns: minmax(130px, 18%) minmax(0, 1fr) minmax(0, auto); align-items: center; gap: 4px 12px; padding: 9px 0; font-size: 13px; overflow-wrap: anywhere; }
@@ -3955,30 +4003,37 @@ code.connection-note { font-family: var(--mono); color: var(--ink); user-select:
 .connection-actions { justify-content: end; }
 .connection-placement { justify-content: end; font-size: 12px; grid-column: 4; max-width: 210px; }
 .connection-placement .tool-switch { min-height: 30px; }
+.connection-placement .tool-switch-word { min-width: 0; }
+.connection-placement .connection-placement { display: contents; }
+.connection-actions:empty { display: none; }
+.connections .connection-line { padding: 6px 0; }
 .connection-line:has(.connection-placement) { grid-template-columns: minmax(130px, 18%) minmax(0, 1fr) minmax(0, auto) minmax(90px, auto); }
 .connection-line .connection-absent { color: var(--ink-soft); grid-column: 2 / 4; }
 .info-mark.connection-help { width: auto; min-height: 24px; padding: 0 4px; font: inherit; font-size: 12px; color: var(--accent-ink); }
 .connection-inline { margin-top: 4px; }
 .connection-inline .connection-scope { margin-bottom: 4px; }
 @container connection (width < 730px) {
-  .connection-line:has(.connection-placement) { grid-template-columns: 130px minmax(0, 1fr) minmax(0, auto); }
-  .connection-placement { grid-column: 1 / -1; max-width: none; }
+  .connection-line:has(.connection-placement) { grid-template-columns: 120px minmax(0, 1fr) minmax(0, auto); }
+  .connection-line:has(.connection-placement) .connection-actions { grid-column: 2; grid-row: 2; justify-content: start; }
+  .connection-line:has(.connection-placement) .connection-absent { grid-column: 2; }
+  .connection-placement { grid-column: 3; grid-row: 1; max-width: 185px; }
 }
 @container connection (width < 570px) {
   .connection-line, .connection-line:has(.connection-placement) { grid-template-columns: minmax(115px, 34%) minmax(0, 1fr); }
-  .connection-actions, .connection-placement { grid-column: 1 / -1; justify-content: start; }
+  .connection-actions, .connection-placement { grid-column: 1 / -1; grid-row: auto; justify-content: start; }
   .connection-line .connection-absent { grid-column: 2; }
 }
 
 /* Resolve skills: its band and the panel it opens above the Skills list (skillresolveui.ts). */
 .resolve-band { justify-content: space-between; gap: 10px; }
 .resolve-band > .band-text { flex: 1 1 auto; min-width: 0; }
-.resolve-panel { container: resolve / inline-size; display: flex; flex-direction: column; flex: 0 1 auto; max-height: min(64vh, calc(100vh - 220px)); margin: 6px 0 8px; border: 1px solid var(--control-line); border-radius: 9px; background: var(--surface); box-shadow: var(--lift); overflow: hidden; }
-.resolve-head { flex: none; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; padding: 8px 12px; border-bottom: 1px solid var(--line); background: var(--chrome); }
-.resolve-head-title { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; font-size: 12.5px; }
+.resolve-panel { container: resolve / inline-size; display: flex; flex-direction: column; flex: 0 1 auto; max-height: clamp(var(--resolver-room, 184px), calc(100vh - 376px), 52vh); margin: 4px 0 6px; border: 1px solid var(--control-line); border-radius: 9px; background: var(--surface); box-shadow: var(--lift); overflow: hidden; }
+.resolve-head { flex: none; display: flex; align-items: center; gap: 10px; padding: 6px 12px; border-bottom: 1px solid var(--line); background: var(--chrome); }
+.resolve-head-title { display: flex; flex: none; align-items: center; gap: 6px; font-size: 13px; }
+.resolve-hint { font-size: 12px; line-height: 17px; color: var(--ink-soft); }
 .resolve-presets { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
 .resolve-presets .btn[aria-pressed="true"] { background: var(--picked); border-color: var(--accent); color: var(--accent-ink); }
-.resolve-list { flex: 1 1 auto; min-height: 72px; overflow-y: auto; padding: 2px 0; }
+.resolve-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
 .resolve-row { padding: 7px 12px; border-bottom: 1px solid var(--line); }
 .resolve-row:last-child { border-bottom: 0; }
 .resolve-row.file-anchored { background: color-mix(in oklab, var(--picked) 45%, var(--surface)); }
@@ -3999,20 +4054,32 @@ code.connection-note { font-family: var(--mono); color: var(--ink); user-select:
 .resolve-check:has(input:disabled) { color: var(--ink-faint); cursor: default; }
 .resolve-check > input { margin: 0; accent-color: var(--accent); }
 .resolve-detail-btn { font-size: 11.5px; white-space: nowrap; }
-.resolve-why { display: flex; align-items: center; gap: 5px; margin: 4px 0 0; font-size: 11.5px; color: var(--warning); }
+.resolve-why { margin: 4px 0 0; font-size: 11.5px; color: var(--ink-soft); }
 .resolve-details { margin-top: 6px; padding: 7px 10px; border-radius: 6px; background: var(--chrome); border: 1px solid var(--line); font-size: 11.5px; line-height: 17px; color: var(--ink-soft); display: flex; flex-direction: column; gap: 3px; overflow-wrap: anywhere; }
 .resolve-details strong { color: var(--ink); font-weight: 560; }
 .resolve-file-wrap { margin-top: 6px; }
-.resolve-foot { flex: none; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 14px; padding: 8px 12px; border-top: 1px solid var(--line); background: var(--chrome); }
-.resolve-preview { flex: 1 1 320px; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
-.resolve-preview-line { display: flex; align-items: flex-start; gap: 5px; margin: 0; font-size: 12px; line-height: 17px; color: var(--ink-soft); overflow-wrap: anywhere; }
-.resolve-preview-line > svg { flex: none; margin-top: 2px; }
+.resolve-foot { flex: none; display: flex; align-items: center; gap: 10px; padding: 6px 12px; border-top: 1px solid var(--line); background: var(--chrome); }
+.resolve-preview { flex: 1; min-width: 0; max-height: 82px; overflow-y: auto; }
+.resolve-preview-line { display: flex; align-items: center; gap: 4px; font-size: 12px; line-height: 17px; font-weight: 500; overflow-wrap: anywhere; }
+.resolve-preview-line > svg { flex: none; }
 .resolve-preview-warn { color: var(--warning); font-weight: 500; }
 .resolve-actions { display: flex; align-items: center; gap: 6px; margin-left: auto; }
+@container resolve (width < 850px) {
+  .resolve-head { gap: 6px; padding-inline: 8px; }
+  .resolve-head-title > svg { display: none; }
+  .resolve-presets .btn.micro { padding-inline: 5px; }
+}
+@container resolve (width < 790px) {
+  .resolve-head-title { display: none; }
+}
 @container resolve (width < 680px) {
-  .resolve-head { padding: 7px 10px; }
-  .resolve-row { padding: 7px 10px; }
-  .resolve-foot { padding: 7px 10px; }
-  .resolve-row-controls { width: 100%; }
   .resolve-select { max-width: 100%; }
+}
+/* Leave room for the skill directory below, even on a short window with the resolver open. */
+@media (max-height: 660px) {
+  .resolve-panel:has(.resolve-details, .resolve-file-wrap) { --resolver-room: 220px; }
+  .resolve-details { padding-block: 4px; gap: 1px; margin-top: 3px; }
+  .resolve-head, .resolve-foot { padding-block: 4px; }
+  .resolve-row { padding-block: 4px; }
+  .resolve-select { height: 24px; }
 }

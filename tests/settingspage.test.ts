@@ -63,6 +63,7 @@ const api = {
   checkPluginUpdates: () => checkPluginUpdatesImpl(),
   pluginText: async (): Promise<PluginTextView> => ({ read: 0, of: 0, elsewhere: 0, reading: false, on: true }),
   retryPluginText: () => { retryPluginTextCalls++; return retryPluginTextImpl(); },
+  setReadDismissed: async () => {},
   onPluginTextChanged: (listener: (view: PluginTextView) => void) => { textListeners.add(listener); },
   onUpdatesChanged() {},
   onPluginUpdatesChanged() {},
@@ -76,7 +77,7 @@ const api = {
 const { dispatch } = installDom(api, { byId: id => (rendered ? findById(rendered, id) ?? null : null) });
 
 const { loadHistory, loadHome, setRenderer, showPage, state, undoAdded } = await import('../src/app.ts');
-const { coverageTitle } = await import('../src/matrix.ts');
+const { coverageTitle, coverageWords } = await import('../src/matrix.ts');
 const { formatRetryWhen, historyWindowControl, loadSettings, openHistoryWindow, openSettings, settingsPage } = await import('../src/settingspage.ts');
 const { checkPluginsNow, checkedWords, pluginUpdates } = await import('../src/pluginupdateview.ts');
 
@@ -170,6 +171,47 @@ test('plugin text reading state transitions redraw once on each change and stay 
 
   onPluginText({ read: 0, of: 0, elsewhere: 0, reading: false, on: true });
   assert.equal(redraws, drawsBefore + 3);
+});
+
+test('Dismissing a plugin read issue leaves other failures, real counts, retries and a way back', async () => {
+  const failures = ['SAP/open-ux-tools', 'sumup/sumup-skills'].map(sourceLabel => ({
+    sourceLabel, source: `https://github.com/${sourceLabel}.git`, operation: 'Checking server capabilities', at: 'HEAD',
+    plugins: ['sample'], marketplaces: ['market'], reason: 'Unable to read.', issueId: sourceLabel.split('/')[0]!,
+  }));
+  const view = { read: 332, of: 334, elsewhere: 262, reading: false, on: true, failures };
+  onPluginText(structuredClone(view));
+  findById(rendered, 'plugin-text-dismiss-SAP')!.click();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(document.activeElement?.id, 'setting-plugin-text-dismissed-toggle', 'focus moves even before the pushed view arrives');
+  const one = { ...view, failures: [{ ...failures[0]!, dismissed: true as const }, failures[1]!] };
+  onPluginText(one);
+  assert.doesNotMatch(textOf(findById(rendered, 'setting-plugin-text-failures')), /SAP/);
+  assert.match(textOf(findById(rendered, 'setting-plugin-text-failures')), /1 active source issue.*sumup/);
+  assert.match(textOf(findById(rendered, 'setting-plugin-text-dismissed')), /SAP/);
+  assert.ok(findById(rendered, 'plugin-text-restore-SAP'));
+  assert.doesNotMatch(coverageTitle(one), /SAP/);
+  assert.match(coverageTitle(one), /sumup/);
+  const both = { ...view, failures: failures.map(f => ({ ...f, dismissed: true as const })) };
+  onPluginText(both);
+  assert.equal(coverageTitle(both), '');
+  assert.equal(findById(rendered, 'setting-plugin-text-failures'), undefined);
+  assert.equal(findById(rendered, 'setting-plugin-text-notice')?.classList.contains('setting-attention'), false);
+  assert.match(textOf(findById(rendered, 'setting-plugin-text-notice')), /Read 332 of 334 plugins/);
+  assert.equal(findById(rendered, 'plugin-text-retry')?.disabled, false);
+  const retry = { ...both, reading: true };
+  onPluginText(retry);
+  assert.equal(findById(rendered, 'setting-plugin-text-notice')?.classList.contains('setting-progress'), false);
+  assert.equal(textOf(findById(rendered, 'setting-plugin-text-notice')), 'Read 332 of 334 plugins.');
+  assert.equal(coverageWords(retry), '332 of 334 plugins read');
+  assert.equal(findById(rendered, 'plugin-text-retry')?.disabled, true);
+  const more = { ...retry, of: 335, readingOther: true as const };
+  onPluginText(more);
+  assert.equal(findById(rendered, 'setting-plugin-text-notice')?.classList.contains('setting-progress'), true);
+  assert.match(coverageWords(more)!, /still reading/);
+  onPluginText({ ...view, read: 334, failures: [{ ...failures[0]!, dismissed: true, kept: true }] });
+  assert.equal(textOf(findById(rendered, 'setting-plugin-text-notice')), 'Read 334 of 334 plugins. Earlier text kept for 1 source.');
+  onPluginText({ ...view, read: 334, failures: [] });
+  assert.equal(findById(rendered, 'setting-plugin-text-dismissed'), undefined);
 });
 
 test('plugin text failure fold shows operation, source, exact truncation/ambiguity, actual retry time and Try again control', async () => {
