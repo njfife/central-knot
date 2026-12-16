@@ -11,7 +11,7 @@ Central Knot is a configuration mover, not a secret manager or security product.
 
 ## Merging and releases
 
-- Merge finished, checked work into `next` without waiting to be asked. Nathan basically always wants changes merged; hold back only for a real reason (unfinished, checks failing, or he said to wait). A subagent working under an orchestrator hands its branch to the orchestrator, which merges.
+- Submit every repository change through a pull request against `next`, including release preparation. Give Nathan the PR link so he can approve or decline the work. Wait for his approval and passing checks before merging. Never push directly to `next` or bypass review. A subagent hands its changes to the coordinator for inclusion in the PR.
 - Never tag, build or publish a release unless Nathan asks for one in the current conversation. An earlier request does not carry over to the next release.
 
 ## Platform focus
