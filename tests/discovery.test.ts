@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { discover, findApp, forgetVersions, probeVersion } from '../src/discovery.ts';
-import { appCandidates, executableCandidates, hasStatusNotifierWatcher, shellPath, TRAY_ASKS, TRAY_PAUSE_MS, trayWithin } from '../src/platform.ts';
+import { appCandidates, executableCandidates, hasStatusNotifierWatcher, pathBeside, shellPath, TRAY_ASKS, TRAY_PAUSE_MS, trayWithin } from '../src/platform.ts';
 import { isPresent } from '../src/presence.ts';
 import { lockSkip, withLock } from './fslock.ts';
 import { slashPath } from './wincompat.ts';
@@ -252,6 +252,27 @@ test('A tool is asked its version once while its binary is the same file, and ag
     forgetVersions();
     await read();
     assert.equal(await timesAsked(), 4);
+  } finally { await setup.cleanup(); }
+});
+
+test('The runtime search keeps the CLI first, then app and absolute login folders, with Homebrew last', { skip: process.platform === 'win32' }, () => {
+  const original = process.env.PATH;
+  try {
+    process.env.PATH = '/usr/bin:/bin';
+    assert.equal(pathBeside('/tools/pi', '/usr/bin:relative::/nvm/bin:/tools'), '/tools:/usr/bin:/bin:/nvm/bin:/opt/homebrew/bin:/usr/local/bin');
+    assert.equal(pathBeside('/tools/pi', ''), '/tools:/usr/bin:/bin:/opt/homebrew/bin:/usr/local/bin');
+  } finally { if (original === undefined) delete process.env.PATH; else process.env.PATH = original; }
+});
+
+test('The Pi version probe can use an interpreter in a different login folder', { skip: process.platform === 'win32' }, async () => {
+  const setup = await fixture();
+  try {
+    const binary = join(setup.home, 'pi'), runtime = join(setup.home, 'runtime');
+    await mkdir(runtime);
+    await writeFile(join(runtime, 'ck-test-node'), '#!/bin/sh\necho "pi 1.5.0"\n', { mode: 0o755 });
+    await writeFile(binary, '#!/usr/bin/env ck-test-node\n', { mode: 0o755 });
+    const snapshot = await discover({ home: setup.home, mode: 'actual', harness: 'pi-cli', runProbes: true, binaries: [binary], searchPath: runtime });
+    assert.equal(snapshot.probe.version, '1.5.0');
   } finally { await setup.cleanup(); }
 });
 
