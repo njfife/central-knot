@@ -9,7 +9,7 @@ import { acting, rerender, resolveSkillsAction, shownPath, state, whyKindReadOnl
 import { button, closeButton, h, icon, type Child } from './dom.ts';
 import { itemFile, pagePlace, placePanel, type FileMark } from './filepanel.ts';
 import {
-  canTakeSharedFor, defaultChoiceFor, eligibleLinksFor, goesWithShared, initialDraft, isPresetActive, previewResolution, resolvableSkills, withPreset,
+  blockedByChoice, canTakeSharedFor, defaultChoiceFor, eligibleLinksFor, goesWithShared, initialDraft, isPresetActive, previewResolution, resolvableSkills, withPreset,
   type OutsideDateCompare, type ResolvableSkill, type ResolvePreset, type SkillResolveChoice, type SkillResolveDraft,
 } from './skillresolve.ts';
 import type { HarnessId, HomeView } from './types.ts';
@@ -54,7 +54,12 @@ function draftNow(home: string, skills: readonly ResolvableSkill[]): SkillResolv
 /** One skill's choice changed by a click: the rest of its draft kept. */
 function choose(skill: ResolvableSkill, patch: Partial<SkillResolveChoice>): void {
   const was = ui.draft[skill.key] ?? defaultChoiceFor(skill), next: SkillResolveChoice = { ...was, ...patch };
-  if ('copy' in patch) delete next.auto;
+  if ('copy' in patch) {
+    delete next.auto;
+    if (!canTakeSharedFor(skill, next)) next.takeShared = false;
+    const eligible = eligibleLinksFor(skill, next);
+    next.takeLinks = next.takeLinks.filter(tool => eligible.includes(tool));
+  }
   if (next.adopt === 'shared' && !next.takeShared) delete next.adopt;
   if (next.adopt && next.adopt !== 'shared' && !next.takeLinks.includes(next.adopt)) delete next.adopt;
   ui.draft = { ...ui.draft, [skill.key]: next };
@@ -117,17 +122,18 @@ function resolveRow(skill: ResolvableSkill, choice: SkillResolveChoice, disabled
   }
   if (skill.shared) {
     const what = skill.shared.linkTo !== undefined ? 'link' : 'folder', can = canTakeSharedFor(skill, choice);
+    const blocked = blockedByChoice(skill, choice).filter(tool => skill.shared!.tools.includes(tool) || skill.shared!.links.some(link => link.tool === tool));
     const does = what === 'link' ? `Take out the link at ${shownPath(skill.shared.path)} (what it leads to stays as it is)` : `Move the folder at ${shownPath(skill.shared.path)} into Central Knot’s keeping`;
     controls.push(check(`resolve-shared-${skill.key}`, `Take over shared ${what === 'link' ? 'link' : 'copy'}`, skill.name,
-      !can ? 'Choose a copy first' : `${does} and give each tool that read it Central Knot’s copy; Undo puts it back`,
+      !can ? (waits ? 'Choose a copy first' : `${andList(blocked.map(toolName))} can’t load the chosen copy`) : `${does} and give each tool that read it Central Knot’s copy; Undo puts it back`,
       choice.takeShared, disabled || !can, on => choose(skill, { takeShared: on, takeLinks: on ? choice.takeLinks.filter(tool => !skill.links.some(link => link.tool === tool && goesWithShared(skill, link))) : choice.takeLinks })));
   }
   const eligible = eligibleLinksFor(skill, choice);
   for (const link of skill.links) {
-    const withShared = choice.takeShared && goesWithShared(skill, link);
+    const withShared = choice.takeShared && goesWithShared(skill, link), ok = eligible.includes(link.tool);
     controls.push(check(`resolve-link-${skill.key}-${link.tool}`, withShared ? `${short(link.tool)} link (with the shared copy)` : `Take over ${short(link.tool)} link`, skill.name,
-      withShared ? 'It leads to the shared copy, and goes with it' : waits ? 'Choose a copy first' : `Replace ${toolName(link.tool)}’s link with Central Knot’s copy; ${shownPath(link.target)} stays as it is, and Undo makes the link again`,
-      withShared || choice.takeLinks.includes(link.tool), disabled || withShared || !eligible.includes(link.tool),
+      withShared ? 'It leads to the shared copy, and goes with it' : waits ? 'Choose a copy first' : !ok ? `${toolName(link.tool)} can’t load the chosen copy` : `Replace ${toolName(link.tool)}’s link with Central Knot’s copy; ${shownPath(link.target)} stays as it is, and Undo makes the link again`,
+      withShared || choice.takeLinks.includes(link.tool), disabled || withShared || !ok,
       on => choose(skill, { takeLinks: on ? [...new Set([...choice.takeLinks, link.tool])] : choice.takeLinks.filter(tool => tool !== link.tool) })));
   }
   if (skill.inLibrary) {
@@ -231,10 +237,23 @@ export function skillsResolveBand(t: { tool?: string; kinds: readonly string[] }
   const newest = skills.filter(skill => skill.newest).length;
   const links = skills.reduce((sum, skill) => sum + eligibleLinksFor(skill, draft[skill.key] ?? defaultChoiceFor(skill)).length, 0);
   const shared = skills.filter(skill => canTakeSharedFor(skill, draft[skill.key] ?? defaultChoiceFor(skill))).length;
-  // Off, a preset says why: each link goes with a shared copy picked, or a copy waits to be chosen first.
-  const linksWithShared = skills.some(skill => (draft[skill.key]?.takeShared ?? false) && skill.links.some(link => goesWithShared(skill, link)));
-  const toggle = (id: string, label: string, n: number, on: boolean, title: string, which: ResolvePreset) => button({ variant: 'outline', size: 'micro', id, label: `${label} (${n})`,
-    disabled: disabled || !n, attrs: { 'aria-pressed': String(on), title: n ? title : which === 'links' && linksWithShared ? 'Each link goes with a shared copy you picked' : 'Choose a copy first' }, onclick: () => preset(which) });
+  // Off, a preset says why: each link goes with a shared copy picked, the chosen copy won't load in those tools, or a copy waits to be chosen first.
+  const choiceOf = (skill: ResolvableSkill) => draft[skill.key] ?? defaultChoiceFor(skill);
+  const linksWithShared = skills.some(skill => choiceOf(skill).takeShared && skill.links.some(link => goesWithShared(skill, link)));
+  const offTitle = (which: 'links' | 'shared') => {
+    const waits = skills.some(skill => (which === 'links' ? skill.links.length > 0 : !!skill.shared) && skill.needsChoice && choiceOf(skill).copy === 'skip');
+    const incompatible = skills.some(skill => {
+      const blocked = blockedByChoice(skill, choiceOf(skill));
+      return which === 'links' ? skill.links.some(link => blocked.includes(link.tool))
+        : !!skill.shared && [...skill.shared.tools, ...skill.shared.links.map(link => link.tool)].some(tool => blocked.includes(tool));
+    });
+    if (which === 'links' && linksWithShared && !waits && !incompatible) return 'Each link goes with a shared copy you picked';
+    if (incompatible && !waits) return 'The chosen copy can’t be loaded by those tools';
+    if (incompatible && waits) return 'Choose a loadable copy first';
+    return 'Choose a copy first';
+  };
+  const toggle = (id: string, label: string, n: number, on: boolean, title: string, which: 'links' | 'shared') => button({ variant: 'outline', size: 'micro', id, label: `${label} (${n})`,
+    disabled: disabled || !n, attrs: { 'aria-pressed': String(on), title: n ? title : offTitle(which) }, onclick: () => preset(which) });
   return h('section.resolve-panel', { id: 'skills-resolve-panel', 'aria-label': 'Resolve skills' },
     h('div.resolve-head', {},
       h('div.resolve-head-title', { title: 'Nothing changes until Apply. A skill whose copies’ times don’t tell the newest waits for your choice.' },

@@ -28,6 +28,7 @@ import { world, live, git } from './gitrepo-world.ts';
 import type { HarnessId, HomeView, MarketplaceView, PluginDetail, PluginsView } from '../src/types.ts';
 import { sourceKinds } from '../src/sources.ts';
 import { findById, installDom, textOf, type FakeNode } from './domstub.ts';
+import { standIn } from './standin.ts';
 
 let renderedRoot: FakeNode | undefined;
 const api: Record<string, (...args: unknown[]) => unknown> = {};
@@ -1062,6 +1063,199 @@ test('Plugin page does not show empty-recognition message for installed-only MCP
     assert.ok(row, 'malformed server appears in incoming list');
     assert.ok(row.held, 'malformed env server is held instead of silently dropping env');
   } finally {
+    await box.cleanup();
+  }
+});
+
+test('Local synthetic stdio MCP launches via fake Pi/Claude harnesses with exact args and env, blocks while bare node is present, clears stale Connected on failure, and recovers to Connected', async () => {
+  const box = await makeSyntheticHome(['claude-cli', 'pi-cli']);
+  const prevCheck = api.checkSignin, prevKeep = api.keepSignin;
+  try {
+    await libraryGate(box.context, { start: true });
+    const toolsHome = join(box.base, 'tools-home');
+    const binDir = join(toolsHome, '.local/bin');
+    const receiptFile = join(box.base, 'receipts.ndjson');
+    const callsFile = join(box.base, 'calls.log');
+    const crashFile = join(box.base, 'pi-crash.flag');
+    const synthScript = join(box.base, 'fixture service.mjs');
+    const runnerScript = join(box.base, 'fake-harness.cjs');
+
+    // Local synthetic stdio MCP script: reads JSON-RPC initialize, fails if SYNTH_FAIL is set, else logs receipt and answers.
+    await put(synthScript, [
+      "import { appendFileSync } from 'node:fs';",
+      "const timer = setTimeout(() => process.exit(2), 4000); timer.unref();",
+      "let buf = '';",
+      "process.stdin.setEncoding('utf8');",
+      "process.stdin.on('data', chunk => {",
+      "  buf += chunk; const nl = buf.indexOf('\\n'); if (nl < 0) return;",
+      "  const req = JSON.parse(buf.slice(0, nl));",
+      "  if (process.env.SYNTH_FAIL) { process.stderr.write(process.env.SYNTH_FAIL + '\\n'); process.exit(1); }",
+      "  const idx = process.argv.indexOf('--receipt');",
+      "  if (idx >= 0 && process.argv[idx + 1]) appendFileSync(process.argv[idx + 1], JSON.stringify({ tool: process.env.FAKE_TOOL || '', argv: process.argv.slice(2), mode: process.env.SYNTH_MODE || '', token: process.env.SYNTH_TOKEN || '' }) + '\\n');",
+      "  process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: req.id ?? 1, result: { serverInfo: { name: 'synth-stdio' } } }) + '\\n');",
+      "  process.exit(0);",
+      '});',
+    ].join('\n'));
+
+    // Fake Pi / Claude harness: reads placed config from $HOME, actually spawns each server's command + args + env, and reports authentic CLI output.
+    await put(runnerScript, [
+      "const { appendFileSync, existsSync, readFileSync } = require('node:fs');",
+      "const { spawnSync } = require('node:child_process');",
+      "const { join } = require('node:path');",
+      "module.exports = function runHarness(tool) {",
+      `  appendFileSync(${JSON.stringify(callsFile)}, tool + '\\n');`,
+      `  if (tool === 'pi' && existsSync(${JSON.stringify(crashFile)})) { process.stderr.write('SyntaxError: fixture unavailable\\n'); process.exit(1); }`,
+      "  const cfgPath = tool === 'pi' ? join(process.env.HOME, '.pi/agent/mcp.json') : join(process.env.HOME, '.claude.json');",
+      "  const servers = existsSync(cfgPath) ? (JSON.parse(readFileSync(cfgPath, 'utf8')).mcpServers || {}) : {};",
+      "  const init = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} }) + '\\n';",
+      "  const results = [];",
+      "  for (const [name, cfg] of Object.entries(servers)) {",
+      "    const r = spawnSync(cfg.command, Array.isArray(cfg.args) ? cfg.args : [], { input: init, env: { ...process.env, ...(cfg.env || {}), FAKE_TOOL: tool }, encoding: 'utf8', timeout: 4000 });",
+      "    let ok = false; try { ok = r.status === 0 && JSON.parse((r.stdout || '').trim()).result?.serverInfo?.name === 'synth-stdio'; } catch {}",
+      "    const err = (r.stderr || r.error?.message || 'failed').trim().split(/\\r?\\n/)[0] || 'failed';",
+      "    results.push({ name, cmd: cfg.command, ok, err });",
+      "  }",
+      "  if (tool === 'pi') {",
+      "    process.stdout.write(JSON.stringify({ servers: results.map(r => ({ name: r.name, enabled: true, state: r.ok ? 'connected' : 'failed', ...(r.ok ? {} : { error: r.err }) })) }) + '\\n');",
+      "    process.exit(results.some(r => !r.ok) ? 1 : 0);",
+      "  }",
+      "  const lines = ['Checking MCP server health...', '', ...results.map(r => r.ok ? `${r.name}: ${r.cmd} - ✔ Connected` : `${r.name}: ${r.cmd} - ✘ Failed to connect — ${r.err}`)];",
+      "  process.stdout.write(lines.join('\\n') + '\\n');",
+      "  process.exit(0);",
+      '};',
+      "if (require.main === module) module.exports(process.argv[2]);",
+    ].join('\n'));
+
+    for (const tool of ['pi', 'claude'] as const) {
+      await standIn(
+        join(binDir, tool),
+        `#!/bin/sh\nexec "${process.execPath}" "${runnerScript}" ${tool} "$@"\n`,
+        `require(${JSON.stringify(runnerScript)})(${JSON.stringify(tool)});`,
+      );
+    }
+
+    const piPath = join(box.home, '.pi/agent/mcp.json');
+    const placedArgs = [synthScript, '--tag', 'two words', '--receipt', receiptFile];
+    const readReceipts = async () => (await readFile(receiptFile, 'utf8').catch(() => ''))
+      .trim().split('\n').filter(Boolean).map(l => JSON.parse(l) as { tool: string; argv: string[]; mode: string; token: string });
+    const readCalls = async () => (await readFile(callsFile, 'utf8').catch(() => '')).trim().split('\n').filter(Boolean);
+
+    const refreshHome = async () => {
+      const mcp = await serversView(box.context, box.tools);
+      const home = {
+        home: box.home, mode: 'custom', syncOn: true,
+        sync: { managed: box.tools, access: { allowed: true }, gate: { state: 'ok' } },
+        snapshots: [
+          { harness: 'claude-cli', probe: { state: 'ok', version: '2.1.330' } },
+          { harness: 'pi-cli', probe: { state: 'ok', version: '1.7.0' } },
+        ],
+        pluginItems: [],
+        skills: { tools: [], items: [], library: {} },
+        agents: { tools: [], items: [], library: {} },
+        mcp,
+      } as unknown as HomeView;
+      state.home = home;
+      followView(state.mcpSignin, home);
+      return { home, rows: signinRows(home) };
+    };
+
+    setRenderer(() => {});
+    state.mcpSignin = { home: box.home, columns: {} };
+    api.checkSignin = (tool: unknown, _home: unknown, names: unknown) =>
+      checkSignin({ home: box.home, actual: false, toolsHome, searchPath: binDir }, tool as HarnessId, names as string[]);
+    api.keepSignin = async () => {};
+
+    // 1. Unmanaged bare node alongside a healthy stdio server blocks Check Pi with zero CLI spawns.
+    await put(piPath, JSON.stringify({
+      mcpServers: {
+        stray_bare: { type: 'stdio', command: 'node' },
+        portable: { type: 'stdio', command: process.execPath, args: placedArgs, env: { SYNTH_MODE: 'sample', SYNTH_TOKEN: 'exact-token-42' } },
+      },
+    }, null, 2));
+    assert.equal((await applyServers(box.context, box.tools, [{ key: 'portable', on: true, except: [], seenOn: false }])).stopped, undefined);
+    const blockedState = await refreshHome();
+    const blocked = launchBlockedTools(blockedState.home, blockedState.rows);
+    assert.ok(blocked['pi-cli']?.includes('stray_bare'), 'bare node blocks Pi check');
+    assert.equal(blocked['claude-cli'], undefined, 'Claude Code stays unblocked');
+    await checkColumns(['pi-cli'], true);
+    assert.deepEqual(await readCalls(), [], 'blocked Check Pi never spawns fake Pi');
+    assert.equal(state.mcpSignin.all, undefined, 'blocked Check all does not stamp checks.all');
+
+    // 2. Removing bare node unblocks Pi; Check all launches the placed stdio server in BOTH Pi and Claude Code with exact args & env.
+    await put(piPath, JSON.stringify({
+      mcpServers: {
+        portable: { type: 'stdio', command: process.execPath, args: placedArgs, env: { SYNTH_MODE: 'sample', SYNTH_TOKEN: 'exact-token-42' } },
+      },
+    }, null, 2));
+    const cleanState = await refreshHome();
+    assert.deepEqual(launchBlockedTools(cleanState.home, cleanState.rows), {});
+    await checkColumns(['pi-cli', 'claude-cli'], true);
+    assert.deepEqual(await readCalls(), ['pi', 'claude']);
+    const initialReceipts = await readReceipts();
+    assert.deepEqual(initialReceipts, [
+      { tool: 'pi', argv: placedArgs.slice(1), mode: 'sample', token: 'exact-token-42' },
+      { tool: 'claude', argv: placedArgs.slice(1), mode: 'sample', token: 'exact-token-42' },
+    ], 'both harnesses actually launched the placed script with exact args (including spaces) and env');
+    const row1 = cleanState.rows.find(r => r.id === 'portable')!;
+    assert.equal(cellNow(state.mcpSignin, 'pi-cli', row1, false, true).words, 'Connected');
+    assert.equal(cellNow(state.mcpSignin, 'claude-cli', row1, false, true).words, 'Connected');
+    assert.equal(state.mcpSignin.saved?.filter(r => r.outcome === 'connected').length, 2);
+    assert.ok(state.mcpSignin.all, 'Check all stamps checks.all when all tools succeed');
+
+    // 3a. Failing stdio launch after config edit clears prior Connected and reports real stderr error.
+    await put(piPath, JSON.stringify({
+      mcpServers: {
+        portable: { type: 'stdio', command: process.execPath, args: placedArgs, env: { SYNTH_FAIL: 'startup boom', SYNTH_TOKEN: 'bad' } },
+      },
+    }, null, 2));
+    await applyServers(box.context, box.tools, []);
+    const failingState = await refreshHome();
+    assert.equal(state.mcpSignin.all, undefined, 'config edit clears stale Check all stamp');
+    assert.equal(state.mcpSignin.saved?.some(r => r.tool === 'pi-cli'), false, 'config edit prunes Pi saved Connected');
+    await checkColumns(['pi-cli', 'claude-cli']);
+    const failedRow = failingState.rows.find(r => r.id === 'portable')!;
+    for (const tool of ['pi-cli', 'claude-cli'] as const) {
+      const failCell = cellNow(state.mcpSignin, tool, failedRow, false, true);
+      assert.equal(failCell.words, 'Couldn’t reach', tool);
+      assert.match(failCell.why ?? '', /startup boom/, tool);
+    }
+
+    // 3b. Repair env on disk -> applyServers syncs repair to Claude too -> Check all returns healthy Connected.
+    await put(piPath, JSON.stringify({
+      mcpServers: {
+        portable: { type: 'stdio', command: process.execPath, args: placedArgs, env: { SYNTH_MODE: 'recovered', SYNTH_TOKEN: 'fixed-ok' } },
+      },
+    }, null, 2));
+    await applyServers(box.context, box.tools, []);
+    const repairedState = await refreshHome();
+    await checkColumns(['pi-cli', 'claude-cli'], true);
+    assert.ok(state.mcpSignin.all, 'healthy Check all after repair stamps checks.all');
+    assert.equal(state.mcpSignin.saved?.filter(r => r.outcome === 'connected').length, 2);
+
+    // 3c. Unreadable Pi CLI crash clears stale Pi saved Connected and surfaces unreadable state (no stale Connected remains).
+    await put(crashFile, '1');
+    await checkColumns(['pi-cli', 'claude-cli'], true);
+    const rowEnd = repairedState.rows.find(r => r.id === 'portable')!;
+    assert.equal(state.mcpSignin.saved?.some(r => r.tool === 'pi-cli'), false, 'unreadable Pi check clears stale saved Connected');
+    const unreadableCell = cellNow(state.mcpSignin, 'pi-cli', rowEnd, false, true);
+    assert.equal(unreadableCell.words, 'Couldn’t read Pi’s answer');
+    assert.match(unreadableCell.line ?? '', /SyntaxError: fixture unavailable/);
+
+    // 3d. Clear crash -> Check all recovers to Connected with latest env receipt verified.
+    await rm(crashFile, { force: true });
+    await checkColumns(['pi-cli', 'claude-cli'], true);
+    assert.equal(cellNow(state.mcpSignin, 'pi-cli', rowEnd, false, true).words, 'Connected');
+    assert.equal(cellNow(state.mcpSignin, 'claude-cli', rowEnd, false, true).words, 'Connected');
+    assert.equal(state.mcpSignin.saved?.filter(r => r.outcome === 'connected').length, 2);
+    assert.ok(state.mcpSignin.all, 'Check all stamps checks.all again once all tools recover');
+    const lastTwo = (await readReceipts()).slice(-2);
+    assert.deepEqual(lastTwo, [
+      { tool: 'pi', argv: placedArgs.slice(1), mode: 'recovered', token: 'fixed-ok' },
+      { tool: 'claude', argv: placedArgs.slice(1), mode: 'recovered', token: 'fixed-ok' },
+    ], 'recovered launch uses updated env verbatim');
+  } finally {
+    api.checkSignin = prevCheck;
+    api.keepSignin = prevKeep;
     await box.cleanup();
   }
 });

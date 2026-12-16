@@ -18,7 +18,7 @@ import { noticeNames, plural, timeOrDay } from './model.ts';
 import { heldBy } from './otherbuildview.ts';
 import { pluginOnIn, rowCount } from './pluginrows.ts';
 import { heldKinds } from './presence.ts';
-import { repo, waitingCounts, waitingWords } from './repopage.ts';
+import { repo, repoBlockReason, waitingCounts, waitingWords } from './repopage.ts';
 import { asksNow, waitingForChoice } from './setupcounts.ts';
 import { sources } from './sourcespage.ts';
 import type { HarnessId, HomeMode, HomeView, SyncNotice } from './types.ts';
@@ -102,7 +102,7 @@ function repoRow() {
   const newer = !pull && !retry && !!view.pushBlocked;
   // Directions, not an item count: ↓ to pull (or pull again), ↑ to push.
   const shown = [pull + retry ? `↓${pull + retry}` : newer ? '↓' : '', push ? `↑${push}` : ''].filter(Boolean).join(' ');
-  const blocked = view.held ? 'Pull and Push are held' : view.problem ? 'Couldn’t reach the repo' : '';
+  const blocked = repoBlockReason(view);
   const words = waitingWords(counts);
   const said = [blocked, words.pull, words.retry, newer ? 'A newer commit to pull' : '', words.push].filter(Boolean).join(' · ');
   // While the repo can't be reached or is held, the counts are last seen: quiet, as on the page.

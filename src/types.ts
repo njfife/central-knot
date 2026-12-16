@@ -2021,6 +2021,8 @@ export type RepoView =
     checkedAt?: string;
     /** Why the last check could not reach the repo (`problem`), or why Pull and Push are held (`held`). */
     problem?: string;
+    /** Local Git could not read or compare the clone (e.g. blocked Xcode shim), so commit and change state are unknown. */
+    comparisonUnavailable?: true;
     held?: string;
     incoming: RepoChange[];
     outgoing: RepoChange[];

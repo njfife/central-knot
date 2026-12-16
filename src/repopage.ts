@@ -141,7 +141,8 @@ export async function loadRepo(check = false): Promise<void> {
 /** After a write: the page and the home both read again, so every page shows what Pull or Push left on disk. */
 async function settle(result: RepoResult, done: string, note?: string, warn?: boolean, items?: string[]) {
   repo.view = result.view;
-  repo.problem = result.stopped;
+  // When the connected view already carries the same reachability/setup problem, let view.problem drive problemBand so Try again is offered directly.
+  repo.problem = result.view.connected && result.stopped && result.view.problem === result.stopped ? undefined : result.stopped;
   repo.confirmDisconnect = false;
   clearCheckedNote();
   setHome(await api().refresh(), { reload: false });
@@ -384,11 +385,20 @@ function repoPhase(view: ConnectedRepoView, counts: Waiting): RepoPhase {
   return 'up-to-date';
 }
 
+// A cached check can still report a setup problem after the local comparison starts working again.
+const gitBlocked = (view: ConnectedRepoView) => view.comparisonUnavailable || isGitSetupProblem(view.problem);
+
+/** The Git page, status bar and sidebar use the same reason when changes cannot move. */
+export const repoBlockReason = (view: ConnectedRepoView) => view.held ? 'Pull and Push are held'
+  : gitBlocked(view) ? 'Git isn’t ready' : view.problem ? 'Couldn’t reach the repo' : '';
+
 /** What the state line's (?) card says for each state, matching only the buttons shown now. */
 function repoStateInfo(view: ConnectedRepoView, counts: Waiting, phase: RepoPhase): string {
   if (repo.checking) return 'Asking the repo for its latest commit. Nothing in your tools or the repo changes.';
   if (phase === 'held') return 'Pull and Push stay paused until the problem below is cleared. Nothing in your tools or the repo moves meanwhile.';
-  if (phase === 'problem') return 'Pull and Push wait until the repo can be reached again. Nothing in your tools changes meanwhile.';
+  if (phase === 'problem') return gitBlocked(view)
+    ? 'Pull and Push wait until Git is ready. Nothing in your tools changes meanwhile.'
+    : 'Pull and Push wait until the repo can be reached again. Nothing in your tools changes meanwhile.';
   if (phase === 'branch-gone') return 'That branch is no longer in the repo. Push puts this computer’s saved commit back as the branch.';
   if (phase === 'newer-commit') return 'The repo has a newer commit. Pull moves this computer to it.';
   if (phase === 'stuck') return 'Only items that can’t move differ right now. Each row below says what is holding it back.';
@@ -427,9 +437,7 @@ function stateLine(view: ConnectedRepoView, counts: Waiting, phase: RepoPhase): 
     : phase === 'stuck' ? part('circle-check', 'tone-muted', 'Nothing else to pull or push', true)
     : part('circle-check', 'tone-success', 'Up to date with the repo');
   const parts = repo.checking ? [part('refresh-cw', 'tone-muted spin', 'Checking the repo…')]
-    : phase === 'held' ? [part('circle-alert', 'tone-danger', 'Pull and Push are held')]
-    // Unreachable: the problem alone; the disabled buttons keep the counts last seen, and the note above the lists says why.
-    : phase === 'problem' ? [part('circle-alert', 'tone-danger', 'Couldn’t reach the repo')]
+    : phase === 'held' || phase === 'problem' ? [part('circle-alert', 'tone-danger', repoBlockReason(view))]
     // Nothing moves: what can't leads, in full ink, then the rest.
     : phase !== 'moving' ? [stuck ? part('triangle-alert', 'tone-warning', stuck) : null, settled]
     : [part(pullable ? 'arrow-down-to-line' : 'arrow-up-from-line', 'tone-accent', `Changes to ${ways}`)];
@@ -446,7 +454,7 @@ function stateLine(view: ConnectedRepoView, counts: Waiting, phase: RepoPhase): 
 function checkedText(view: ConnectedRepoView): string {
   const counts = waitingCounts(view);
   const phase = repoPhase(view, counts);
-  if (phase === 'held' || phase === 'problem') return phase === 'held' ? 'Pull and Push are held.' : 'Couldn’t reach the repo.';
+  if (phase === 'held' || phase === 'problem') return repoBlockReason(view) + '.';
   if (phase === 'moving') return 'Checked the repo: changes to pull or push.';
   const words = waitingWords(counts);
   const stuck = [words.stuckIn, words.stuckOut].filter(Boolean).join(', ');
@@ -525,7 +533,7 @@ function connectedPage(view: ConnectedRepoView) {
   const fileOf = (change: RepoChange) => ({ mark: marks.get(change), panel: file && file.mark === marks.get(change) ? file.panel : undefined });
   const latestDiffers = view.latest && view.latest.id !== view.base?.id;
   const inSync = !view.incoming.length && !view.outgoing.length;
-  const checked = repo.checking ? 'checking now…' : `checked ${when(view.checkedAt) ?? 'not yet'}${view.problem ? ' (couldn’t reach it)' : ''}`;
+  const checked = repo.checking ? 'checking now…' : `checked ${when(view.checkedAt) ?? 'not yet'}${gitBlocked(view) ? ' (Git unavailable)' : view.problem ? ' (couldn’t reach it)' : ''}`;
   // Only what has happened: right after Connect that is just the check.
   const parts = [view.pulledAt ? `pulled ${when(view.pulledAt)}` : '', view.pushedAt ? `pushed ${when(view.pushedAt)}` : '', checked].filter(Boolean);
   // One sentence; each part stays whole and keeps its comma, so a wrapped line breaks after a comma, never inside a time.
@@ -552,10 +560,12 @@ function connectedPage(view: ConnectedRepoView) {
         h('div.repo-address', {}, icon('git-branch', 16, 'tone-muted'), h('span.repo-address-text', {}, h('span.mono.repo-url', {}, view.url), h('span.repo-branch', { title: 'Branch' }, view.branch))),
         h('dl.facts.repo-facts', {},
           h('dt', {}, 'This computer is at'), h('dd', {}, view.base ? commitText({ ...view.base, at: undefined }) : h('span.tone-muted', {}, 'Nothing pulled or pushed yet')),
-          h('dt', {}, view.problem ? 'Repo, last seen' : 'Repo’s latest'), h('dd', {}, view.branchGone ? h('span.tone-warning', {}, 'Gone') : !view.latest ? h('span.tone-muted', {}, 'The repo is empty') : latestDiffers ? h('span.repo-latest', {}, commitText(view.latest), h('span.repo-new', {}, 'not pulled yet')) : h('span.tone-muted', {}, sameCommitText(counts))),
+          h('dt', {}, view.problem ? 'Repo, last seen' : 'Repo’s latest'), h('dd', {}, view.comparisonUnavailable ? h('span.tone-muted', {}, 'Couldn’t read') : view.branchGone ? h('span.tone-warning', {}, 'Gone') : !view.latest ? h('span.tone-muted', {}, 'The repo is empty') : latestDiffers ? h('span.repo-latest', {}, commitText(view.latest), h('span.repo-new', {}, 'not pulled yet')) : h('span.tone-muted', {}, sameCommitText(counts))),
           h('dt', {}, 'Activity'), h('dd', {}, h('span.repo-activity', {}, activity))),
         phase !== 'up-to-date' && showFolder ? h('div.repo-connect-actions', {}, showFolder) : null),
-      phase === 'problem' ? h('p.repo-stale', { id: WAITING_ID }, icon('info', 12), `${view.latest ? 'These lists are from the last time the repo was reached' : 'The repo hasn’t been reached yet'}; Pull and Push wait until it can be.`) : null,
+      phase === 'problem' ? h('p.repo-stale', { id: WAITING_ID }, icon('info', 12), view.comparisonUnavailable
+        ? 'Can’t compare with the repo until Git works; Pull and Push wait until then.'
+        : `${view.latest ? 'These lists are from the last time the repo was reached' : 'The repo hasn’t been reached yet'}; Pull and Push wait until it can be.`) : null,
       phase === 'held' ? null
         : inSync && phase === 'branch-gone' ? h('div.repo-in-sync', {}, h('span', {}, `Push puts the branch ${view.branch} back in the repo.`), pushControl)
         : inSync && phase === 'newer-commit' ? h('div.repo-in-sync', {}, h('span', {}, 'The repo has a newer commit that changes nothing in your Library or base instructions. Pull to move to it.'), pullControl)
@@ -590,10 +600,16 @@ function problemBand(unreachable: string | undefined) {
   const shown = repo.problem ?? unreachable;
   if (!shown) return null;
   // An action's refusal can be dismissed; a reason to read again (the repo out of reach, or reading failed) offers Try again.
+  // When local Git comparison is also unavailable, keep Try again actionable even beside a partial-change refusal.
   const refusal = !!repo.problem && repo.problem !== lastReadFailure;
+  const retryBlocked = !!repo.view?.connected && !!repo.view.comparisonUnavailable;
+  const tryAgain = button({
+    variant: 'outline', size: 'small', icon: 'refresh-cw', label: 'Try again', id: 'repo-try-again', disabled: !!state.busy,
+    onclick: () => { if (refusal) repo.problem = undefined; void loadRepo(true); },
+  });
+  const dismiss = closeButton(() => { repo.problem = undefined; rerender(); }, { id: 'repo-problem-dismiss' });
   return h('div.band.band-danger', { role: 'alert' }, icon('circle-alert', 14), h('span.band-text', {}, shown),
-    refusal ? closeButton(() => { repo.problem = undefined; rerender(); }, { id: 'repo-problem-dismiss' })
-      : button({ variant: 'outline', size: 'small', icon: 'refresh-cw', label: 'Try again', id: 'repo-try-again', disabled: !!state.busy, onclick: () => void loadRepo(true) }));
+    !refusal ? tryAgain : retryBlocked ? [tryAgain, dismiss] : dismiss);
 }
 
 /** The repo's layout and scope, folded by default on both the disconnected and connected views. */

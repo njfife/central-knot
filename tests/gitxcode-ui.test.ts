@@ -25,6 +25,9 @@ let nextPreview: SourcePreview = { refused: 'Blocked', link: 'https://github.com
 let nextAdd: { problem?: string; retryable?: true; view?: PluginsView; source?: string } = { problem: 'Blocked', retryable: true };
 let nextDetail: PluginDetail | null = null;
 let nextConnect: RepoResult = { stopped: 'Blocked', results: [], view: { connected: false, access: { allowed: true, reason: '' } } };
+let nextPull: RepoResult = { stopped: 'Blocked', results: [], view: { connected: false, access: { allowed: true, reason: '' } } };
+let nextRepoView: RepoResult['view'] | null = null;
+let repoCalls: boolean[] = [];
 
 const api = {
   sources: async () => ({ access: { allowed: true, reason: '' }, kinds: ['skill', 'agent', 'mcp'], sources: [] }),
@@ -33,8 +36,9 @@ const api = {
   addMarketplace: async (source: string) => { addCalls.push(source); return nextAdd; },
   pluginDetail: async (source: string, plugin: string) => { detailCalls.push([source, plugin]); return nextDetail; },
   pluginReadme: async () => null,
-  repo: async () => null,
+  repo: async (check = false) => { repoCalls.push(check); return nextRepoView; },
   connectRepo: async () => nextConnect,
+  pullRepo: async () => nextPull,
   refresh: async () => app.home ?? null,
   repoItemFile: async () => null,
   instructionBase: async () => null,
@@ -279,6 +283,91 @@ test('Git repo connect failure from Xcode license does not mark URL or Branch fi
   rendered = repoPage() as unknown as FakeNode;
   assert.equal(findById(rendered, 'repo-url')?.attrs['aria-invalid'], undefined, 'valid URL must not be marked aria-invalid on Git setup block');
   assert.equal(findById(rendered, 'repo-branch')?.attrs['aria-invalid'], undefined, 'valid branch must not be marked aria-invalid on Git setup block');
+});
+
+test('Library sources UI retry recovers from blocked Xcode preview to an addable preview without restart', async () => {
+  forgetSourcePrompts(true);
+  app.home = sampleHome();
+  app.page = 'sources';
+  app.busy = undefined;
+  sources.view = { access: { allowed: true, reason: '' }, kinds: ['skill', 'agent', 'mcp'], sources: [] };
+  sources.draft = 'https://github.com/acme/tools';
+  sources.preview = { refused: XCODE_LICENSE_PROBLEM, link: 'https://github.com/acme/tools', retryable: true };
+  nextPreview = {
+    token: 'tok-1', link: 'https://github.com/acme/tools', repository: 'https://github.com/acme/tools.git',
+    ref: 'main', folder: '', commit: '1111111111111111111111111111111111111111', commitAt: new Date().toISOString(), holds: 'items',
+    names: [{ kind: 'skill', key: 'hello', name: 'hello', state: 'make', preview: true }],
+  };
+
+  rendered = sourcesPage() as unknown as FakeNode;
+  assert.match(textOf(findById(rendered, 'source-preview')), /sudo xcodebuild -license/);
+  findById(rendered, 'source-preview-retry')!.click();
+  await settled();
+  rendered = sourcesPage() as unknown as FakeNode;
+  assert.equal(findById(rendered, 'source-preview-retry'), undefined, 'error retry button clears once preview succeeds');
+  assert.ok(findById(rendered, 'source-add'), 'recovered preview renders Add button without restart');
+  assert.match(textOf(findById(rendered, 'source-preview')), /hello/);
+});
+
+test('Connected Git repo Pull blocked by Xcode license keeps comparison unknown (no false empty/same), shows #repo-try-again directly and recovers without restart', async () => {
+  forgetRepoPrompts(true);
+  app.home = sampleHome();
+  app.page = 'repo';
+  app.busy = undefined;
+  const commit = { id: '1111111111111111111111111111111111111111', subject: 'init', at: new Date().toISOString() };
+  const incoming = [{ key: 'hello', kind: 'skill' as const, name: 'hello', change: 'added' as const, pull: 'moves' as const }];
+  const readyBeforeBase = {
+    connected: true as const, access: { allowed: true, reason: '' }, url: 'https://github.com/acme/config.git',
+    branch: 'main', localPath: '/tmp/repo', base: undefined, latest: commit,
+    checkedAt: new Date().toISOString(), incoming, outgoing: [],
+  };
+  const blockedBeforeBase = { ...readyBeforeBase, latest: undefined, problem: XCODE_LICENSE_PROBLEM, comparisonUnavailable: true as const, incoming: [] };
+  // Local comparison can work again before a fresh fetch clears the last check’s setup error.
+  repo.view = { ...readyBeforeBase, problem: XCODE_LICENSE_PROBLEM };
+  const cached = textOf(repoPage() as unknown as FakeNode);
+  assert.match(cached, /Git isn’t ready/);
+  assert.doesNotMatch(cached, /couldn’t reach (the repo|it)/i);
+  repo.view = readyBeforeBase;
+  nextPull = { stopped: XCODE_LICENSE_PROBLEM, results: [], view: blockedBeforeBase };
+
+  rendered = repoPage() as unknown as FakeNode;
+  findById(rendered, 'repo-pull')!.click();
+  await settled();
+  rendered = repoPage() as unknown as FakeNode;
+  const beforeText = textOf(rendered);
+  assert.match(beforeText, /sudo xcodebuild -license/);
+  assert.match(beforeText, /Couldn’t read/);
+  assert.match(beforeText, /Can’t compare with the repo until Git works/);
+  assert.doesNotMatch(beforeText, /The repo is empty|The repo hasn’t been reached yet|The same commit/);
+  assert.ok(findById(rendered, 'repo-try-again'), 'blocked connected repo shows #repo-try-again directly instead of hiding it behind dismiss');
+  assert.equal(findById(rendered, 'repo-problem-dismiss'), undefined);
+
+  // Also with an existing base: never falsely claim "The same commit" or "The repo is empty".
+  repo.view = { ...blockedBeforeBase, base: commit };
+  const withBaseText = textOf(repoPage() as unknown as FakeNode);
+  assert.match(withBaseText, /Couldn’t read/);
+  assert.doesNotMatch(withBaseText, /The repo is empty|The repo hasn’t been reached yet|The same commit/);
+
+  // Partway Pull refusal carrying partial-change guidance alongside comparisonUnavailable still exposes #repo-try-again and recovers cleanly.
+  repo.view = readyBeforeBase;
+  const wrappedPull = `Pull couldn’t finish: ${XCODE_LICENSE_PROBLEM} Anything it changed in your tools is in History.`;
+  nextPull = { stopped: wrappedPull, results: [], view: blockedBeforeBase };
+  rendered = repoPage() as unknown as FakeNode;
+  findById(rendered, 'repo-pull')!.click();
+  await settled();
+  rendered = repoPage() as unknown as FakeNode;
+  assert.match(textOf(rendered), /Anything it changed in your tools is in History\./);
+  assert.ok(findById(rendered, 'repo-try-again'), 'wrapped partial-change refusal with comparisonUnavailable still offers #repo-try-again');
+
+  repoCalls = [];
+  nextRepoView = readyBeforeBase;
+  findById(rendered, 'repo-try-again')!.click();
+  await settled();
+  rendered = repoPage() as unknown as FakeNode;
+  assert.deepEqual(repoCalls, [false, true], '#repo-try-again triggers fresh repo check');
+  assert.equal(findById(rendered, 'repo-try-again'), undefined, 'problem band clears after recovery');
+  assert.equal(repo.problem, undefined, 'wrapped refusal clears after #repo-try-again succeeds');
+  assert.ok(findById(rendered, 'repo-pull'), 'Pull button returns after recovery without restart');
 });
 
 test('Mac-only Git setup guidance shows inside (?) cards on macOS and stays absent on Linux and Windows', () => {

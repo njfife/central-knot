@@ -965,3 +965,133 @@ test('R2 Regression: preconfigured tool-disabled skill is not reported as on; co
     await box.cleanup();
   }
 });
+
+test('Multi-kind Codex-only plugin places skills with supporting files, agents and portable MCP on disk without native install, and Undoes cleanly', async () => {
+  const box = await codexOnlyFixture();
+  try {
+    // Enrich Codex-only plugin with a nested skill file, agent, Codex runtime.json (portable stdio + SSE + blocked host MCP),
+    // and contradictory fallback .mcp.json holding bare node that must never leak.
+    const checklist = 'Step 1: verify exact placed bytes.\nStep 2: confirm Undo removes supporting files.\n';
+    await putFile(join(box.plugDir, 'skills/alpha/references/checklist.txt'), checklist);
+    const agentSrc = '---\nname: Code Reviewer\ndescription: Reviews pull requests carefully.\nmodel: sonnet\n---\n\nInspect every diff for correctness.\n';
+    await putFile(join(box.plugDir, 'agents/reviewer.md'), agentSrc);
+    await putFile(join(box.plugDir, '.codex-plugin/plugin.json'), JSON.stringify({
+      name: 'synth-skills', version: '1.2.0', mcpServers: './runtime.json',
+    }, null, 2));
+    await putFile(join(box.plugDir, 'runtime.json'), JSON.stringify({
+      mcpServers: {
+        portable_stdio: {
+          command: 'node',
+          args: ['/opt/synthetic/mcp-tool.mjs', '--stdio'],
+          env: { MODE: 'placed', API_KEY: 'literal-value-kept' },
+        },
+        sse_feed: {
+          type: 'sse',
+          url: 'https://sse.example.test/events',
+          headers: { Authorization: 'Bearer literal-token' },
+        },
+        host_only: {
+          command: '/Applications/Example Host.app/Contents/Resources/node_repl',
+          args: ['--stdio'],
+          env: { RUNTIME_DIR: '${PLUGIN_ROOT}/runtime' },
+        },
+      },
+    }, null, 2));
+    await putFile(join(box.plugDir, '.mcp.json'), JSON.stringify({
+      mcpServers: { stale_bare: { command: 'node', args: [] } },
+    }, null, 2));
+
+    // Pre-existing tool settings and unrelated MCP entries that placement & Undo must preserve.
+    await putFile(join(box.home, '.claude.json'), JSON.stringify({
+      theme: 'dark',
+      mcpServers: { my_own: { type: 'stdio', command: 'my-own-mcp' } },
+    }, null, 2));
+    await putFile(join(box.home, '.copilot/mcp-config.json'), JSON.stringify({
+      mcpServers: { copilot_own: { type: 'local', command: 'copilot-own-mcp', tools: ['*'] } },
+    }, null, 2));
+
+    const detail = await box.markets.detail(box.marketDir, 'synth-skills');
+    const offered = (detail?.offeredItems ?? []).map(p => `${p.kind}:${p.key}`);
+    for (const expected of ['skill:alpha', 'agent:reviewer', 'mcp:portable_stdio', 'mcp:sse_feed']) {
+      assert.ok(offered.includes(expected), `offeredItems includes ${expected}`);
+    }
+    assert.equal(offered.includes('mcp:stale_bare'), false, 'fallback .mcp.json bare node never leaks into offeredItems');
+
+    await box.markets.view();
+    const beforeSnap = await snapshotHome(box.home);
+
+    // 1. Place compatible items into whole-blocked native tools (Claude Code & Copilot CLI).
+    const placed = await box.markets.turn(box.marketDir, 'synth-skills', 'place-items', undefined, box.home, undefined, undefined, ['claude-cli', 'copilot-cli']);
+    assert.equal(placed.stopped, undefined);
+    assert.deepEqual(box.calls, [], 'place-items never triggers native plugin install/uninstall');
+    assert.equal(await readFile(join(box.home, '.claude/plugins/installed_plugins.json'), 'utf8').catch(() => null), null);
+    assert.equal(await readFile(join(box.home, '.copilot/installed-plugins'), 'utf8').catch(() => null), null);
+
+    // Claude Code: supporting skill file, verbatim agent, portable stdio + SSE MCP, personal entries preserved, blocked/fallback/hooks absent.
+    assert.equal(await readFile(join(box.home, '.claude/skills/alpha/references/checklist.txt'), 'utf8'), checklist);
+    assert.equal(await readFile(join(box.home, '.claude/skills/mine/SKILL.md'), 'utf8'), box.personalMine);
+    assert.equal(await readFile(join(box.home, '.claude/agents/reviewer.md'), 'utf8'), agentSrc);
+    const claudeCfg = JSON.parse(await readFile(join(box.home, '.claude.json'), 'utf8')) as { theme?: string; mcpServers: Record<string, unknown> };
+    assert.equal(claudeCfg.theme, 'dark');
+    assert.deepEqual(claudeCfg.mcpServers.my_own, { type: 'stdio', command: 'my-own-mcp' });
+    assert.deepEqual(claudeCfg.mcpServers.portable_stdio, {
+      type: 'stdio', command: 'node', args: ['/opt/synthetic/mcp-tool.mjs', '--stdio'],
+      env: { MODE: 'placed', API_KEY: 'literal-value-kept' },
+    });
+    assert.deepEqual(claudeCfg.mcpServers.sse_feed, {
+      type: 'sse', url: 'https://sse.example.test/events', headers: { Authorization: 'Bearer literal-token' },
+    });
+    assert.equal('host_only' in claudeCfg.mcpServers, false);
+    assert.equal('stale_bare' in claudeCfg.mcpServers, false);
+    assert.equal(await readFile(join(box.home, '.claude/hooks/hooks.json'), 'utf8').catch(() => null), null);
+
+    // Copilot CLI: supporting skill file, translated .agent.md, translated local + SSE MCP, Copilot-incompatible skill skipped.
+    assert.equal(await readFile(join(box.home, '.copilot/skills/alpha/references/checklist.txt'), 'utf8'), checklist);
+    assert.equal(await readFile(join(box.home, '.copilot/skills/long-desc/SKILL.md'), 'utf8').catch(() => null), null);
+    const copilotAgent = await readFile(join(box.home, '.copilot/agents/reviewer.agent.md'), 'utf8');
+    assert.match(copilotAgent, /description: Reviews pull requests carefully\./);
+    assert.match(copilotAgent, /Inspect every diff for correctness\./);
+    const copilotCfg = JSON.parse(await readFile(join(box.home, '.copilot/mcp-config.json'), 'utf8')) as { mcpServers: Record<string, unknown> };
+    assert.deepEqual(copilotCfg.mcpServers.copilot_own, { type: 'local', command: 'copilot-own-mcp', tools: ['*'] });
+    assert.deepEqual(copilotCfg.mcpServers.portable_stdio, {
+      type: 'local', command: 'node', args: ['/opt/synthetic/mcp-tool.mjs', '--stdio'],
+      env: { MODE: 'placed', API_KEY: 'literal-value-kept' }, tools: ['*'],
+    });
+    assert.deepEqual(copilotCfg.mcpServers.sse_feed, {
+      type: 'sse', url: 'https://sse.example.test/events', headers: { Authorization: 'Bearer literal-token' }, tools: ['*'],
+    });
+    assert.equal('host_only' in copilotCfg.mcpServers, false);
+    assert.equal('stale_bare' in copilotCfg.mcpServers, false);
+
+    // Whole-plugin states stay not-installed in blocked native tools.
+    const viewAfter = await box.markets.view();
+    const entryAfter = viewAfter.marketplaces.find(m => m.name === 'synth-codex-market')!;
+    assert.equal(entryAfter.states['synth-skills']?.['claude-cli']?.state, 'not-installed');
+    assert.equal(entryAfter.states['synth-skills']?.['copilot-cli']?.state, 'not-installed');
+
+    // 2. Undo removes placed skills/supporting files, agents and MCP entries while preserving personal settings and cleaning records.
+    const undone = await box.markets.undoTurn(box.marketDir, 'synth-skills', placed.before ?? null, placed.back!, box.home);
+    assert.equal(undone.stopped, undefined);
+    assert.equal(await readFile(join(box.home, '.claude/skills/alpha/references/checklist.txt'), 'utf8').catch(() => null), null);
+    assert.equal(await readFile(join(box.home, '.copilot/skills/alpha/references/checklist.txt'), 'utf8').catch(() => null), null);
+    assert.equal(await readFile(join(box.home, '.claude/agents/reviewer.md'), 'utf8').catch(() => null), null);
+    assert.equal(await readFile(join(box.home, '.copilot/agents/reviewer.agent.md'), 'utf8').catch(() => null), null);
+    assert.equal(await readFile(join(box.home, '.claude/skills/mine/SKILL.md'), 'utf8'), box.personalMine);
+    assert.deepEqual(JSON.parse(await readFile(join(box.home, '.claude.json'), 'utf8')), {
+      theme: 'dark', mcpServers: { my_own: { type: 'stdio', command: 'my-own-mcp' } },
+    });
+    assert.deepEqual(JSON.parse(await readFile(join(box.home, '.copilot/mcp-config.json'), 'utf8')), {
+      mcpServers: { copilot_own: { type: 'local', command: 'copilot-own-mcp', tools: ['*'] } },
+    });
+
+    const afterUndoSnap = await snapshotHome(box.home);
+    assert.deepEqual(afterUndoSnap.records.plugins, beforeSnap.records.plugins);
+    const itemsIn = (rec: unknown) => Object.keys((rec as { items?: Record<string, unknown> } | undefined)?.items ?? {});
+    for (const k of ['alpha', 'beta', 'gamma', 'long-desc']) assert.equal(itemsIn(afterUndoSnap.records.skills).includes(k), false);
+    assert.equal(itemsIn(afterUndoSnap.records.agents).includes('reviewer'), false);
+    assert.equal(itemsIn(afterUndoSnap.records.mcp).includes('portable_stdio'), false);
+    assert.equal(itemsIn(afterUndoSnap.records.mcp).includes('sse_feed'), false);
+  } finally {
+    await box.cleanup();
+  }
+});

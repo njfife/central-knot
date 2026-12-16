@@ -4,7 +4,7 @@
 // a home or a tool, only this build's plugin-text.json (writeDurably).
 // - A plugin kept in its marketplace: its catalog's own read (plugins.ts parseCatalog `keepContents`), at every run.
 // - A plugin kept in another repository (catalogdetail.ts remoteOf): at its pinned commit (unpinned: its ref's tip, once a day),
-//   probed for filtering (`git ls-remote` capped at PROBE_READ), then the tree with no contents and only the files the
+//   probed for filtering (`git ls-remote --heads`, capability trace bounded at PROBE_READ), then the tree with no contents and only the files the
 //   app's reader names (catalogdetail.ts searchedParts, capped at MOST_READ), in a bare repository made for that one fetch and
 //   deleted after (fetchRepository). One fetch per repository and commit serves all its plugins.
 // - Failures are diagnosed structurally first (`RunResult.reason`: overflow, timeout, missing, spawn error) before delegating
@@ -74,8 +74,10 @@ const RETRY_MS = 10 * 60_000;
 const MOST_ENTRIES = 20_000, MOST_FILES = 2_000, PROBE_READ = 4 * 1024 * 1024, MOST_READ = 32 * 1024 * 1024, GIT_MS = 60_000;
 /** Full-success remote repos are batched at most this many per compact log line. */
 const BATCH_LOG_REPOS = 20;
+/** One packet-trace line emitted by Git's `GIT_TRACE_PACKET=1` (`GIT_TRACE_BARE=1`, or timestamp + optional `file:line`), never matching `remote:` or `fatal:` lines. */
+const PACKET_LINE = /^(?:\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:\s+\S+:\d+)?\s+)?packet:\s+\S+[<>](?: |$)/;
 /** What a server says it can do, in a packet Git received (its trace names the program that received it): v2's `fetch=` values, or v0's list after the first ref's NUL. */
-const CAPABILITIES = /^.*packet:\s+\S+< (?:fetch=(.*)|[0-9a-f]{40,64} \S+\\0(.*))$/m;
+const CAPABILITIES = /^(?:\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:\s+\S+:\d+)?\s+)?packet:\s+\S+< (?:fetch(?:=(.*))?|[0-9a-f]{40,64} \S+\\0(.*))$/m;
 /** The files a plugin's own lists are in: fetched first, with the links, since they name the rest. */
 const MANIFESTS = ['.claude-plugin/plugin.json', '.codex-plugin/plugin.json', '.mcp.json'];
 
@@ -100,7 +102,7 @@ const GIT_OUTPUT_KIND: Record<GitStep, string> = {
   'fetch-files': 'Git plugin-file fetch output',
   'read-files': 'Git plugin-file content output',
 };
-const outputKind = (step: GitStep, stream: 'stdout' | 'stderr' | 'output') => (step === 'probe' && stream === 'stderr' ? 'Git capability-check packet trace'
+const outputKind = (step: GitStep, stream: 'stdout' | 'stderr' | 'output') => (step === 'probe' && stream === 'stderr' ? 'Git capability-check diagnostic output'
   : step === 'probe' && stream === 'stdout' ? 'Git capability-check ref list'
   : step === 'read-files' && stream === 'stderr' ? 'Git plugin-file read diagnostic output'
   : step === 'list-folder' && stream === 'stderr' ? 'Git file-listing diagnostic output'
@@ -167,7 +169,7 @@ export function stepFailure(
     const message = `${what} exceeded the ${formatByteLimit(limitBytes)} output limit and was cut. Automatic retries will keep hitting this limit unless the command outputs less.`;
     return { step, cause: 'output-limit', reason: message, logText: message, truncated: { what, limitBytes, stream } };
   }
-  let cleaned = stripPackets ? ran.output.split('\n').filter(line => !line.includes('packet:')).join('\n') : ran.output;
+  let cleaned = stripPackets ? ran.output.split('\n').filter(line => !PACKET_LINE.test(line.replace(/\r$/, ''))).join('\n') : ran.output;
   if (stripRef && stripRef !== 'HEAD') cleaned = cleaned.split(stripRef).join('<ref>');
   if (ran.reason === 'missing' || ran.code === 'missing') {
     const fail = gitSetupFailure('missing', '', 'repository')!;
@@ -272,16 +274,27 @@ function blobsFrom(out: Buffer): Map<string, Buffer> {
 
 /**
  * Whether a repository's server filters what it sends, asked before anything is fetched from it (one that declines a filtered
- * fetch sends the whole commit instead): its capabilities, through `ls-remote` with Git's packet trace on (capped at
- * `probeBytes`, 4 MB by default). True only when the probe ended well and received the capability `filter` itself; else a
- * structured StepProblem, and nothing is fetched.
+ * fetch sends the whole commit instead): its capabilities, through `ls-remote --heads` (sending `ref-prefix refs/heads/` on
+ * protocol v2 so tags and pull refs are not advertised) with Git's packet trace on. Once the capability line has been captured
+ * within `probeBytes` (4 MB by default), subsequent packet-trace lines are discarded so large branch lists or protocol v0
+ * advertisements do not overflow stderr, while stdout, non-packet stderr, pre-capability trace and unended lines still fail
+ * closed at `probeBytes`. True only when the probe ended well and received the capability `filter` itself; else a structured
+ * StepProblem, and nothing is fetched.
  */
 async function filters(url: string, signal: AbortSignal, probeBytes: number): Promise<true | StepProblem> {
-  const asked = await runGit(['ls-remote', '--', url, 'HEAD'], GIT_MS, { signal, maxBytes: probeBytes, env: { GIT_TRACE_PACKET: '1' } });
+  let sawCapabilities = false;
+  const keepStderrLine = (line: string) => {
+    if (sawCapabilities && PACKET_LINE.test(line)) return false;
+    if (!sawCapabilities && CAPABILITIES.test(line)) sawCapabilities = true;
+    return true;
+  };
+  const asked = await runGit(['ls-remote', '--heads', '--', url, 'HEAD'], GIT_MS, {
+    signal, maxBytes: probeBytes, env: { GIT_TRACE_PACKET: '1', GIT_TRACE_BARE: '1' }, keepStderrLine,
+  });
   if (asked.code !== 0) return stepFailure(asked, 'probe', probeBytes, true);
-  const said = CAPABILITIES.exec(asked.output);
+  const said = CAPABILITIES.exec(asked.stderr.toString('utf8').replace(/\r/g, ''));
   if (!said) return { step: 'probe', cause: 'no-capabilities', reason: 'Its server did not say what it can send.', logText: 'its server did not say what it can send.' };
-  return (said[1] ?? said[2]!).trim().split(/\s+/).includes('filter')
+  return (said[1] ?? said[2] ?? '').trim().split(/\s+/).includes('filter')
     || { step: 'probe', cause: 'no-filter', reason: 'Its server declines a filtered fetch, and a whole copy is never taken.', logText: 'its server declines a filtered fetch, and a whole copy is never taken.' };
 }
 

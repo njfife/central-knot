@@ -7,12 +7,12 @@ import assert from 'node:assert/strict';
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { mkdir, mkdtemp, readdir, readFile, realpath, rename, rm, symlink, writeFile } from 'node:fs/promises';
-import { createServer, request as forward, type Server } from 'node:http';
+import { createServer, request as forward, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { searchedParts } from '../src/catalogdetail.ts';
-import { readCatalog, runGit } from '../src/plugins.ts';
+import { readCatalog, run, runGit } from '../src/plugins.ts';
 import { formatByteLimit, logSuccessBatch, pluginTextJob, repoLabel, stepFailure, type PluginText } from '../src/plugintext.ts';
 import type { PluginTextView } from '../src/types.ts';
 import { withLock } from './fslock.ts';
@@ -103,11 +103,20 @@ async function world() {
  */
 function holdingProxy(target: string) {
   const waiting: (() => void)[] = [];
-  const state = { hold: '' as string | string[], failNext: new Map<string, number>(), asked: new Map<string, number>(), sent: new Map<string, number>(), waiting, server: undefined as unknown as Server,
-    release() { state.hold = ''; waiting.splice(0).forEach(go => go()); } };
+  const state = {
+    hold: '' as string | string[],
+    failNext: new Map<string, number>(),
+    intercept: undefined as ((repo: string, request: IncomingMessage, response: ServerResponse) => boolean) | undefined,
+    asked: new Map<string, number>(),
+    sent: new Map<string, number>(),
+    waiting,
+    server: undefined as unknown as Server,
+    release() { state.hold = ''; waiting.splice(0).forEach(go => go()); },
+  };
   state.server = createServer((request, response) => {
     const repo = /\/([\w-]+\.git)\//.exec(request.url ?? '')?.[1] ?? '';
     state.asked.set(repo, (state.asked.get(repo) ?? 0) + 1);
+    if (state.intercept?.(repo, request, response)) return;
     const go = () => {
       const upstream = forward(`${target}${request.url}`, { method: request.method, headers: request.headers }, reply => {
         response.writeHead(reply.statusCode ?? 502, reply.headers);
@@ -716,8 +725,8 @@ test('stepFailure inspects structured RunResult.reason before Git text matching 
     stdout: Buffer.alloc(46), stderr: Buffer.alloc(fourMb),
   }, 'probe', fourMb, true);
   assert.equal(errOnly.cause, 'output-limit');
-  assert.deepEqual(errOnly.truncated, { what: 'Git capability-check packet trace (stderr)', limitBytes: fourMb, stream: 'stderr' });
-  assert.match(errOnly.reason, /Git capability-check packet trace \(stderr\) exceeded the 4 MB output limit and was cut\. Automatic retries will keep hitting this limit unless the command outputs less\./);
+  assert.deepEqual(errOnly.truncated, { what: 'Git capability-check diagnostic output (stderr)', limitBytes: fourMb, stream: 'stderr' });
+  assert.match(errOnly.reason, /Git capability-check diagnostic output \(stderr\) exceeded the 4 MB output limit and was cut\. Automatic retries will keep hitting this limit unless the command outputs less\./);
   assert.doesNotMatch(errOnly.reason, /no access|not found|repository.*(size|large|big)/i);
 
   // Proven stdout overflow on 32 MB command output, and stderr overflow on cat-file uses diagnostic label (not content).
@@ -772,6 +781,28 @@ test('stepFailure inspects structured RunResult.reason before Git text matching 
   assert.equal(stripped.cause, 'unclassified');
   assert.match(stripped.reason, /502/);
   assert.doesNotMatch(stripped.reason, /No access, or no repository there/i);
+
+  // Bare and full-timestamp Git packet traces are stripped, while genuine non-trace diagnostics containing "packet:" are kept.
+  const strippedActualTrace = stepFailure({
+    code: 128,
+    output: [
+      'packet:    ls-remote< 0123456789 refs/heads/fix-404',
+      '14:11:23.697800 pkt-line.c:85           packet:          git< 0123456789 refs/heads/access-denied',
+      'fatal: unable to access \'https://example.test/r.git/\': The requested URL returned error: 502',
+    ].join('\n'),
+    stdout: Buffer.alloc(0), stderr: Buffer.alloc(0),
+  }, 'probe', fourMb, true);
+  assert.equal(strippedActualTrace.cause, 'unclassified');
+  assert.match(strippedActualTrace.reason, /502/);
+  assert.doesNotMatch(strippedActualTrace.reason, /No access, or no repository there/i);
+
+  const keptDiagnostic = stepFailure({
+    code: 128,
+    output: 'packet:          git< version 2\nfatal: remote error: packet: access denied',
+    stdout: Buffer.alloc(0), stderr: Buffer.alloc(0),
+  }, 'probe', fourMb, true);
+  assert.equal(keptDiagnostic.cause, 'no-access');
+  assert.match(keptDiagnostic.reason, /No access, or no repository there/i);
 
   // Post-probe missing branch named fix-404 must report missing-ref, never "No access, or no repository there".
   const missingRef = stepFailure({
@@ -839,59 +870,109 @@ test('logSuccessBatch formats single repos, compact batched repos=, mixed status
 
 test('Probe and command-output boundaries report exact truncated output without misclassifying leaked refs or inferring repository size', { skip: noPosix }, async () => {
   const w = await world();
+  const pkt = (line: string) => `${(line.length + 4).toString(16).padStart(4, '0')}${line}`;
   try {
-    // 1. Probe output boundary with leaked refs ending in fix-404 and access-denied (keeping original `ls-remote -- url HEAD`).
-    const branchPin = await commit(join(w.base, 'src/branchheavy'), {
-      'skills/fix-404/SKILL.md': '---\nname: fix-404\ndescription: Fixes 404 handling.\n---\n' + 'x'.repeat(2048) + '\n',
-    });
-    const branchUpdates = Array.from({ length: 120 }, (_, i) => `create refs/heads/topic-${i}-fix-404-access-denied ${branchPin}`).join('\n') + '\n';
-    execFileSync('git', ['-C', join(w.base, 'src/branchheavy'), 'update-ref', '--stdin'], { input: branchUpdates });
-    w.serve('branchheavy');
-    const probeMeasure = await runGit(['ls-remote', '--', 'https://example.test/branchheavy.git', 'HEAD'], 15_000, { env: { GIT_TRACE_PACKET: '1' } });
-    assert.equal(probeMeasure.code, 0);
-    const exactProbe = probeMeasure.stderr.length;
-    assert.ok(exactProbe > 8000, `expected sizable probe stderr, got ${exactProbe}`);
-    await put(join(w.market, '.claude-plugin/marketplace.json'), JSON.stringify({ name: 'made-up', plugins: [
-      { name: 'branch-heavy', source: { source: 'url', url: 'https://example.test/branchheavy.git', sha: branchPin } },
-    ] }));
-    // Within probe cap: succeeds cleanly.
-    let okProbeEnds = 0;
-    const okProbeViews: PluginTextView[] = [];
-    const okProbeJob = pluginTextJob({
-      dataDir: join(w.base, 'data-probe-ok'), on: () => true, listings: async () => ({ sources: [w.market], complete: true }),
-      log: () => {}, limits: { probeBytes: exactProbe + 512 },
-      changed: view => { okProbeViews.push(view); if (!view.reading) okProbeEnds++; },
-    });
-    okProbeJob.restart();
-    await until(() => okProbeEnds > 0, 'probe within cap');
-    assert.equal(okProbeViews.at(-1)?.read, 1);
-    assert.equal(okProbeViews.at(-1)?.failures, undefined);
-    await okProbeJob.stop();
+    const probeCap = 4096;
+    const now0 = Date.UTC(2026, 11, 15, 16, 0, 0);
 
-    // Past probe cap: fails cleanly with exact truncated packet trace, never implying no access or repository size.
+    // 1a. Genuine pre-capability packet-trace overflow (exceeds probeBytes before any fetch= capability line) with leaked fix-404 / access-denied text.
+    w.proxy.intercept = (repo, request, response) => {
+      if (repo === 'precap.git' && request.url?.includes('/info/refs')) {
+        const body = [
+          pkt('# service=git-upload-pack\n'), '0000',
+          pkt('version 2\n'),
+          ...Array.from({ length: 80 }, (_, i) => pkt(`x-cap-${i}=topic-fix-404-access-denied-${'x'.repeat(40)}\n`)),
+          pkt('fetch=shallow filter\n'),
+          '0000',
+        ].join('');
+        response.writeHead(200, { 'content-type': 'application/x-git-upload-pack-advertisement' }).end(body);
+        return true;
+      }
+      if (repo === 'errflood.git' && request.url?.includes('/info/refs')) {
+        const body = [pkt('# service=git-upload-pack\n'), '0000', pkt('version 2\n'), pkt('ls-refs=unborn\n'), pkt('fetch=shallow filter\n'), '0000'].join('');
+        response.writeHead(200, { 'content-type': 'application/x-git-upload-pack-advertisement' }).end(body);
+        return true;
+      }
+      if (repo === 'errflood.git' && request.url?.includes('/git-upload-pack')) {
+        // Contains `packet: git< ` inside a remote error line so unanchored packet matching would wrongly drop it after capabilities.
+        response.writeHead(200, { 'content-type': 'application/x-git-upload-pack-result' }).end(pkt(`ERR packet: git< ${'fix-404 access denied '.repeat(260)}\n`));
+        return true;
+      }
+      if (repo === 'no-options.git') {
+        const advert = request.url?.includes('/info/refs');
+        const body = advert
+          ? [pkt('# service=git-upload-pack\n'), '0000', pkt('version 2\n'), pkt('ls-refs\n'), pkt('fetch\n'), '0000'].join('')
+          : '0000';
+        response.writeHead(200, { 'content-type': advert ? 'application/x-git-upload-pack-advertisement' : 'application/x-git-upload-pack-result' }).end(body);
+        return true;
+      }
+      if (repo === 'spoof.git' && request.url?.includes('/info/refs')) {
+        const body = [pkt('# service=git-upload-pack\n'), '0000', pkt('version 2\n'), pkt('ls-refs=unborn\n'), '0000'].join('');
+        response.writeHead(200, { 'content-type': 'application/x-git-upload-pack-advertisement' }).end(body);
+        return true;
+      }
+      if (repo === 'spoof.git' && request.url?.includes('/git-upload-pack')) {
+        response.writeHead(200, { 'content-type': 'application/x-git-upload-pack-result' }).end(pkt('ERR packet: git< fetch=filter\n'));
+        return true;
+      }
+      return false;
+    };
+
+    // 1b. Genuine probe stdout overflow: real branches matching HEAD (`refs/heads/bNNN-fix-404/HEAD`) fill stdout past probeCap while stderr stays small.
+    const headMatchPin = await commit(join(w.base, 'src/headmatch'), {
+      'skills/fix-404/SKILL.md': '---\nname: fix-404\ndescription: Skill.\n---\nBody.\n',
+    });
+    w.serve('headmatch');
+    await writeFile(join(w.served, 'headmatch.git/packed-refs'), `${headMatchPin} refs/heads/main\n` + Array.from({ length: 100 }, (_, i) => `${headMatchPin} refs/heads/b${String(i).padStart(3, '0')}-fix-404-access-denied/HEAD`).join('\n') + '\n');
+
+    await put(join(w.market, '.claude-plugin/marketplace.json'), JSON.stringify({ name: 'made-up', plugins: [
+      { name: 'pre-cap', source: { source: 'url', url: 'https://example.test/precap.git' } },
+      { name: 'err-flood', source: { source: 'url', url: 'https://example.test/errflood.git' } },
+      { name: 'head-match', source: { source: 'url', url: 'https://example.test/headmatch.git', sha: headMatchPin } },
+      { name: 'spoof-cap', source: { source: 'url', url: 'https://example.test/spoof.git' } },
+      { name: 'no-options', source: { source: 'url', url: 'https://example.test/no-options.git' } },
+    ] }));
     const overflowLogs: string[] = [];
     const overflowViews: PluginTextView[] = [];
     let overflowEnds = 0;
-    const now0 = Date.UTC(2026, 11, 15, 16, 0, 0);
     const probeFailJob = pluginTextJob({
       dataDir: join(w.base, 'data-probe-over'), on: () => true, listings: async () => ({ sources: [w.market], complete: true }),
-      log: line => overflowLogs.push(line), now: () => now0, limits: { probeBytes: exactProbe - 256 },
+      log: line => overflowLogs.push(line), now: () => now0, limits: { probeBytes: probeCap },
       changed: view => { overflowViews.push(view); if (!view.reading) overflowEnds++; },
     });
     probeFailJob.restart();
-    await until(() => overflowEnds > 0, 'probe overflow run');
+    await until(() => overflowEnds > 0, 'genuine probe overflow run');
     const probeFailView = overflowViews.at(-1)!;
     assert.equal(probeFailView.read, 0);
-    assert.equal(probeFailView.failures?.length, 1, 'structured failure reported on probe overflow');
-    const pf = probeFailView.failures![0]!;
-    assert.equal(pf.operation, 'Checking server capabilities');
-    assert.equal(pf.sourceLabel, 'example.test/branchheavy');
-    assert.deepEqual(pf.plugins, ['branch-heavy']);
-    assert.deepEqual(pf.truncated, { what: 'Git capability-check packet trace (stderr)', limitBytes: exactProbe - 256 });
-    assert.doesNotMatch(pf.reason, /no access|not found|sign-in|repository.*(size|large|big)/i, 'overflow with leaked fix-404/access-denied refs never implies no access or repo size');
-    assert.equal(pf.retryAt, now0 + 10 * 60_000, 'retryAt matches exact 10-minute backoff');
-    assert.ok(overflowLogs.some(line => line.includes('[ck op=plugin-text status=failed') && line.includes('cause=output-limit') && line.includes('step=probe') && line.includes('truncated=1') && line.includes('stream=stderr')), `expected structured overflow log: ${overflowLogs.join('\n')}`);
+    assert.equal(probeFailView.failures?.length, 5);
+    assert.match(probeFailView.failures!.find(f => f.sourceLabel === 'example.test/no-options')!.reason, /declines a filtered fetch/);
+    assert.equal(w.proxy.asked.get('no-options.git'), 2, 'fetch without features does not authorize a download');
+    const preCapFail = probeFailView.failures!.find(f => f.sourceLabel === 'example.test/precap')!;
+    assert.equal(preCapFail.operation, 'Checking server capabilities');
+    assert.deepEqual(preCapFail.plugins, ['pre-cap']);
+    assert.deepEqual(preCapFail.truncated, { what: 'Git capability-check diagnostic output (stderr)', limitBytes: probeCap });
+    assert.doesNotMatch(preCapFail.reason, /no access|not found|sign-in|repository.*(size|large|big)/i, 'pre-capability overflow with fix-404/access-denied never implies no access or repo size');
+    assert.equal(preCapFail.retryAt, now0 + 10 * 60_000, 'retryAt matches exact 10-minute backoff');
+    assert.ok(overflowLogs.some(line => line.includes('precap.git') && line.includes('cause=output-limit') && line.includes('step=probe') && line.includes('truncated=1') && line.includes('stream=stderr')), `expected structured precap overflow log: ${overflowLogs.join('\n')}`);
+
+    const errFloodFail = probeFailView.failures!.find(f => f.sourceLabel === 'example.test/errflood')!;
+    assert.equal(errFloodFail.operation, 'Checking server capabilities');
+    assert.deepEqual(errFloodFail.truncated, { what: 'Git capability-check diagnostic output (stderr)', limitBytes: probeCap });
+    assert.doesNotMatch(errFloodFail.reason, /no access|not found|sign-in|repository.*(size|large|big)/i, 'post-capability non-packet stderr overflow never implies no access or repo size');
+    assert.ok(overflowLogs.some(line => line.includes('errflood.git') && line.includes('cause=output-limit') && line.includes('stream=stderr')));
+
+    const headMatchFail = probeFailView.failures!.find(f => f.sourceLabel === 'example.test/headmatch')!;
+    assert.equal(headMatchFail.operation, 'Checking server capabilities');
+    assert.deepEqual(headMatchFail.truncated, { what: 'Git capability-check ref list (stdout)', limitBytes: probeCap });
+    assert.doesNotMatch(headMatchFail.reason, /no access|not found|sign-in|repository.*(size|large|big)/i, 'probe stdout overflow never implies no access or repo size');
+    assert.ok(overflowLogs.some(line => line.includes('headmatch.git') && line.includes('cause=output-limit') && line.includes('stream=stdout')));
+
+    const spoofFail = probeFailView.failures!.find(f => f.sourceLabel === 'example.test/spoof')!;
+    assert.equal(spoofFail.operation, 'Checking server capabilities');
+    assert.equal(spoofFail.truncated, undefined);
+    assert.equal(w.proxy.asked.get('spoof.git'), 2, 'spoofed remote error line never triggers a fetch');
     await probeFailJob.stop();
+    w.proxy.intercept = undefined;
 
     // 2. Command-output boundary (cat-file / ls-tree) distinct from probeBytes: exact stdout bytes succeeds, 1 byte less fails with exact operation & never says folder missing or no access.
     const catPin = await commit(join(w.base, 'src/catbound'), {
@@ -1387,5 +1468,218 @@ test('Unpinned daily refresh failure keeps earlier text, reports failed=1 in sum
     assert.equal(finalView.failures![0]!.sourceLabel, 'example.test/solo');
     assert.ok(kept.logs.some(line => line.includes('couldn’t be refreshed') && line.includes('[ck op=plugin-text status=summary read=1 of=1 failed=1]')), `expected failed=1 refresh summary: ${kept.logs.join('\n')}`);
     await kept.job.stop();
+  } finally { await w.close(); }
+});
+
+test('Capability probe avoids needless tag and pull ref advertisement and keeps packet trace bounded for head-heavy and protocol v0 repos while declining non-filtering repos', { skip: noPosix }, async () => {
+  const w = await world();
+  const probeCap = 4096;
+  try {
+    // 1. Tag- and pull-ref-heavy repo (protocol v2): raw ls-remote trace exceeds probeCap, while --heads keeps wire bytes and trace tiny.
+    const tagPin = await commit(join(w.base, 'src/tagheavy'), {
+      'skills/monorepo-skill/SKILL.md': '---\nname: monorepo-skill\ndescription: Skill in a tag-heavy repository.\n---\nBody.\n',
+    });
+    w.serve('tagheavy');
+    git(join(w.served, 'tagheavy.git'), 'config', 'uploadpack.allowAnySHA1InWant', 'true');
+    const tagRefs = [
+      ...Array.from({ length: 200 }, (_, i) => `${tagPin} refs/tags/@pkg/tool@1.0.${i}`),
+      ...Array.from({ length: 200 }, (_, i) => `${tagPin} refs/pull/${i}/head`),
+    ].join('\n') + '\n';
+    await writeFile(join(w.served, 'tagheavy.git/packed-refs'), `${tagPin} refs/heads/main\n${tagRefs}`);
+    const rawTagProbe = await runGit(['ls-remote', '--', 'https://example.test/tagheavy.git', 'HEAD'], 15_000, { env: { GIT_TRACE_PACKET: '1', GIT_TRACE_BARE: '1' } });
+    assert.equal(rawTagProbe.code, 0);
+    assert.ok(rawTagProbe.stderr.length > probeCap * 4, `expected raw tag/pull probe trace well above ${probeCap}, got ${rawTagProbe.stderr.length}`);
+
+    // 2. Branch-heavy repo (protocol v2): even --heads advertises well above probeCap of refs/heads/* with misleading fix-404 names.
+    const headPin = await commit(join(w.base, 'src/headheavy'), {
+      'skills/branch-skill/SKILL.md': '---\nname: branch-skill\ndescription: Skill in a branch-heavy repository.\n---\nBody.\n',
+    });
+    w.serve('headheavy');
+    const headRefs = Array.from({ length: 180 }, (_, i) => `${headPin} refs/heads/topic-${String(i).padStart(4, '0')}-fix-404-access-denied`).join('\n') + '\n';
+    await writeFile(join(w.served, 'headheavy.git/packed-refs'), `${headPin} refs/heads/main\n${headRefs}`);
+    const rawHeadProbe = await runGit(['ls-remote', '--heads', '--', 'https://example.test/headheavy.git', 'HEAD'], 15_000, { env: { GIT_TRACE_PACKET: '1', GIT_TRACE_BARE: '1' } });
+    assert.equal(rawHeadProbe.code, 0);
+    assert.ok(rawHeadProbe.stderr.length > probeCap * 3, `expected raw --heads probe trace well above ${probeCap}, got ${rawHeadProbe.stderr.length}`);
+
+    // 3. Non-filtering branch-heavy repo: must still fail closed as no-filter without downloading a whole copy.
+    git(w.base, 'clone', '-q', '--bare', join(w.base, 'src/tools'), join(w.served, 'plainheavy.git'));
+    await writeFile(join(w.served, 'plainheavy.git/packed-refs'), `${w.pin} refs/heads/main\n` + Array.from({ length: 180 }, (_, i) => `${w.pin} refs/heads/topic-${i}`).join('\n') + '\n');
+
+    await put(join(w.market, '.claude-plugin/marketplace.json'), JSON.stringify({ name: 'made-up', plugins: [
+      { name: 'tag-heavy', source: { source: 'url', url: 'https://example.test/tagheavy.git', sha: tagPin } },
+      { name: 'head-heavy', source: { source: 'url', url: 'https://example.test/headheavy.git', sha: headPin } },
+      { name: 'plain-heavy', source: { source: 'url', url: 'https://example.test/plainheavy.git', path: 'plugins/alpha', sha: w.pin } },
+    ] }));
+    const sentBeforeTag = w.proxy.sent.get('tagheavy.git') ?? 0;
+    const sentBeforePlain = w.proxy.sent.get('plainheavy.git') ?? 0;
+    const views: PluginTextView[] = [], logs: string[] = [];
+    let ends = 0;
+    const job = pluginTextJob({
+      dataDir: join(w.base, 'data-bounded-v2'), on: () => true, listings: async () => ({ sources: [w.market], complete: true }),
+      log: line => logs.push(line), limits: { probeBytes: probeCap },
+      changed: view => { views.push(view); if (!view.reading) ends++; },
+    });
+    job.restart();
+    await until(() => ends > 0, 'bounded probe v2 run');
+    const v2View = views.at(-1)!;
+    assert.equal(v2View.read, 2, `both filtering ref-heavy repos should read cleanly; failures=${JSON.stringify(v2View.failures)}`);
+    assert.equal(v2View.of, 3);
+    assert.deepEqual(names(job.texts().find(e => e.plugin === 'tag-heavy')), ['skill monorepo-skill']);
+    assert.deepEqual(names(job.texts().find(e => e.plugin === 'head-heavy')), ['skill branch-skill']);
+    assert.equal(v2View.failures?.length, 1);
+    assert.equal(v2View.failures![0]!.sourceLabel, 'example.test/plainheavy');
+    assert.match(v2View.failures![0]!.reason, /declines a filtered fetch/);
+    assert.equal(v2View.failures![0]!.truncated, undefined);
+    // --heads prevents tagheavy.git from advertising the 400 tags/pull refs over HTTP (raw advertisement alone is >25 KB).
+    const tagWireBytes = (w.proxy.sent.get('tagheavy.git') ?? 0) - sentBeforeTag;
+    assert.ok(tagWireBytes < 12_000, `expected --heads to avoid sending tag/pull refs over HTTP, got ${tagWireBytes} bytes`);
+    const plainWireBytes = (w.proxy.sent.get('plainheavy.git') ?? 0) - sentBeforePlain;
+    assert.ok(plainWireBytes < 40_000, `declined branch-heavy repo must not download big.bin, got ${plainWireBytes} bytes`);
+    assert.ok(logs.some(line => line.includes('plainheavy.git') && line.includes('cause=no-filter')));
+    await job.stop();
+
+    // 4. Protocol v0 ref-heavy repo: v0 advertises every ref regardless of --heads, so bounded probe trace must still succeed.
+    const savedConfig = await readFile(w.gitconfig, 'utf8');
+    await writeFile(w.gitconfig, `${savedConfig}[protocol]\n\tversion = 0\n`);
+    try {
+      const rawV0Probe = await runGit(['ls-remote', '--heads', '--', 'https://example.test/tagheavy.git', 'HEAD'], 15_000, { env: { GIT_TRACE_PACKET: '1', GIT_TRACE_BARE: '1' } });
+      assert.equal(rawV0Probe.code, 0);
+      assert.ok(rawV0Probe.stderr.length > probeCap * 4, `expected raw v0 probe trace well above ${probeCap}, got ${rawV0Probe.stderr.length}`);
+      await put(join(w.market, '.claude-plugin/marketplace.json'), JSON.stringify({ name: 'made-up', plugins: [
+        { name: 'tag-heavy', source: { source: 'url', url: 'https://example.test/tagheavy.git', sha: tagPin } },
+      ] }));
+      let v0Ends = 0;
+      const v0Views: PluginTextView[] = [];
+      const v0Job = pluginTextJob({
+        dataDir: join(w.base, 'data-bounded-v0'), on: () => true, listings: async () => ({ sources: [w.market], complete: true }),
+        log: () => {}, limits: { probeBytes: probeCap },
+        changed: view => { v0Views.push(view); if (!view.reading) v0Ends++; },
+      });
+      v0Job.restart();
+      await until(() => v0Ends > 0, 'bounded probe v0 run');
+      assert.equal(v0Views.at(-1)?.read, 1, `protocol v0 ref-heavy repo should succeed; failures=${JSON.stringify(v0Views.at(-1)?.failures)}`);
+      assert.equal(v0Views.at(-1)?.failures, undefined);
+      assert.deepEqual(names(v0Job.texts().find(e => e.plugin === 'tag-heavy')), ['skill monorepo-skill']);
+      await v0Job.stop();
+    } finally {
+      await writeFile(w.gitconfig, savedConfig);
+    }
+  } finally { await w.close(); }
+});
+
+test('run keepStderrLine filters split chunks cleanly while failing closed on oversize lines, unended overflow and timeout', async () => {
+  const cap = 256;
+  // 1. Dropped lines split across chunks keep only accepted lines without overflowing.
+  const kept = await run(process.execPath, ['-e', [
+    'const write = s => process.stderr.write(s);',
+    'write("keep-1\\n");',
+    'for (let i = 0; i < 40; i++) { write("drop-" + i + "-part1-"); write("part2-" + "x".repeat(20) + "\\r\\n"); }',
+    'write("keep-2");',
+  ].join('')], { timeoutMs: 5000, maxBytes: cap, keepStderrLine: line => !line.startsWith('drop-') });
+  assert.equal(kept.code, 0);
+  assert.equal(kept.reason, undefined);
+  assert.equal(kept.stderr.toString('utf8'), 'keep-1\nkeep-2');
+
+  // 2. A single ended line over maxBytes fails closed even if keepStderrLine would drop it.
+  const overEnded = await run(process.execPath, ['-e', `process.stderr.write("drop-" + "a".repeat(${cap + 40}) + "\\n");`],
+    { timeoutMs: 5000, maxBytes: cap, keepStderrLine: () => false });
+  assert.equal(overEnded.code, 1);
+  assert.equal(overEnded.reason, 'overflow');
+  assert.equal(overEnded.stderr.length, cap);
+
+  // 3. A multi-chunk unended line over maxBytes stops the child immediately (without waiting for exit or timeout).
+  const unendedStart = Date.now();
+  const overUnended = await run(process.execPath, ['-e', 'for (let i = 0; i < 20; i++) process.stderr.write("b".repeat(32)); setTimeout(() => {}, 10000);'],
+    { timeoutMs: 2500, maxBytes: cap, keepStderrLine: () => false });
+  assert.equal(overUnended.code, 1);
+  assert.equal(overUnended.reason, 'overflow');
+  assert.equal(overUnended.stderr.length, cap);
+  assert.ok(Date.now() - unendedStart < 1500, 'unended overflow must stop the child immediately instead of waiting for timeout');
+
+  // 4. Kept short lines whose cumulative size crosses maxBytes fail closed, as does a final unended line on flush.
+  const overKept = await run(process.execPath, ['-e', 'for (let i = 0; i < 30; i++) process.stderr.write("keep-line-" + i + "\\n");'],
+    { timeoutMs: 5000, maxBytes: cap, keepStderrLine: line => !line.startsWith('drop-') });
+  assert.equal(overKept.code, 1);
+  assert.equal(overKept.reason, 'overflow');
+  assert.equal(overKept.stderr.length, cap);
+
+  const overFlush = await run(process.execPath, ['-e', `process.stderr.write("k".repeat(${cap - 10}) + "\\n"); process.stderr.write("z".repeat(40));`],
+    { timeoutMs: 5000, maxBytes: cap, keepStderrLine: () => true });
+  assert.equal(overFlush.code, 1);
+  assert.equal(overFlush.reason, 'overflow');
+  assert.equal(overFlush.stderr.length, cap);
+
+  // 5. Normal timeout guard still stops the process when keepStderrLine is active.
+  const timedOut = await run(process.execPath, ['-e', 'process.stderr.write("drop-wait\\n"); setTimeout(() => {}, 10000);'],
+    { timeoutMs: 250, maxBytes: cap, keepStderrLine: line => !line.startsWith('drop-') });
+  assert.equal(timedOut.code, 'timeout');
+  assert.equal(timedOut.reason, 'timeout');
+});
+
+test('Ref-heavy repos read cleanly beside an ambiguous no-access repo, preserve retry/backoff counters, and recover cleanly once accessible', { skip: noPosix }, async () => {
+  const w = await world();
+  const probeCap = 4096;
+  try {
+    let clock = Date.UTC(2026, 11, 15, 16, 0, 0);
+    const refPin = await commit(join(w.base, 'src/open-ux-tools'), {
+      'skills/ui5-helper/SKILL.md': '---\nname: ui5-helper\ndescription: UI5 helper.\n---\nBody.\n',
+    });
+    w.serve('open-ux-tools');
+    await writeFile(join(w.served, 'open-ux-tools.git/packed-refs'), `${refPin} refs/heads/main\n`
+      + Array.from({ length: 160 }, (_, i) => `${refPin} refs/heads/testbranch-${String(i).padStart(4, '0')}-fix-404`).join('\n') + '\n'
+      + Array.from({ length: 160 }, (_, i) => `${refPin} refs/tags/pkg@1.0.${i}`).join('\n') + '\n');
+
+    await put(join(w.market, '.claude-plugin/marketplace.json'), JSON.stringify({ name: 'made-up', plugins: [
+      { name: 'inside', source: './plugins/inside' },
+      { name: 'open-ux-tools', source: { source: 'url', url: 'https://example.test/open-ux-tools.git' } },
+      { name: 'sumup-skills', source: { source: 'url', url: 'https://example.test/sumup-skills.git' } },
+    ] }));
+    const views: PluginTextView[] = [], logs: string[] = [];
+    let ends = 0;
+    const job = pluginTextJob({
+      dataDir: w.dataDir, on: () => true, listings: async () => ({ sources: [w.market], complete: true }),
+      log: line => logs.push(line), now: () => clock, limits: { probeBytes: probeCap },
+      changed: view => { views.push(view); if (!view.reading) ends++; },
+    });
+
+    // Run 1: open-ux-tools succeeds; only sumup-skills remains unread with honest ambiguous no-access diagnosis.
+    job.restart();
+    await until(() => ends === 1, 'initial run ends');
+    const v1 = views.at(-1)!;
+    assert.deepEqual({ read: v1.read, of: v1.of, elsewhere: v1.elsewhere }, { read: 2, of: 3, elsewhere: 2 });
+    assert.deepEqual(names(job.texts().find(e => e.plugin === 'open-ux-tools')), ['skill ui5-helper']);
+    assert.equal(v1.failures?.length, 1);
+    assert.equal(v1.failures![0]!.sourceLabel, 'example.test/sumup-skills');
+    assert.match(v1.failures![0]!.reason, /No access, or no repository there: the server doesn’t say which/);
+    assert.equal(v1.failures![0]!.retryAt, clock + 10 * 60_000);
+    assert.ok(logs.some(line => line.includes('[ck op=plugin-text status=summary read=2 of=3 failed=1]')));
+
+    // Run 2 (manual retry while sumup-skills is still inaccessible): counters stay 2/3, open-ux-tools is not re-probed, backoff doubles to 20 min.
+    const uxAskedAfterRun1 = w.proxy.asked.get('open-ux-tools.git');
+    job.retry();
+    await until(() => ends === 2, 'manual retry while still missing ends');
+    const v2 = views.at(-1)!;
+    assert.deepEqual({ read: v2.read, of: v2.of }, { read: 2, of: 3 });
+    assert.equal(w.proxy.asked.get('open-ux-tools.git'), uxAskedAfterRun1, 'already-read ref-heavy repo is not re-fetched on retry');
+    assert.equal(v2.failures?.length, 1);
+    assert.equal(v2.failures![0]!.retryAt, clock + 20 * 60_000, 'backoff doubles to 20 minutes on repeated ambiguous failure');
+    assert.equal(logs.filter(line => line.includes('[ck op=plugin-text status=summary read=2 of=3 failed=1]')).length, 2);
+
+    // Run 3 (access restored + retry): recovers cleanly to 3/3, zero failures, persisted on disk, status=recovered logged.
+    await commit(join(w.base, 'src/sumup-skills'), { 'skills/payments/SKILL.md': '---\nname: payments\ndescription: Payments.\n---\nBody.\n' });
+    w.serve('sumup-skills');
+    job.retry();
+    await until(() => ends === 3, 'recovery retry ends');
+    const v3 = views.at(-1)!;
+    assert.deepEqual(v3, { read: 3, of: 3, elsewhere: 2, reading: false, on: true });
+    assert.deepEqual(await saved(w.dataDir), ['inside', 'open-ux-tools', 'sumup-skills']);
+    assert.ok(logs.some(line => line.includes('sumup-skills.git') && line.includes('status=recovered')));
+    assert.ok(logs.some(line => line.includes('[ck op=plugin-text status=summary read=3 of=3 failed=0]')));
+
+    // retry(true) is a no-op once every read succeeded.
+    job.retry(true);
+    await new Promise(done => setTimeout(done, 80));
+    assert.equal(ends, 3);
+    await job.stop();
   } finally { await w.close(); }
 });

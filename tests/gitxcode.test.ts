@@ -6,12 +6,13 @@ import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
-import { connectRepo, repoItemFile } from '../src/gitrepo.ts';
+import { discover } from '../src/discovery.ts';
+import { connectRepo, pullRepo, pushRepo, repoItemFile, repoView } from '../src/gitrepo.ts';
 import { createMarketplaces } from '../src/marketplaces.ts';
 import { lineMerge } from '../src/merge.ts';
 import { addMarketplace as nativeAddMarketplace, gitFailure, gitSetupFailure, refusedBy, update as nativeUpdate, whyGitFailed, whyPushFailed } from '../src/plugins.ts';
 import { pluginTextJob } from '../src/plugintext.ts';
-import { previewSource } from '../src/sources.ts';
+import { addSource, checkSource, createSourceUndo, previewSource, removeSource, restoreSource } from '../src/sources.ts';
 import type { ShareContext } from '../src/share.ts';
 import type { HarnessId, PluginTextView, SourcePreview } from '../src/types.ts';
 
@@ -50,12 +51,29 @@ const gitSync = (cwd: string, ...args: string[]) =>
     encoding: 'utf8',
     env: {
       ...process.env,
+      GIT_CONFIG_GLOBAL: noPosix ? 'NUL' : '/dev/null',
+      GIT_CONFIG_NOSYSTEM: '1',
       GIT_AUTHOR_NAME: 'Test',
       GIT_AUTHOR_EMAIL: 't@example.test',
       GIT_COMMITTER_NAME: 'Test',
       GIT_COMMITTER_EMAIL: 't@example.test',
     },
   });
+
+/** Runs `work` with HOME, GIT_CONFIG_GLOBAL and GIT_CONFIG_NOSYSTEM pinned to an isolated fixture gitconfig. */
+async function withGitConfig<T>(home: string, configText: string, work: () => Promise<T>): Promise<T> {
+  const cfg = join(home, '.gitconfig');
+  await put(cfg, configText);
+  const old = { HOME: process.env.HOME, GIT_CONFIG_GLOBAL: process.env.GIT_CONFIG_GLOBAL, GIT_CONFIG_NOSYSTEM: process.env.GIT_CONFIG_NOSYSTEM };
+  process.env.HOME = home;
+  process.env.GIT_CONFIG_GLOBAL = cfg;
+  process.env.GIT_CONFIG_NOSYSTEM = '1';
+  try { return await work(); } finally {
+    for (const [key, value] of Object.entries(old)) {
+      if (value === undefined) delete process.env[key]; else process.env[key] = value;
+    }
+  }
+}
 
 /**
  * Installs a fake `git` shim ahead of PATH that exits 69 with Apple's real Xcode license message while `marker` does not exist
@@ -182,18 +200,15 @@ test('unaffected Git platforms, remote-prefixed lines, quoted repo names and exi
 
 test('simulated Xcode-blocked git shim: Library source preview fails with retryable guidance and succeeds on retry after acceptance without restart', { skip: noPosix }, async () => {
   const dir = await mkdtemp(join(tmpdir(), 'ck-src-xcode-'));
-  const oldHome = process.env.HOME;
   try {
     const repo = join(dir, 'repo');
     await makeSkillRepo(repo);
     const home = join(dir, 'home');
     await mkdir(join(home, '.claude/skills'), { recursive: true });
-    await put(join(home, '.gitconfig'), `[url "file://${repo}"]\n\tinsteadOf = https://github.com/team/hello.git\n`);
-    process.env.HOME = home;
     const context: ShareContext = { home, mode: 'fixture', realHome: join(dir, 'real-home'), build: 'test', settingsPath: join(dir, 'settings.json'), read: async () => [] };
     const tools: HarnessId[] = ['claude-cli'];
 
-    await withBlockedGit(async ctl => {
+    await withGitConfig(home, `[url "file://${repo}"]\n\tinsteadOf = https://github.com/team/hello.git\n`, () => withBlockedGit(async ctl => {
       const badLink = await previewSource(context, tools, 'not-a-link');
       assert.ok(!('token' in badLink));
       assert.equal(badLink.retryable, undefined);
@@ -208,9 +223,8 @@ test('simulated Xcode-blocked git shim: Library source preview fails with retrya
       const recovered = await previewSource(context, tools, 'https://github.com/team/hello') as Extract<SourcePreview, { token: string }>;
       assert.ok('token' in recovered, `expected preview recovery, got: ${JSON.stringify(recovered)}`);
       assert.equal(recovered.names.some(n => n.name === 'hello'), true);
-    });
+    }));
   } finally {
-    if (oldHome === undefined) delete process.env.HOME; else process.env.HOME = oldHome;
     await rm(dir, { recursive: true, force: true });
   }
 });
@@ -314,7 +328,6 @@ exit 69
 
 test('simulated Xcode-blocked git shim: marketplaces add/view/forgetFailed/detail recover without restart', { skip: noPosix }, async () => {
   const dir = await mkdtemp(join(tmpdir(), 'ck-mkt-xcode-'));
-  const oldHome = process.env.HOME;
   try {
     const remoteKit = join(dir, 'remote-kit.git');
     await makeSkillRepo(remoteKit);
@@ -325,8 +338,6 @@ test('simulated Xcode-blocked git shim: marketplaces add/view/forgetFailed/detai
     ]);
     const home = join(dir, 'home'), dataDir = join(dir, 'data');
     await mkdir(join(home, '.claude'), { recursive: true });
-    await put(join(home, '.gitconfig'), `[url "file://${remoteKit}"]\n\tinsteadOf = https://example.test/remote-kit.git\n`);
-    process.env.HOME = home;
 
     const markets = createMarketplaces({
       home: () => ({ home, overrides: {}, actual: false }),
@@ -339,7 +350,7 @@ test('simulated Xcode-blocked git shim: marketplaces add/view/forgetFailed/detai
     });
     const repoUrl = `file://${mktRepo}`;
 
-    await withBlockedGit(async ctl => {
+    await withGitConfig(home, `[url "file://${remoteKit}"]\n\tinsteadOf = https://example.test/remote-kit.git\n`, () => withBlockedGit(async ctl => {
       const bad = await markets.add('-bad');
       assert.ok(bad.problem);
       assert.equal(bad.retryable, undefined);
@@ -370,9 +381,8 @@ test('simulated Xcode-blocked git shim: marketplaces add/view/forgetFailed/detai
       const recoveredDetail = await markets.detail(repoUrl, 'remote-kit');
       assert.equal(recoveredDetail?.problem, undefined);
       assert.equal(recoveredDetail?.skills.some(s => s.name === 'hello'), true);
-    });
+    }));
   } finally {
-    if (oldHome === undefined) delete process.env.HOME; else process.env.HOME = oldHome;
     await rm(dir, { recursive: true, force: true });
   }
 });
@@ -395,11 +405,8 @@ test('plugintext: Xcode license failure (including ls-tree and in-flight race) l
 
     const home = join(dir, 'home'), dataDir = join(dir, 'data');
     await mkdir(home, { recursive: true });
-    await put(join(home, '.gitconfig'), `[url "file://${bareRepo}"]\n\tinsteadOf = https://example.test/kit.git\n`);
-    const oldHome = process.env.HOME;
-    process.env.HOME = home;
 
-    try {
+    await withGitConfig(home, `[url "file://${bareRepo}"]\n\tinsteadOf = https://example.test/kit.git\n`, async () => {
       await withBlockedGit(async ctl => {
         const logs: string[] = [], views: PluginTextView[] = [];
         let ends = 0;
@@ -512,9 +519,219 @@ exec '${realGit}' "$@"
         process.env.PATH = oldPath;
         await rm(raceDir, { recursive: true, force: true });
       }
-    } finally {
-      if (oldHome === undefined) delete process.env.HOME; else process.env.HOME = oldHome;
+    });
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('simulated Xcode-blocked git shim: connected repoView/pullRepo/pushRepo keep comparison unavailable before and after base and recover without restart', { skip: noPosix }, async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'ck-repo-retry-xcode-'));
+  const home = join(dir, 'home');
+  await withGitConfig(home, '', async () => {
+    const bare = join(dir, 'config.git'), author = join(dir, 'author');
+    gitSync(dir, 'init', '--quiet', '--bare', '--initial-branch=main', bare);
+    await mkdir(author, { recursive: true });
+    gitSync(author, 'init', '-q', '-b', 'main');
+    gitSync(author, 'remote', 'add', 'origin', bare);
+    await put(join(author, 'skills/hello/SKILL.md'), '---\nname: hello\ndescription: Say hello.\n---\nBody v1.\n');
+    gitSync(author, 'add', '-A');
+    gitSync(author, 'commit', '-q', '-m', 'initial hello');
+    gitSync(author, 'push', '-q', 'origin', 'HEAD:main');
+
+    await mkdir(join(home, '.claude/skills'), { recursive: true });
+    const tools: HarnessId[] = ['claude-cli'];
+    const context: ShareContext = {
+      home, mode: 'custom', realHome: join(dir, 'real-home'), build: 'test', settingsPath: join(dir, 'settings.json'),
+      read: () => Promise.all(tools.map(harness => discover({ home, mode: 'custom', harness }))),
+    };
+    assert.equal((await connectRepo(context, bare, 'main')).stopped, undefined);
+
+    // Before first Pull (no base): rev-parse blocked alone must report comparisonUnavailable, never an empty repo.
+    await withBlockedGit(async () => {
+      const view = await repoView(context, { check: true });
+      assert.equal(view.connected, true);
+      if (view.connected) {
+        assert.equal(view.comparisonUnavailable, true);
+        assert.match(view.problem ?? '', /sudo xcodebuild -license/);
+        assert.equal(view.latest, undefined);
+      }
+    }, { onlyWhenPattern: '*rev-parse*' });
+
+    await withBlockedGit(async ctl => {
+      // Blocked before first Pull (no base yet): non-throwing, comparisonUnavailable, latest stays undefined (never empty/same).
+      const blockedPull = await pullRepo(context);
+      assert.match(blockedPull.stopped ?? '', /sudo xcodebuild -license/);
+      assert.equal(blockedPull.view.connected, true);
+      if (blockedPull.view.connected) {
+        assert.equal(blockedPull.view.problem, blockedPull.stopped);
+        assert.equal(blockedPull.view.comparisonUnavailable, true);
+        assert.equal(blockedPull.view.base, undefined);
+        assert.equal(blockedPull.view.latest, undefined);
+      }
+
+      // Accept license without restart: Try again (repoView check) and Pull succeed cleanly.
+      await ctl.accept();
+      const recovered = await repoView(context, { check: true });
+      assert.equal(recovered.connected, true);
+      if (recovered.connected) {
+        assert.equal(recovered.problem, undefined);
+        assert.equal(recovered.comparisonUnavailable, undefined);
+        assert.equal(recovered.incoming.some(row => row.name === 'hello'), true);
+      }
+      const pulled = await pullRepo(context);
+      assert.equal(pulled.stopped, undefined);
+      assert.equal(pulled.pulled, 1);
+
+      // Blocked again after a base exists: comparisonUnavailable keeps latest undefined instead of falsely reporting the same commit.
+      await ctl.block();
+      const blockedPush = await pushRepo(context);
+      assert.match(blockedPush.stopped ?? '', /sudo xcodebuild -license/);
+      assert.equal(blockedPush.view.connected, true);
+      if (blockedPush.view.connected) {
+        assert.equal(blockedPush.view.problem, blockedPush.stopped);
+        assert.equal(blockedPush.view.comparisonUnavailable, true);
+        assert.ok(blockedPush.view.base?.id);
+        assert.equal(blockedPush.view.latest, undefined);
+      }
+      const blockedView = await repoView(context, { check: false });
+      assert.equal(blockedView.connected, true);
+      if (blockedView.connected) {
+        assert.equal(blockedView.comparisonUnavailable, true);
+        assert.equal(blockedView.latest, undefined);
+      }
+
+      await ctl.accept();
+      const cleanAfter = await repoView(context, { check: true });
+      assert.equal(cleanAfter.connected, true);
+      if (cleanAfter.connected) {
+        assert.equal(cleanAfter.problem, undefined);
+        assert.equal(cleanAfter.comparisonUnavailable, undefined);
+        assert.ok(cleanAfter.latest?.id);
+      }
+    });
+
+    // Command-specific shims on the connected repo: rev-parse and ls-tree must surface exact GitSetupError (never branchGone/empty/wrapped).
+    await withBlockedGit(async ctl => {
+      const view = await repoView(context, { check: true });
+      assert.equal(view.connected, true);
+      if (view.connected) {
+        assert.equal(view.comparisonUnavailable, true);
+        assert.equal(view.branchGone, undefined, 'blocked rev-parse must not fabricate branchGone');
+        assert.match(view.problem ?? '', /sudo xcodebuild -license/);
+        assert.equal(view.latest, undefined);
+      }
+      const blockedPush = await pushRepo(context);
+      assert.equal(blockedPush.view.connected, true);
+      assert.match(blockedPush.stopped ?? '', /^Git on this Mac is blocked by the Xcode license/);
+      assert.equal(blockedPush.view.connected ? blockedPush.view.problem : undefined, blockedPush.stopped);
+      assert.equal(blockedPush.view.connected ? blockedPush.view.branchGone : undefined, undefined);
+      await ctl.accept();
+      const ok = await repoView(context, { check: true });
+      assert.equal(ok.connected && !ok.problem && !ok.comparisonUnavailable, true);
+    }, { onlyWhenPattern: '*rev-parse*' });
+
+    // Push a new uncached commit so ls-tree must actually run on Pull/Push comparison (never wrapped as generic failure).
+    await put(join(author, 'skills/hello/SKILL.md'), '---\nname: hello\ndescription: Say hello.\n---\nBody v2.\n');
+    gitSync(author, 'add', '-A');
+    gitSync(author, 'commit', '-q', '-m', 'update hello');
+    gitSync(author, 'push', '-q', 'origin', 'HEAD:main');
+    await withBlockedGit(async ctl => {
+      const blockedPull = await pullRepo(context);
+      assert.match(blockedPull.stopped ?? '', /^Git on this Mac is blocked by the Xcode license/);
+      assert.doesNotMatch(blockedPull.stopped ?? '', /^Pull couldn’t finish:/);
+      assert.equal(blockedPull.view.connected, true);
+      if (blockedPull.view.connected) {
+        assert.equal(blockedPull.view.problem, blockedPull.stopped);
+        assert.equal(blockedPull.view.comparisonUnavailable, true);
+      }
+      const blockedPush = await pushRepo(context);
+      assert.match(blockedPush.stopped ?? '', /^Git on this Mac is blocked by the Xcode license/);
+      assert.doesNotMatch(blockedPush.stopped ?? '', /^Push couldn’t finish:/);
+      assert.equal(blockedPush.view.connected ? blockedPush.view.problem : undefined, blockedPush.stopped);
+      await ctl.accept();
+      const ok = await repoView(context, { check: true });
+      assert.equal(ok.connected && !ok.problem && !ok.comparisonUnavailable, true);
+    }, { onlyWhenPattern: '*ls-tree*' });
+
+    // Partway Pull failure (checkout blocked after comparison succeeds) preserves both Xcode diagnosis and partial-change guidance.
+    await withBlockedGit(async ctl => {
+      const midPull = await pullRepo(context);
+      assert.match(midPull.stopped ?? '', /^Pull couldn’t finish: Git on this Mac is blocked by the Xcode license/);
+      assert.match(midPull.stopped ?? '', /Anything it changed in your tools is in History\./);
+      await ctl.accept();
+      const recoveredPull = await pullRepo(context);
+      assert.equal(recoveredPull.stopped, undefined);
+      assert.equal(recoveredPull.pulled, 1);
+    }, { onlyWhenPattern: '*checkout*' });
+
+    // Ordinary missing ref still sets branchGone without comparisonUnavailable.
+    gitSync(bare, 'update-ref', '-d', 'refs/heads/main');
+    const gone = await repoView(context, { check: true });
+    assert.equal(gone.connected, true);
+    if (gone.connected) {
+      assert.equal(gone.branchGone, true);
+      assert.equal(gone.comparisonUnavailable, undefined);
+      assert.equal(gone.problem, undefined);
     }
+  }).finally(() => rm(dir, { recursive: true, force: true }));
+});
+
+test('simulated Xcode-blocked git shim: Library sources Sync (checkSource) and Remove Undo (restoreSource) recover on retry without restart', { skip: noPosix }, async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'ck-src-sync-xcode-'));
+  try {
+    const repo = join(dir, 'repo');
+    await makeSkillRepo(repo);
+    const home = join(dir, 'home');
+    await mkdir(join(home, '.claude/skills'), { recursive: true });
+    const tools: HarnessId[] = ['claude-cli'];
+    const context: ShareContext = {
+      home, mode: 'custom', realHome: join(dir, 'real-home'), build: 'test', settingsPath: join(dir, 'settings.json'),
+      read: () => Promise.all(tools.map(harness => discover({ home, mode: 'custom', harness }))),
+    };
+    const turn = async <T>(work: () => Promise<T>) => work();
+
+    await withGitConfig(home, `[url "file://${repo}"]\n\tinsteadOf = https://github.com/team/hello.git\n`, async () => {
+      const preview = await previewSource(context, tools, 'https://github.com/team/hello') as Extract<SourcePreview, { token: string }>;
+      assert.ok('token' in preview);
+      const added = await addSource(context, tools, preview.token);
+      assert.equal(added.stopped, undefined);
+      const sourceId = added.view!.sources[0]!.id;
+
+      await put(join(repo, 'skills/hello/SKILL.md'), '---\nname: hello\ndescription: Say hello v2.\n---\n# Hello v2\n');
+      gitSync(repo, 'add', '.');
+      gitSync(repo, 'commit', '-q', '-m', 'update hello');
+      const latestCommit = gitSync(repo, 'rev-parse', 'HEAD').trim();
+
+      await withBlockedGit(async ctl => {
+        const blockedCheck = await checkSource(context, async () => tools, sourceId, turn);
+        assert.match(blockedCheck.stopped ?? '', /sudo xcodebuild -license/);
+        assert.match(blockedCheck.view?.sources[0]?.problem ?? '', /sudo xcodebuild -license/);
+
+        await ctl.accept();
+        const recoveredCheck = await checkSource(context, async () => tools, sourceId, turn);
+        assert.equal(recoveredCheck.stopped, undefined);
+        assert.equal(recoveredCheck.view?.sources[0]?.problem, undefined);
+        assert.equal(recoveredCheck.view?.sources[0]?.commit, latestCommit);
+
+        const removed = await removeSource(context, tools, sourceId);
+        assert.ok(removed.removed);
+        const undo = createSourceUndo();
+        const token = undo.remember(home, removed.removed);
+
+        await ctl.block();
+        const blockedRestore = await undo.restore(token, home, () => home,
+          (entry, ok) => restoreSource(context, async () => tools, entry, turn, ok));
+        assert.match(blockedRestore.stopped ?? '', /sudo xcodebuild -license/);
+        assert.equal(blockedRestore.undoToken, token);
+
+        await ctl.accept();
+        const recoveredRestore = await undo.restore(token, home, () => home,
+          (entry, ok) => restoreSource(context, async () => tools, entry, turn, ok));
+        assert.equal(recoveredRestore.stopped, undefined);
+        assert.equal(recoveredRestore.view?.sources.some(source => source.id === sourceId), true);
+      });
+    });
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
