@@ -1010,7 +1010,13 @@ export function takeRefusal(context: ShareContext, disk: SkillDisk, managed: Har
     if (!wanted) continue;
     if (disk.locked.has(each)) return `${where}’s skills folder can’t be written, so it would be left with no copy; ${stays}`;
     // Its name or its shape: a tool a plugin of the skill's is kept out of is left as that plugin leaves it.
-    const shape = shapeOf(disk, item), cannot = skillCannotLoad(each, item.name, shape);
+    // For a found skill with differing copies (no hash chosen yet), refuse only if none of its copies can load in `each`;
+    // Resolve skills checks the chosen copy itself once a person picks one (skillresolve.ts blockedByChoice).
+    const shape = shapeOf(disk, item);
+    const candidates = item.hash !== undefined ? [shape]
+      : [...Object.values(disk.byKey.get(item.key) ?? {}), ...Object.values(disk.outside.get(item.key) ?? {})].map(copy => copy!.skill);
+    const checkShapes = candidates.length ? candidates : [shape];
+    const cannot = checkShapes.every(candidate => skillCannotLoad(each, item.name, candidate)) ? skillCannotLoad(each, item.name, checkShapes[0]) : undefined;
     if (cannot) return `${cannot} ${where} would be left with no copy, ${stays}`;
     const switches = disk.switches.get(each), carried = !!way.copy && !!switches && isDisabled(context, switches, switchTarget(way.copy));
     const target: SwitchTarget = { folder: item.name, name: shape && !shape.opencodeProblem ? shape.name : item.name, skillFile: join(rootOf(context, each), item.name, 'SKILL.md') };

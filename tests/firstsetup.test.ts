@@ -7,14 +7,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
-import { chmod, mkdir, mkdtemp, readdir, readFile, realpath, rm, symlink, utimes, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readdir, readFile, readlink, realpath, rm, symlink, utimes, writeFile } from 'node:fs/promises';
 import { join, relative, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { agentsView, applyAgents } from '../src/agents.ts';
 import { everythingEntryAction, setSyncEverything, undoAdded } from '../src/everything.ts';
 import { readHistory, replaceHistory } from '../src/history.ts';
-import { entriesNow, everythingAction, everythingDone, everythingPlan, everythingSentence, libraryAction } from '../src/historyactions.ts';
+import { entriesNow, everythingAction, everythingDone, everythingPlan, everythingSentence, libraryAction, libraryEntry } from '../src/historyactions.ts';
 import { rowClicks } from '../src/libraryrow.ts';
+import { readPluginItems } from '../src/pluginitems.ts';
 import { applyServers, restoreServer, serversView } from '../src/servers.ts';
 import { asksNow, latestDone, setupSummary, takenOutEarlier, waitingForChoice, walkPlace, whatYesDoes, type Waiting } from '../src/setupcounts.ts';
 import { newRecord, readRecord, remember, saveRecord, syncGate, writeAccess, type ShareContext } from '../src/share.ts';
@@ -74,6 +75,7 @@ async function filesIn(box: Box): Promise<Record<string, string>> {
     for (const entry of await readdir(folder, { withFileTypes: true })) {
       const path = join(folder, entry.name), rel = slashPath(relative(box.home, path));
       if (entry.isDirectory()) { if (rel !== '.central-knot') await walk(path); }
+      else if (entry.isSymbolicLink()) found[rel] = `link:${await readlink(path)}`;
       else found[rel] = (await readFile(path)).toString('base64');
     }
   };
@@ -1374,4 +1376,123 @@ test('setupSummary partitions 0 of 38, mixed counts with multiple left-as-is rea
         [2, 1, ['__proto__']]);
     } finally { await protoBox.cleanup(); }
   } finally { await box.cleanup(); }
+});
+
+test('Mixed 5-tool home parity & roundtrip: initial setupSummary counts and per-item destinations match actual take-in 1-to-1 across real plugins, shared/linked skills, transports, collisions and exclusions, and Undo restores byte for byte; post-preview edits re-evaluate cleanly', async () => {
+  const linkType = process.platform === 'win32' ? 'junction' : 'dir';
+  // Part A: mixed 5-tool home (Claude Code, Copilot CLI, Codex, Pi, OpenCode) with real on-disk installed plugin.
+  const five: HarnessId[] = ['claude-cli', 'copilot-cli', 'codex-cli', 'pi-cli', 'opencode-cli'];
+  const box = await sandbox();
+  try {
+    for (const dir of ['.pi/agent/skills', '.config/opencode/skills', '.config/opencode/agents', '.copilot', '.codex']) {
+      await mkdir(join(box.home, dir), { recursive: true });
+    }
+    // Ready skills: plain Claude (OpenCode reads Claude), shared ~/.agents/skills (Claude only), linked Claude, folded plugin match in Codex, Pi skill colliding with agent name.
+    await putSkill(box, skillRoot['claude-cli'], 'plain', 'Plain body.');
+    await putSkill(box, SHARED, 'shared-ready', 'Shared body.');
+    const ext = join(box.base, 'ext-linked');
+    await mkdir(ext, { recursive: true });
+    await writeFile(join(ext, 'SKILL.md'), skill('linked-ready', 'Linked body.'));
+    await symlink(ext, join(box.home, skillRoot['claude-cli'], 'linked-ready'), linkType);
+    await putSkill(box, skillRoot['codex-cli'], 'folded-skill', 'Same plugin content.');
+    await putSkill(box, '.pi/agent/skills', 'collide-agent', 'Pi skill body.');
+    // Differing dated skill (choosing) + switched-off skill in Codex (left: switched-off).
+    await putSkill(box, skillRoot['claude-cli'], 'diff-skill', 'Older.', 1_000_000);
+    await putSkill(box, skillRoot['codex-cli'], 'diff-skill', 'Newer.', 9_000_000);
+    await putSkill(box, skillRoot['codex-cli'], 'paused-skill', 'Paused.');
+    // MCP servers: ready stdio (4 destinations), ready SSE (Copilot CLI only), differing MCP (choosing), switched-off Codex MCP, incomplete Codex MCP + invalid Claude MCP (left: no-copy).
+    await writeFile(join(box.home, '.claude.json'), `${JSON.stringify({ mcpServers: {
+      stdioReady: { command: 'npx', args: ['-y', 'stdio-srv'] },
+      sseReady: { type: 'sse', url: 'https://example.test/sse' },
+      mcpClash: { command: 'npx', args: ['v1'] },
+      badEntry: 123,
+    } }, null, 2)}\n`);
+    await writeFile(join(box.home, '.codex/config.toml'), [
+      '[[skills.config]]\nname = "paused-skill"\nenabled = false',
+      '[mcp_servers.mcpClash]\ncommand = "npx"\nargs = ["v2"]',
+      '[mcp_servers.codexOff]\ncommand = "npx"\nargs = ["off"]\nenabled = false',
+      '[mcp_servers.incompleteMcp]\nenabled = true',
+    ].join('\n\n') + '\n');
+    // Agent in Claude colliding with Pi skill of same name (`to` omits Pi).
+    await writeFile(join(box.home, '.claude/agents/collide-agent.md'), '---\nname: collide-agent\ndescription: Agent.\n---\nPrompt.\n');
+    // Real installed Claude plugin with: standalone plugin-only skill, same-content folded skill, differing-content shared-name skill.
+    const pluginDir = join(box.home, '.claude/plugins/cache/team/kit/1.0.0');
+    await mkdir(join(pluginDir, '.claude-plugin'), { recursive: true });
+    await writeFile(join(pluginDir, '.claude-plugin/plugin.json'), JSON.stringify({ name: 'kit', version: '1.0.0' }));
+    for (const [name, body] of [['kit-only', 'Kit only.'], ['folded-skill', 'Same plugin content.'], ['plain', 'Different plugin body.']] as const) {
+      await mkdir(join(pluginDir, 'skills', name), { recursive: true });
+      await writeFile(join(pluginDir, 'skills', name, 'SKILL.md'), skill(name, body));
+    }
+    await mkdir(join(box.home, '.claude/plugins'), { recursive: true });
+    await writeFile(join(box.home, '.claude/plugins/installed_plugins.json'), JSON.stringify({ version: 2, plugins: { 'kit@team': [{ scope: 'user', installPath: pluginDir, version: '1.0.0' }] } }));
+
+    const before = await filesIn(box);
+    const view = {
+      ...(await homeView(box, five)),
+      syncOn: true,
+      pluginItems: await readPluginItems({ home: box.home, dataDir: join(box.base, 'data'), binaries: {} }, five),
+    } as unknown as HomeView;
+    const sum = setupSummary(view);
+    assert.equal(sum.found, sum.ready.length + sum.choosing.length + sum.fromPlugins.length + sum.onHold.length + sum.left.length);
+    assert.deepEqual([sum.ready.length, sum.choosing.length, sum.fromPlugins.length, sum.left.length, sum.sharedNames], [8, 2, 2, 4, 1]);
+    assert.deepEqual(sum.leftByReason, [{ reason: 'switched-off', count: 2 }, { reason: 'no-copy', count: 2 }]);
+    assert.deepEqual(sum.fromPlugins.map(item => item.key), ['kit@team/kit-only', 'kit@team/plain'], 'same-content folded plugin skill is not double-counted');
+
+    await setSyncEverything(box.context, true, true);
+    await background(box, five);
+    const taken = (await history(box)).filter(event => event.cause === 'sync-everything');
+    const actualByKey = taken.map(event => {
+      const at = libraryEntry(event)!;
+      return `${at.kind}:${at.key}->${event.losers.map(loser => loser.tool).join(',')}`;
+    }).sort();
+    const expectedByKey = sum.ready.map(item => `${item.kind}:${item.key}->${(item.to ?? []).join(',')}`).sort();
+    assert.deepEqual(actualByKey, expectedByKey, 'initial setupSummary ready items and per-item destination tools match actual take-in 1-to-1');
+    // Excluded/conflicting/switched-off/plugin files are untouched byte for byte.
+    for (const untouched of ['.claude/skills/diff-skill/SKILL.md', '.codex/skills/diff-skill/SKILL.md', '.codex/skills/paused-skill/SKILL.md', '.agents/skills/shared-ready/SKILL.md']) {
+      assert.equal((await filesIn(box))[untouched], before[untouched], `${untouched} untouched`);
+    }
+    // The one Undo restores every pre-existing file byte for byte, and empties any MCP config files first created for added servers.
+    const [switchOn] = await switchesOn(box);
+    const undone = await everythingEntryAction(box.context, five, switchOn.id);
+    assert.equal(undone.stopped, undefined);
+    const afterUndo = await filesIn(box);
+    for (const [path, emptyJson] of [['.copilot/mcp-config.json', { mcpServers: {} }], ['.pi/agent/mcp.json', { mcpServers: {} }], ['.config/opencode/opencode.json', { mcp: {} }]] as const) {
+      assert.deepEqual(JSON.parse(Buffer.from(afterUndo[path]!, 'base64').toString('utf8')), emptyJson, `${path} emptied`);
+      delete afterUndo[path];
+    }
+    assert.deepEqual(afterUndo, before, 'every pre-existing file and symlink restored byte for byte');
+  } finally { await box.cleanup(); }
+
+  // Part B: left-out tool excluded from preview + edits on disk after preview before Sync once (paused sync) + exact Undo.
+  const box2 = await sandbox();
+  try {
+    await chooseTools(box2.context, 'codex-cli', false);
+    const managed: HarnessId[] = ['claude-cli', 'copilot-cli'];
+    await putSkill(box2, skillRoot['codex-cli'], 'codex-only', 'Left out.');
+    await putSkill(box2, skillRoot['claude-cli'], 'stays-ready', 'Initial ready.');
+    await putSkill(box2, skillRoot['claude-cli'], 'becomes-clash', 'Original.');
+    await putSkill(box2, skillRoot['claude-cli'], 'converges', 'Older.', 1_000_000);
+    await putSkill(box2, skillRoot['copilot-cli'], 'converges', 'Newer.', 5_000_000);
+    const preview = setupSummary(await homeView(box2, managed));
+    assert.deepEqual([preview.ready.map(i => i.key), preview.choosing.map(i => i.key)], [['becomes-clash', 'stays-ready'], ['converges']], 'left-out Codex skill excluded from preview');
+
+    // Sync paused: Yes stores the rule without writing; user edits disk before Sync once runs.
+    await setSyncEverything(box2.context, true, true);
+    await putSkill(box2, skillRoot['claude-cli'], 'stays-ready', 'Edited ready.');
+    await putSkill(box2, skillRoot['copilot-cli'], 'becomes-clash', 'Different copy after preview.');
+    await putSkill(box2, skillRoot['claude-cli'], 'converges', 'Newer.', 5_000_000);
+    const beforeSync = await filesIn(box2);
+    const freshPreview = setupSummary(await homeView(box2, managed));
+    assert.deepEqual([freshPreview.ready.map(i => i.key), freshPreview.choosing.map(i => i.key)], [['converges', 'stays-ready'], ['becomes-clash']]);
+
+    await background(box2, managed);
+    const taken = (await history(box2)).filter(event => event.cause === 'sync-everything').map(event => event.key).sort();
+    assert.deepEqual(taken, ['converges', 'stays-ready'], 'post-preview clash waits while converged and edited ready items take in');
+    assert.equal(await readFile(join(box2.home, skillRoot['copilot-cli'], 'stays-ready/SKILL.md'), 'utf8'), skill('stays-ready', 'Edited ready.'));
+    assert.equal(await readFile(join(box2.home, skillRoot['copilot-cli'], 'becomes-clash/SKILL.md'), 'utf8'), skill('becomes-clash', 'Different copy after preview.'));
+    assert.deepEqual(await readdir(join(box2.home, skillRoot['codex-cli'])), ['codex-only'], 'left-out Codex untouched');
+    const [switchOn] = await switchesOn(box2);
+    assert.equal((await everythingEntryAction(box2.context, managed, switchOn.id)).stopped, undefined);
+    assert.deepEqual(await filesIn(box2), beforeSync, 'Undo restores exact post-edit pre-sync disk state byte for byte');
+  } finally { await box2.cleanup(); }
 });

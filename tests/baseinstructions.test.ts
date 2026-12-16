@@ -733,3 +733,52 @@ test('adoptSourceProblem excludes missing, empty, base-only, leftPlain, blocked,
   assert.equal(adoptSourceProblem({ exists: true, text: withBase('Local.\n', 'Shared.\n'), base: { chosen: true, state: 'same', own: 'Local.\n', copy: 'Shared.\n' } }), undefined);
   assert.equal(adoptSourceProblem({ exists: true, text: withBase('Local.\n', 'Older.\n'), base: { chosen: true, state: 'older', issue: 'restored', own: 'Local.\n', copy: 'Older.\n' } }), undefined);
 });
+
+const blockCount = (text: string) => (text.match(/<!-- Central Knot base instructions: start/g) ?? []).length;
+
+test('CLAUDE.md import, post-Undo re-import, before/after replacement, leftPlain re-inclusion and marker refusal preserve local additions without duplicate blocks', async t => {
+  const box = await sandbox();
+  t.after(box.cleanup);
+  await libraryGate(box.context, { start: true });
+  const claude = box.file('.claude/CLAUDE.md'), codex = box.file('.codex/AGENTS.md'), copilot = box.file('.copilot/copilot-instructions.md');
+  const styleRule = box.file('.claude/rules/style.md');
+  await mkdir(box.file('.claude/rules'), { recursive: true });
+  await writeFile(styleRule, 'Prefer short functions.\n');
+  const claudeInitial = 'Be concise.\n@./rules/style.md\n', codexInitial = 'Codex local line';
+  await writeFile(claude, claudeInitial);
+  await writeFile(codex, codexInitial);
+
+  // Initial import -> Undo (leaving empty base.md) -> immediate re-import keeps one block per tool and preserves @import resolution.
+  const first = await box.set(claudeInitial, tools, { all: true, adopt: 'claude-cli' });
+  assert.deepEqual([first.left, blockCount(await readFile(claude, 'utf8')), blockCount(await readFile(codex, 'utf8'))], [[], 1, 1]);
+  assert.equal((await instructionsView(box.context, await box.snapshots(), true)).find(f => f.tool === 'claude-cli')?.parts?.some(p => p.path === styleRule), true);
+  assert.deepEqual((await undoBase(box.context, await box.snapshots(), first.undo!)).left, []);
+  assert.deepEqual([await readFile(claude, 'utf8'), await readFile(codex, 'utf8')], [claudeInitial, codexInitial]);
+  await assert.rejects(stat(copilot));
+  const reimported = await box.set(claudeInitial, tools, { all: true, adopt: 'claude-cli' });
+  assert.deepEqual([reimported.left, blockCount(await readFile(claude, 'utf8')), splitBase(await readFile(claude, 'utf8')).own], [[], 1, '']);
+
+  // Untick Copilot (leaving leftPlain text), add before+after local spans (CRLF in Codex), then replace from CLAUDE.md while re-including Copilot.
+  await box.set(claudeInitial, ['claude-cli', 'codex-cli'], { all: false });
+  assert.equal((await instructionsView(box.context, await box.snapshots())).find(f => f.tool === 'copilot-cli')!.base?.leftPlain, true);
+  const claudeBefore = `Claude head.\n\n${await readFile(claude, 'utf8')}Claude tail.\n`;
+  const codexBefore = `Codex head.\r\n\r\n${(await readFile(codex, 'utf8')).replaceAll('\n', '\r\n')}Codex tail.\r\n`;
+  await writeFile(claude, claudeBefore);
+  await writeFile(codex, codexBefore);
+
+  const nextShared = `${splitBase(claudeBefore).own}Added in review.\n`;
+  const replaced = await box.set(nextShared, tools, { all: true, adopt: 'claude-cli' });
+  const [cText, xText, pText] = await Promise.all([readFile(claude, 'utf8'), readFile(codex, 'utf8'), readFile(copilot, 'utf8')]);
+  assert.deepEqual([replaced.left, blockCount(cText), blockCount(xText), blockCount(pText)], [[], 1, 1, 1]);
+  assert.deepEqual([splitBase(cText), splitBase(pText)], [{ own: '', copy: nextShared }, { own: '', copy: nextShared }]);
+  assert.ok(xText.startsWith('Codex head.\r\n\r\nCodex local line\r\n\r\n<!-- ') && xText.endsWith('Codex tail.\r\n') && splitBase(xText).copy === nextShared);
+  assert.equal((await pass(box)).outcome, undefined);
+
+  // Undo restores exact bytes (including Copilot leftPlain), and marker injection in shared text is refused.
+  assert.deepEqual((await undoBase(box.context, await box.snapshots(), replaced.undo!)).left, []);
+  assert.deepEqual([await readFile(claude, 'utf8'), await readFile(codex, 'utf8'), await readFile(copilot, 'utf8')], [claudeBefore, codexBefore, claudeInitial]);
+  assert.equal((await instructionsView(box.context, await box.snapshots())).find(f => f.tool === 'copilot-cli')!.base?.leftPlain, true);
+  const injected = await box.set(withBase('', 'Nested.\n'), ['claude-cli', 'codex-cli'], { all: false, adopt: 'claude-cli' });
+  assert.match(injected.stopped ?? '', /without Central Knot section markers/);
+  assert.equal(injected.written.length, 0);
+});

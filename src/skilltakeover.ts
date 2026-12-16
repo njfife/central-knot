@@ -50,9 +50,9 @@ import { keepVersion, pendingChanges, plan, wantedIn, type LibraryItem, type Ver
 import { copiesOf, lookFor } from './librarypass.ts';
 import { destinationReloads } from './reload.ts';
 import { errorCode, folderAccess, itemKey, landingOf, libraryGate, plainError, readTree, storeDirectory, type ShareContext } from './share.ts';
-import { folderIdentity, folderMoved, folderTime, isFolder, removeFolder, rootOf, sharedFolder } from './skillfiles.ts';
+import { folderIdentity, folderMoved, folderTime, isFolder, readShape, removeFolder, rootOf, sharedFolder } from './skillfiles.ts';
 import { sameSnapshot, snapshotOf } from './skillresolve.ts';
-import { applySkills, linksThrough, loadTarget, loadedCopy, pathWords, restoreSkill, sharedKey, skillKind, skillsView, takeRefusal, type SkillLook } from './skills.ts';
+import { applySkills, linksThrough, loadTarget, loadedCopy, pathWords, restoreSkill, sharedKey, skillCannotLoad, skillKind, skillsView, takeRefusal, type SkillLook } from './skills.ts';
 import { emptyTaken, readVersion, saveLibrary, takenFolder, versionPath } from './skillstore.ts';
 import { codexNamesPath, isDisabled, netEdit, piEntriesFor, piListWords, readSwitchFile, revertTakeOverSwitch, setDisabled, switchFailure } from './skillswitch.ts';
 import { pluginsRecordHold } from './sourcestore.ts';
@@ -544,10 +544,11 @@ const makeLink = async (link: TakenOver['links'][number]) => {
 
 /**
  * The tools whose `held` result in a skill's step is no stop: each held as the preview saw it (it has the skill another way, can't
- * take it, can't be read for sure, or its folder can't be written), less those its take-overs free (`freed`).
+ * take it, can't be read for sure, or its folder can't be written), less those its take-overs free (`freed`). When taking in a
+ * found skill, `cannot` uses the chosen copy's own incompatibilities (`choiceAllBlocks`) rather than an arbitrary seen copy's.
  */
-const standing = (seen: SkillResolvePlanItem['expected'], freed: readonly HarnessId[]) => new Set((seen.managed).filter(tool =>
-  (seen.way[tool] || seen.cannot[tool] || seen.unseen[tool] || seen.folders.roots[tool]?.locked) && !freed.includes(tool)));
+const standing = (seen: SkillResolvePlanItem['expected'], freed: readonly HarnessId[], cannot?: ReadonlySet<HarnessId>) => new Set((seen.managed).filter(tool =>
+  (seen.way[tool] || (cannot ? cannot.has(tool) : seen.cannot[tool]) || seen.unseen[tool] || seen.folders.roots[tool]?.locked) && !freed.includes(tool)));
 
 /**
  * Why a skill's Add or a copy made current would write over something of a person's, if it would, read fresh just before its
@@ -572,7 +573,7 @@ async function overwrites(context: ShareContext, fact: LibraryFacts, ends: strin
 /**
  * Resolve skills' Apply (the module's header, RESOLVE SKILLS): each skill of the plan in turn, read again just before its steps,
  * and left alone where it isn't as previewed (a tool's skills folder that an earlier skill of the same Apply made is no change),
- * or where its steps would write over something of a person's (overwrites) or make current a copy a tool can't load; then its
+ * or where its steps would write over something of a person's (overwrites) or leave a reader with a copy it can't load; then its
  * steps, the clicks it is made of, none writing over or removing a folder that holds what no version keeps. A step that is
  * refused, fails, or leaves a tool it was for held stops the skill: `failed` where nothing was done, `partial` where earlier steps
  * were (their entries are in `made`, for Undo); `done` only where every step did what it was for.
@@ -590,13 +591,23 @@ export async function resolveSkills(context: ShareContext, tools: HarnessId[], a
     for (const tool of absent) if (now && !skill.expected.folders.roots[tool]?.id && now.folders.roots[tool]?.id && !now.folders.roots[tool]?.locked) now.folders.roots[tool] = skill.expected.folders.roots[tool] ?? {};
     if (!fact || !now || !sameSnapshot(now, skill.expected)) { outcome('changed', 'It changed since you previewed it, so it was left as it is.'); continue; }
     const adopt = skill.takeOver?.find(step => step.tool === skill.adopt);
-    const wanted = view.tools.filter(tool => !(view.library[skill.key]?.except ?? []).includes(tool)), adoptWay = adopt && fact.way?.[adopt.tool];
+    // A fresh Add starts with no exclusions, including when this skill was previously removed.
+    const live = view.library[skill.key];
+    const wanted = live && !live.deleted ? view.tools.filter(tool => !live.except.includes(tool)) : view.tools;
+    const adoptWay = adopt && fact.way?.[adopt.tool];
     const unloadable = adoptWay && (adoptWay.kind === 'shared' || adoptWay.kind === 'link') ? adoptWay.cannot?.find(tool => wanted.includes(tool)) : undefined;
     if (unloadable) { outcome('failed', `${toolName(unloadable)} can’t load the copy to be made current, so it is left as it is.`); continue; }
-    const blocked = await overwrites(context, fact, adopt?.hash ?? skill.takeIn?.hash, skill.takeIn || adopt ? view.tools : []);
+    const takeInBlocked = new Set(skill.takeIn ? (fact.choiceAllBlocks?.[skill.takeIn.tool] ?? []).map(each => each.tool) : []);
+    const blocked = await overwrites(context, fact, adopt?.hash ?? skill.takeIn?.hash, skill.takeIn || adopt ? wanted.filter(tool => !takeInBlocked.has(tool)) : []);
     if (blocked) { outcome('failed', blocked); continue; }
-    const freed = (skill.takeOver ?? []).flatMap(step => [step.tool, ...(step.links ?? []).map(link => link.tool)]);
-    const steady = standing(skill.expected, freed);
+    const freed = (skill.takeOver ?? []).flatMap(step => [
+      step.tool, ...(step.links ?? []).map(link => link.tool),
+      ...(step.kind === 'shared' ? skill.expected.managed.filter(tool => { const way = skill.expected.way[tool]; return way?.kind === 'shared' && way.path === step.path; }) : []),
+    ]);
+    const blockedTakeOver = skill.takeIn && skill.takeOver?.length
+      ? (fact.choiceAllBlocks?.[skill.takeIn.tool] ?? []).find(each => freed.includes(each.tool)) : undefined;
+    if (blockedTakeOver) { outcome('failed', `${blockedTakeOver.reason} ${toolName(blockedTakeOver.tool)} would be left with no copy, so it is left as it is.`); continue; }
+    const steady = standing(skill.expected, freed, skill.takeIn ? takeInBlocked : undefined);
     const steps: (() => Promise<PassResult>)[] = [];
     if (skill.takeIn) {
       const { tool, hash } = skill.takeIn;
@@ -659,27 +670,53 @@ export async function undoResolution(context: ShareContext, tools: HarnessId[], 
 
 /**
  * One step of a resolve undone, its results added to `result`; why not, if it wasn't. A step other than a take-over is undone only
- * where, read fresh, nothing waits to be taken in, no tool's copy holds what no version keeps (it would be written over or
- * removed), each tool with a copy can be written, and History's action for it is its exact Undo; then any tool held or failed is
- * said as the step not undone whole.
+ * when History offers exact Undo and no edit is waiting to be taken in. Check the destinations the pass would write or remove
+ * before changing the version. A personal copy that the pass leaves alone does not block restoration elsewhere.
  */
 async function undoStep(context: ShareContext, tools: HarnessId[], event: HistoryEvent, result: SkillUndoResolveResult): Promise<string | undefined> {
+  let standingLocked = new Set<HarnessId>();
   if (event.kind !== 'took-over') {
-    const view = await skillsView(context, tools), fact = view.items.find(each => each.key === event.key);
+    const view = await skillsView(context, tools), fact = view.items.find(each => each.key === event.key), item = view.library[event.key];
     const pending = fact?.plan ? pendingChanges(fact.plan) : [];
     if (pending.length) return `${andList(pending.map(toolName))} ${pending.length === 1 ? 'holds' : 'hold'} a change no pass has taken in yet, so it isn’t undone here.`;
-    // A copy the skill was taken in from is no copy its Undo writes over or takes out (and keepLeftOut refuses that at the time anyway).
-    const takenFrom = (tool: HarnessId) => !!view.library[event.key]?.versions.some(version => version.hash === fact!.copies[tool]!.hash && version.from.harness === tool && ['found', 'chosen'].includes(version.from.how));
-    const held = (Object.keys(fact?.copies ?? {}) as HarnessId[]).find(tool => fact!.copies[tool]!.leftOut && !takenFrom(tool));
-    if (held) return `${toolName(held)}’s copy holds ${fact!.copies[held]!.leftOut}, which Undo would take with it, so it isn’t undone here.`;
-    const locked = (Object.keys(fact?.copies ?? {}) as HarnessId[]).find(tool => view.folders?.roots[tool]?.locked);
+    const action = libraryAction(event, item, { managed: view.tools, pending }, undefined, fact?.loads);
+    if (action?.label !== 'Undo' || !item) return 'It changed since, so it isn’t undone here.';
+    // Ask the pass's own planner what Undo will actually write or remove (including applied copies removed beside a new shared namesake),
+    // leaving untouched copies kept by give-back, unapplied personal copies, or unrelated empty locked roots.
+    const { look } = await lookFor(skillKind, context, tools);
+    const next: LibraryItem = {
+      ...item, on: action.change.on, except: [...action.change.except],
+      ...(action.change.deleted ? { deleted: { at: '' } } : {}),
+      ...(action.change.version ? { hash: action.change.version } : {}),
+    };
+    const copies = copiesOf(look, next), planned = plan(next, copies), slot = look.disk.byKey.get(event.key) ?? {};
+    const touched = new Set<HarnessId>([
+      ...planned.write,
+      ...planned.remove.filter(tool => action.change.giveBack?.[tool] !== slot[tool]?.hash),
+    ]);
+    const held = [...touched].find(tool => slot[tool]?.leftOut);
+    if (held) return `${toolName(held)}’s copy holds ${slot[held]!.leftOut}, which Undo would take with it, so it isn’t undone here.`;
+    const lockedOwed = look.managed.filter(tool =>
+      (copies[tool]?.is === 'held' && copies[tool]?.locked && item.applied[tool] !== undefined)
+      || (look.disk.locked.has(tool) && !!action.change.giveBack?.[tool] && slot[tool]?.hash !== action.change.giveBack[tool]));
+    standingLocked = new Set(look.managed.filter(tool => copies[tool]?.is === 'held' && copies[tool]?.locked && item.applied[tool] === undefined && !action.change.giveBack?.[tool]));
+    const locked = [...touched, ...lockedOwed].find(tool => look.disk.locked.has(tool));
     if (locked) return `${toolName(locked)}’s skills folder can’t be written, so it isn’t undone here.`;
-    const action = libraryAction(event, view.library[event.key], { managed: view.tools, pending }, undefined, fact?.loads);
-    if (action?.label !== 'Undo') return 'It changed since, so it isn’t undone here.';
+    const prior = action.change.version ? await readVersion(context, event.key, action.change.version) : undefined;
+    const priorShape = prior && await readShape(prior.directory);
+    const needsPrior = new Set<HarnessId>([
+      ...planned.write,
+      ...look.managed.filter(tool => {
+        const copy = copies[tool];
+        return wantedIn(next, tool) && item.applied[tool] !== undefined && !planned.remove.includes(tool) && !(copy && 'anotherWay' in copy && copy.anotherWay);
+      }),
+    ]);
+    const unloadable = priorShape ? [...needsPrior].map(tool => [tool, skillCannotLoad(tool, item.name, priorShape)] as const).find(([, why]) => !!why) : undefined;
+    if (unloadable) return `${unloadable[1]} ${toolName(unloadable[0])} keeps its current copy, so it isn’t undone here.`;
   }
   const careful: ShareContext = { ...context, keepLeftOut: true };
   const done = event.kind === 'took-over' ? await undoTakeOver(careful, tools, event.id) : await restoreSkill(careful, tools, event.id);
   result.results.push(...done.results); result.writes += done.writes; result.reloads.push(...done.reloads);
-  const problem = done.results.find(each => each.outcome === 'failed' || each.unchanged || (event.kind !== 'took-over' && each.outcome === 'held'));
+  const problem = done.results.find(each => each.outcome === 'failed' || each.unchanged || (event.kind !== 'took-over' && each.outcome === 'held' && !(each.harness && standingLocked.has(each.harness))));
   return done.stopped ?? (problem && `${problem.harness ? `${toolName(problem.harness)}: ` : ''}${problem.message}`);
 }

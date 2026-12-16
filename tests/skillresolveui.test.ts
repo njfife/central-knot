@@ -2,16 +2,25 @@
 // pressed state under fixed labels, what the preview says, a choice that starts again when what it was made on changes, the
 // "Choice set" mark, Cancel letting the draft go, and Apply sending the plan it previewed.
 import assert from 'node:assert/strict';
+import { lstat, mkdir, readFile, symlink, utimes, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { newItem, type LibraryItem } from '../src/library.ts';
-import type { HarnessId, HomeView, LibraryFacts, SkillResolvePlanItem, SkillWay, ToolCopy } from '../src/types.ts';
+import { skillsView } from '../src/skills.ts';
+import { resolveSkills, undoResolution } from '../src/skilltakeover.ts';
+import type { HarnessId, HomeView, LibraryFacts, SkillResolvePlanItem, SkillResolveResult, SkillResolveSteps, SkillUndoResolveResult, SkillWay, ToolCopy } from '../src/types.ts';
 import { findById, installDom, textOf, type FakeNode } from './domstub.ts';
+import { folderOf, put, sandbox, skillText } from './skillclicks.ts';
 
 let sent = undefined as SkillResolvePlanItem[] | undefined;
+let onResolve = async (plan: SkillResolvePlanItem[]): Promise<SkillResolveResult> => { sent = plan; return { items: plan.map(each => ({ key: each.key, name: each.name, status: 'done', message: '', made: ['e1'] })), results: [], writes: 1, made: ['e1'], reloads: [] }; };
+let onUndo = async (_steps: SkillResolveSteps[]): Promise<SkillUndoResolveResult> => ({ undone: [], skipped: [], results: [], writes: 0, reloads: [] });
+let onRefresh = async (): Promise<HomeView | null> => null;
 const api = {
   onNavigate() {}, onSettingsChanged() {}, onSyncChanged() {}, onSaid() {}, getSettings: async () => null,
-  resolveSkills: async (plan: SkillResolvePlanItem[]) => { sent = plan; return { items: plan.map(each => ({ key: each.key, name: each.name, status: 'done', message: '', made: ['e1'] })), results: [], writes: 1, made: ['e1'], reloads: [] }; },
-  refresh: async () => null,
+  resolveSkills: (plan: SkillResolvePlanItem[]) => onResolve(plan),
+  undoSkillResolution: (steps: SkillResolveSteps[]) => onUndo(steps),
+  refresh: () => onRefresh(),
 };
 installDom(api);
 const { setRenderer, state } = await import('../src/app.ts');
@@ -151,4 +160,100 @@ test('On All, one skill whose only question is which copy to take shows no band 
   draw(all);
   assert.ok(findById(root!, 'skills-resolve-panel'), 'the panel open stays open');
   forgetResolveUi();
+});
+
+test('Choosing a copy a linked tool cannot load clears and disables that link checkbox with a tooltip explaining why', () => {
+  forgetResolveUi();
+  const differ = () => ({ click: { wait: 'choice' }, rule: { wait: 'choice' } }) as unknown as LibraryFacts['takeInAnswers'];
+  const skill = fact('blocked', {
+    on: false,
+    copies: { 'codex-cli': copy('good'), 'antigravity-cli': copy('bad') },
+    way: { 'pi-cli': link('lnk') },
+    takeInAnswers: differ(),
+    choiceAllBlocks: { 'antigravity-cli': [{ tool: 'pi-cli', reason: 'no description' }] },
+  });
+  state.home = homeOf([skill], {});
+  setRenderer(() => draw());
+  draw();
+  findById(root!, 'skills-resolve-open')!.click();
+  // Choose loadable copy -> Pi link checkbox is enabled and can be checked.
+  change(findById(root!, 'resolve-copy-blocked')!, { value: 'codex-cli:good' });
+  const linkCheck = () => findById(root!, 'resolve-link-blocked-pi-cli') as FakeNode & { disabled?: boolean };
+  assert.equal(Boolean(linkCheck().disabled), false);
+  change(linkCheck(), { checked: true });
+  assert.equal(ticked('resolve-link-blocked-pi-cli'), true);
+  // Switch to copy Pi cannot load -> checkbox clears and disables, and Include links preset does not say "Choose a copy first".
+  change(findById(root!, 'resolve-copy-blocked')!, { value: 'antigravity-cli:bad' });
+  assert.deepEqual([ticked('resolve-link-blocked-pi-cli'), Boolean(linkCheck().disabled)], [false, true]);
+  assert.equal(findById(root!, 'resolve-preset-links')!.attrs.title, 'The chosen copy can’t be loaded by those tools');
+  assert.match(textOf(findById(root!, 'skills-resolve-preview')!), /Applies to 1 skill/);
+  assert.doesNotMatch(textOf(findById(root!, 'skills-resolve-preview')!), /Replaces 1 link/);
+  // Same for Include shared preset when a chosen copy can't load in the shared readers.
+  const sharedBlocked = fact('shared-blocked', {
+    on: false,
+    copies: { 'claude-cli': copy('bad') },
+    way: { 'codex-cli': shared('good') },
+    takeInAnswers: differ(),
+    choiceAllBlocks: { 'claude-cli': [{ tool: 'codex-cli', reason: 'no description' }] },
+  });
+  forgetResolveUi();
+  state.home = homeOf([sharedBlocked], {});
+  draw();
+  findById(root!, 'skills-resolve-open')!.click();
+  change(findById(root!, 'resolve-copy-shared-blocked')!, { value: 'claude-cli:bad' });
+  assert.equal(findById(root!, 'resolve-preset-shared')!.attrs.title, 'The chosen copy can’t be loaded by those tools');
+  forgetResolveUi();
+});
+
+test('Real-disk Apply and result-band Undo roundtrip through skillsResolveBand: post-preview edit leaves edited skill open while resolved sibling undoes byte for byte', { skip: process.platform === 'win32' && 'links as POSIX keeps them' }, async () => {
+  forgetResolveUi();
+  const prevResolve = onResolve, prevUndo = onUndo, prevRefresh = onRefresh;
+  const box = await sandbox(['claude-cli', 'copilot-cli', 'codex-cli']);
+  const idle = async () => { for (let i = 0; i < 100 && state.busy; i++) await new Promise(r => setTimeout(r, 10)); };
+  const readReal = async (): Promise<HomeView> => {
+    const view = await skillsView(box.context, box.tools);
+    const access = { allowed: true }, gate = { state: 'ready' }, empty = { tools: box.tools, items: [], library: {}, access, gate, problems: [], unread: [], notices: [] };
+    return { mode: 'custom', label: 'test', home: box.home, snapshots: [], syncOn: true, readId: 1,
+      sync: { managed: box.tools, present: box.tools, writes: {}, access, gate, caughtUp: [], arrived: [] },
+      skills: view, mcp: empty, agents: empty, profiles: { profiles: [] } } as unknown as HomeView;
+  };
+  try {
+    const old = new Date(Date.UTC(2026, 0, 1)), recent = new Date(Date.UTC(2026, 0, 5));
+    await put(box, 'claude-cli', { 'SKILL.md': skillText('Newer Claude.', 'newer') }, [], 'newer');
+    await put(box, 'codex-cli', { 'SKILL.md': skillText('Older Codex.', 'newer') }, [], 'newer');
+    await utimes(join(folderOf(box, 'claude-cli', 'newer'), 'SKILL.md'), recent, recent);
+    await utimes(join(folderOf(box, 'codex-cli', 'newer'), 'SKILL.md'), old, old);
+    const ext = join(box.home, 'ext/linked');
+    await mkdir(ext, { recursive: true });
+    await writeFile(join(ext, 'SKILL.md'), skillText('Linked body.', 'linked'));
+    await symlink(ext, folderOf(box, 'claude-cli', 'linked'));
+    onResolve = plan => resolveSkills(box.context, box.tools, plan);
+    onUndo = steps => undoResolution(box.context, box.tools, steps);
+    onRefresh = readReal;
+    state.page = 'library';
+    state.home = await readReal();
+    setRenderer(() => draw());
+    draw();
+    findById(root!, 'skills-resolve-open')!.click();
+    findById(root!, 'resolve-preset-links')!.click();
+    // Edit linked target after preview -> only `newer` applies, panel stays open for `linked`, and outcome offers Undo for `newer`.
+    await writeFile(join(ext, 'SKILL.md'), skillText('Edited after preview.', 'linked'));
+    findById(root!, 'resolve-apply')!.click();
+    await idle();
+    assert.match(state.outcome?.text ?? '', /Resolved newer\. linked changed since the preview/);
+    assert.equal(state.outcome?.act?.id, 'outcome-undo');
+    assert.equal(await readFile(join(folderOf(box, 'codex-cli', 'newer'), 'SKILL.md'), 'utf8'), skillText('Newer Claude.', 'newer'));
+    assert.equal((await lstat(folderOf(box, 'claude-cli', 'linked'))).isSymbolicLink(), true);
+    assert.ok(findById(root!, 'skills-resolve-panel'), 'panel remains open for the skill that changed');
+    // Click Undo in the result band -> restores Codex's older copy byte for byte.
+    state.outcome!.act!.run();
+    await idle();
+    assert.match(state.outcome?.text ?? '', /Undid 1 step\./);
+    assert.equal(await readFile(join(folderOf(box, 'codex-cli', 'newer'), 'SKILL.md'), 'utf8'), skillText('Older Codex.', 'newer'));
+  } finally {
+    onResolve = prevResolve; onUndo = prevUndo; onRefresh = prevRefresh;
+    state.outcome = undefined;
+    forgetResolveUi();
+    await box.cleanup();
+  }
 });

@@ -125,9 +125,10 @@ function groupsOf(fact: LibraryFacts, managed: readonly HarnessId[]): ResolveCop
     const tool = tools.find(each => !!fact.copies[each]) ?? tools[0]!, copy = (fact.copies[tool] ?? fact.linkedCopies?.[tool])!;
     const times = tools.map(each => Date.parse((fact.copies[each] ?? fact.linkedCopies?.[each])!.modified)).filter(at => !Number.isNaN(at));
     const notes = [...new Set(tools.filter(each => !fact.copies[each]).map(each => (fact.way?.[each]?.kind === 'shared' ? 'Shared copy' : 'Via link')))];
-    const over = managed.find(each => { const own = fact.copies[each]; return !!own && own.hash !== hash && !!own.leftOut && !fact.anotherWay?.[each]; });
+    const blocked = fact.choiceAllBlocks?.[tool] ?? [];
+    const over = managed.find(each => { const own = fact.copies[each]; return !!own && own.hash !== hash && !!own.leftOut && !fact.anotherWay?.[each] && !blocked.some(block => block.tool === each); });
     const overwrites = over && `${toolName(over)}’s copy holds ${fact.copies[over]!.leftOut}, which this copy would go over`;
-    return { hash, tools, tool, summary: copy.summary, ...(times.length ? { at: Math.min(...times) } : {}), blocked: fact.choiceAllBlocks?.[tool] ?? [], outsideNotes: notes, ...(overwrites ? { overwrites } : {}) };
+    return { hash, tools, tool, summary: copy.summary, ...(times.length ? { at: Math.min(...times) } : {}), blocked, outsideNotes: notes, ...(overwrites ? { overwrites } : {}) };
   });
 }
 
@@ -181,13 +182,26 @@ export function resolvableSkills(home: HomeView): ResolvableSkill[] {
 
 /** A skill left as it is: Skip, nothing taken over. */
 export const defaultChoiceFor = (skill: ResolvableSkill): SkillResolveChoice => ({ copy: skill.inLibrary ? 'keep' : 'skip', takeShared: false, takeLinks: [] });
-/** Whether the shared folder can be picked: there is one, and no copy waits to be chosen (Take over needs the skill in Central Knot). */
-export const canTakeSharedFor = (skill: ResolvableSkill, choice: SkillResolveChoice) => !!skill.shared && !(skill.needsChoice && choice.copy === 'skip');
+/** Tools that can't load the copy chosen for a found skill whose copies differ (empty for a library skill or before a copy is chosen). */
+export function blockedByChoice(skill: ResolvableSkill, choice: SkillResolveChoice): HarnessId[] {
+  if (!skill.needsChoice || typeof choice.copy !== 'object') return [];
+  const chosenHash = choice.copy.hash;
+  return skill.groups.find(group => group.hash === chosenHash)?.blocked.map(each => each.tool) ?? [];
+}
+/** Whether the shared folder can be picked: there is one, no copy waits to be chosen, and every tool losing it can load the copy chosen. */
+export function canTakeSharedFor(skill: ResolvableSkill, choice: SkillResolveChoice): boolean {
+  if (!skill.shared || (skill.needsChoice && choice.copy === 'skip')) return false;
+  const blocked = blockedByChoice(skill, choice);
+  return ![...skill.shared.tools, ...skill.shared.links.map(link => link.tool)].some(tool => blocked.includes(tool));
+}
 /** Whether a link goes with the shared folder, where that is picked: it leads there. */
 export const goesWithShared = (skill: ResolvableSkill, link: ResolveLink) => !!skill.shared?.links.some(each => each.tool === link.tool && each.path === link.path);
-/** The links that can be picked: none before a copy is chosen; else each not going with a picked shared folder. */
-export const eligibleLinksFor = (skill: ResolvableSkill, choice: SkillResolveChoice): HarnessId[] =>
-  skill.needsChoice && choice.copy === 'skip' ? [] : skill.links.filter(link => !(choice.takeShared && goesWithShared(skill, link))).map(link => link.tool);
+/** The links that can be picked: none before a copy is chosen or where its tool can't load the copy chosen; else each not going with a picked shared folder. */
+export function eligibleLinksFor(skill: ResolvableSkill, choice: SkillResolveChoice): HarnessId[] {
+  if (skill.needsChoice && choice.copy === 'skip') return [];
+  const blocked = blockedByChoice(skill, choice);
+  return skill.links.filter(link => !blocked.includes(link.tool) && !(choice.takeShared && goesWithShared(skill, link))).map(link => link.tool);
+}
 
 /** The draft a panel starts with: the newest copy where one can be picked by itself, nothing else; no copy outside taken over. */
 export function initialDraft(skills: readonly ResolvableSkill[]): SkillResolveDraft {
@@ -255,8 +269,9 @@ export function previewResolution(skills: readonly ResolvableSkill[], draft: Ski
     const choice = draft[skill.key] ?? defaultChoiceFor(skill), fact = skill.fact;
     const takeIn = skill.inLibrary ? undefined : typeof choice.copy === 'object' ? choice.copy
       : skill.uniform && (choice.copy === 'add' || choice.takeShared || choice.takeLinks.length) ? skill.uniform : undefined;
-    const sharedOn = !!skill.shared && choice.takeShared && (skill.inLibrary || !!takeIn);
-    const links = skill.inLibrary || takeIn ? skill.links.filter(link => choice.takeLinks.includes(link.tool) && !(sharedOn && goesWithShared(skill, link))) : [];
+    const sharedOn = canTakeSharedFor(skill, choice) && choice.takeShared && (skill.inLibrary || !!takeIn);
+    const eligible = eligibleLinksFor(skill, { ...choice, takeShared: sharedOn });
+    const links = skill.inLibrary || takeIn ? skill.links.filter(link => choice.takeLinks.includes(link.tool) && eligible.includes(link.tool)) : [];
     if (!takeIn && !sharedOn && !links.length) { preview.skipped++; if (skill.needsChoice && !skill.newest) preview.ambiguousSkipped++; continue; }
     preview.active++;
     const steps: NonNullable<SkillResolvePlanItem['takeOver']> = [];

@@ -4,15 +4,19 @@
 // the commands are plain strings.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { withLock } from './fslock.ts';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
+import { pathToFileURL } from 'node:url';
+import { discover } from '../src/discovery.ts';
+import { instructionsView } from '../src/instructions.ts';
 import * as sessionHooks from '../src/sessionhooks.ts';
-const { HOOK_RUN_WARN, ORIGIN_COLOURS, originMark, sessionStrip } = sessionHooks;
+const { HOOK_RUN_WARN, ORIGIN_COLOURS, hookFoldLabel, originMark, sessionStrip } = sessionHooks;
 import { readPluginItems, sessionSettings } from '../src/pluginitems.ts';
 import { installedImpact } from '../src/pluginswitch.ts';
 import { hookEventLabel, outcomes, sessionTextCardNote, sessionTextNote } from '../src/pluginoutcomes.ts';
+import type { ShareContext } from '../src/share.ts';
 import type { DeclaredHook, HarnessId, InstalledPlugin } from '../src/types.ts';
 
 const plugin = (tool: HarnessId, name: string, hooks: DeclaredHook[], extra: Partial<InstalledPlugin> = {}): InstalledPlugin =>
@@ -311,4 +315,102 @@ test('HOOKS_PAGE_SCOPE matches actual supported tools, text events, command-laun
   assert.match(scope, /session-start and prompt hooks with commands \(Claude Code, Codex\); session-start hooks only \(Copilot CLI\); Pi’s packages and OpenCode’s plugins\./);
   assert.match(scope, /user settings and enabled plugins/);
   assert.match(scope, /Your own hooks aren’t copied between tools\./);
+});
+
+test('enumerating a multi-tool home with mixed supported and unsupported hooks lists only supported entries and never executes any script', async () => {
+  const base = await mkdtemp(join(tmpdir(), 'ck-hooks-enum-'));
+  try {
+    const home = join(base, 'home'), dataDir = join(base, 'data'), sentinel = join(base, 'executed.log');
+    const sentinelMjs = join(home, 'bin', 'sentinel.mjs'), sentinelSh = join(home, 'bin', 'sentinel.sh');
+    const ocExt = join(home, '.config', 'opencode', 'local-plugin.mjs');
+    const writer = `import { appendFileSync } from 'node:fs';\nappendFileSync(${JSON.stringify(sentinel)}, 'ran\\n');\n`;
+    await put(sentinelMjs, writer);
+    await put(sentinelSh, `#!/bin/sh\nprintf 'ran\\n' >> ${JSON.stringify(sentinel)}\n`);
+    await put(join(home, '.pi', 'agent', 'local-ext.mjs'), writer);
+    await put(ocExt, writer);
+    if (process.platform !== 'win32') await chmod(sentinelSh, 0o755);
+
+    const claude = join(home, '.claude'), activeInstall = join(claude, 'plugins/cache/team/active-kit/1.0.0');
+    const pausedInstall = join(claude, 'plugins/cache/team/paused-kit/1.0.0');
+    await put(join(claude, 'settings.json'), JSON.stringify({
+      enabledPlugins: { 'active-kit@team': true, 'paused-kit@team': false },
+      hooks: {
+        SessionStart: [{ matcher: 'startup', hooks: [
+          { type: 'http', url: 'http://127.0.0.1:1/never' },
+          { type: 'prompt', prompt: 'Skip' },
+          { type: 'mcp', server: 'notes', tool: 'read' },
+          { type: 'command', command: 'node ~/bin/sentinel.mjs claude-start' },
+        ] }],
+        UserPromptSubmit: [{ hooks: [{ type: 'command', command: '~/bin/sentinel.sh claude-prompt' }] }],
+        PreToolUse: [{ hooks: [{ type: 'command', command: 'node ~/bin/sentinel.mjs claude-pre' }] }],
+      },
+    }));
+    await put(join(home, 'project', '.claude', 'settings.json'), JSON.stringify({
+      hooks: { SessionStart: [{ hooks: [{ type: 'command', command: 'node ~/bin/sentinel.mjs project' }] }] },
+    }));
+    await put(join(activeInstall, 'hooks/hooks.json'), JSON.stringify({
+      hooks: {
+        SessionStart: [{ hooks: [{ type: 'http', url: 'http://127.0.0.1:1/p' }, { type: 'command', command: 'node ~/bin/sentinel.mjs plugin-on' }] }],
+        PreToolUse: [{ hooks: [{ type: 'command', command: 'node ~/bin/sentinel.mjs plugin-pre' }] }],
+      },
+    }));
+    await put(join(pausedInstall, 'hooks/hooks.json'), JSON.stringify({
+      hooks: { SessionStart: [{ hooks: [{ type: 'command', command: 'node ~/bin/sentinel.mjs plugin-off' }] }] },
+    }));
+    await put(join(claude, 'plugins/installed_plugins.json'), JSON.stringify({
+      version: 2,
+      plugins: {
+        'active-kit@team': [{ scope: 'user', installPath: activeInstall, version: '1.0.0' }],
+        'paused-kit@team': [{ scope: 'user', installPath: pausedInstall, version: '1.0.0' }],
+      },
+    }));
+    await put(join(claude, 'plugins/known_marketplaces.json'), JSON.stringify({ team: { source: { source: 'directory', path: '/markets/team' } } }));
+
+    await put(join(home, '.codex/hooks.json'), JSON.stringify({
+      hooks: {
+        SessionStart: [{ hooks: [{ type: 'http', url: 'http://127.0.0.1:1/codex' }] }],
+        UserPromptSubmit: [{ hooks: [{ type: 'command', command: 'node ~/bin/sentinel.mjs codex-prompt' }] }],
+        PreToolUse: [{ hooks: [{ type: 'command', command: 'node ~/bin/sentinel.mjs codex-pre' }] }],
+      },
+    }));
+    await put(join(home, '.codex/config.toml'), '[[hooks.SessionStart]]\nhooks = [{ type = "command", command = "node ~/bin/sentinel.mjs codex-start" }]\n[[hooks.Stop]]\nhooks = [{ type = "command", command = "node ~/bin/sentinel.mjs codex-stop" }]\n');
+    await put(join(home, '.copilot/settings.json'), JSON.stringify({
+      hooks: {
+        sessionStart: [{ type: 'http', url: 'http://127.0.0.1:1/cop' }, { type: 'command', bash: 'node ~/bin/sentinel.mjs cop-start' }],
+        userPromptSubmitted: [{ type: 'command', bash: 'node ~/bin/sentinel.mjs cop-prompt' }],
+        preToolUse: [{ type: 'command', bash: 'node ~/bin/sentinel.mjs cop-pre' }],
+      },
+    }));
+    const ocUrl = pathToFileURL(ocExt).href;
+    await put(join(home, '.pi/agent/settings.json'), JSON.stringify({ packages: ['./local-ext.mjs', { source: './skills-only', extensions: [] }] }));
+    await put(join(home, '.config/opencode/opencode.json'), JSON.stringify({ plugin: [ocUrl] }));
+    await put(join(home, '.gemini/config/hooks.json'), JSON.stringify({ hooks: { SessionStart: [{ hooks: [{ type: 'command', command: 'node ~/bin/sentinel.mjs agy' }] }] } }));
+
+    const allTools: HarnessId[] = ['claude-cli', 'codex-cli', 'copilot-cli', 'pi-cli', 'opencode-cli', 'antigravity-cli'];
+    const snapshots = await Promise.all(allTools.map(harness => discover({ home, mode: 'custom', harness })));
+    const context: ShareContext = { home, mode: 'custom', build: 'test', settingsPath: join(base, 'settings.json'), realHome: join(base, 'real'), read: async () => snapshots };
+    const [files, pluginItems] = await Promise.all([
+      instructionsView(context, snapshots, true),
+      readPluginItems({ home, dataDir: join(dataDir, 'plugins'), binaries: {} }, allTools),
+    ]);
+    const fileOf = (tool: HarnessId) => files.find(f => f.tool === tool)!;
+    const stripOf = (tool: HarnessId) => sessionStrip(tool, pluginItems, fileOf(tool));
+
+    assert.deepEqual(shown(stripOf('claude-cli')), [
+      ['yours', [[START, 'node ~/bin/sentinel.mjs claude-start'], [PROMPT, '~/bin/sentinel.sh claude-prompt']]],
+      ['active-kit', [[START, 'node ~/bin/sentinel.mjs plugin-on']]],
+    ]);
+    assert.deepEqual(shown(stripOf('codex-cli')), [
+      ['yours', [[PROMPT, 'node ~/bin/sentinel.mjs codex-prompt']]],
+      ['yours', [[START, 'node ~/bin/sentinel.mjs codex-start']]],
+    ]);
+    assert.deepEqual(shown(stripOf('copilot-cli')), [['yours', [[START, 'node ~/bin/sentinel.mjs cop-start']]]]);
+    assert.deepEqual(shown(stripOf('pi-cli')), [['./local-ext.mjs', []]]);
+    assert.deepEqual(shown(stripOf('opencode-cli')), [[ocUrl, []]]);
+    assert.equal(stripOf('antigravity-cli'), undefined);
+    assert.deepEqual(hookFoldLabel('claude-cli', stripOf('claude-cli'), fileOf('claude-cli')), { text: '3 hooks can also add text' });
+    await assert.rejects(stat(sentinel), { code: 'ENOENT' });
+  } finally {
+    await rm(base, { recursive: true, force: true });
+  }
 });

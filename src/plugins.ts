@@ -81,9 +81,12 @@ export const gitEnv = () => ({ ...process.env, GIT_TERMINAL_PROMPT: '0', GCM_INT
  * when positive (a run in a `group`, off Windows: mcpsigninrun.ts startSignin), a stop asks the group to end (TERM) and kills
  * it that long after if the run hasn't ended by then (what its leader left as it ended, `drainMs` kills); `inOrder`, when true,
  * also keeps both streams' lines in the order they ended (RunResult inOrder); `terminal`, when true (a run of util-linux script,
- * on Linux: mcpsigninrun.ts runSignin), a stop reaches the session of the terminal it opened too (launch.ts stopGroup).
+ * on Linux: mcpsigninrun.ts runSignin), a stop reaches the session of the terminal it opened too (launch.ts stopGroup);
+ * `keepStderrLine`, when given (plugintext.ts capability probe), drops stderr lines for which it returns false so avoidable
+ * diagnostic packet traces after capabilities are seen do not fill stderr, while kept lines and any single line over `maxBytes`
+ * (ended or unended) still fail closed as overflow.
  */
-export interface RunOptions { signal?: AbortSignal; input?: Buffer | string; maxBytes?: number; env?: NodeJS.ProcessEnv; drainMs?: number; catchStart?: boolean; graceMs?: number; inOrder?: boolean; terminal?: boolean }
+export interface RunOptions { signal?: AbortSignal; input?: Buffer | string; maxBytes?: number; env?: NodeJS.ProcessEnv; drainMs?: number; catchStart?: boolean; graceMs?: number; inOrder?: boolean; terminal?: boolean; keepStderrLine?: (line: string) => boolean }
 /**
  * A command's outcome: `output` is both streams as trimmed text (what failures are worded from); `stdout` and `stderr` each
  * stream byte for byte. A run stopped by its `signal` still reports `code: 'timeout'` for existing callers, while `reason`
@@ -145,12 +148,58 @@ export function run(file: string, args: string[], options: { env?: NodeJS.Proces
         if (room > 0) chunks.push(chunk.subarray(0, room));
         if (cut) return;
         cut = true;
-        kill();
+        if (!ended) kill();
       };
     };
+    const errSink = (() => {
+      const put = take(err), keepLine = options.keepStderrLine;
+      if (!keepLine) return { onData: put, flush: () => undefined };
+      let pending: Buffer[] = [], pendingSize = 0;
+      const accept = (line: Buffer) => {
+        if (cut) return;
+        // A single line past maxBytes fails closed regardless of how chunks split it.
+        if (line.length > maxBytes || keepLine(line.toString('utf8').replace(/\r?\n$/, ''))) {
+          // A short diagnostic must not keep an entire discarded packet buffer alive.
+          put(line.byteLength === line.buffer.byteLength ? line : Buffer.from(line));
+        }
+      };
+      const onData = (chunk: Buffer) => {
+        if (cut) return;
+        let at = 0;
+        for (let nl = chunk.indexOf(10, at); nl >= 0; nl = chunk.indexOf(10, at)) {
+          const piece = chunk.subarray(at, nl + 1);
+          const line = pending.length ? Buffer.concat([...pending, piece]) : piece;
+          pending = [];
+          pendingSize = 0;
+          accept(line);
+          if (cut) return;
+          at = nl + 1;
+        }
+        if (at < chunk.length) {
+          const rest = chunk.subarray(at);
+          pending.push(rest);
+          pendingSize += rest.length;
+          if (pendingSize > maxBytes) {
+            const spill = pending.length === 1 ? pending[0]! : Buffer.concat(pending);
+            pending = [];
+            pendingSize = 0;
+            put(spill);
+          }
+        }
+      };
+      const flush = () => {
+        if (!pending.length) return;
+        const last = pending.length === 1 ? pending[0]! : Buffer.concat(pending);
+        pending = [];
+        pendingSize = 0;
+        accept(last);
+      };
+      return { onData, flush };
+    })();
     const end = (code: RunResult['code']) => {
       if (ended) return;
       ended = true;
+      errSink.flush();
       clearTimeout(timer);
       clearTimeout(drain);
       grouped?.clear();
@@ -179,7 +228,7 @@ export function run(file: string, args: string[], options: { env?: NodeJS.Proces
       stream(chunk);
     };
     child.stdout.on('data', keep(0, take(out)));
-    child.stderr.on('data', keep(1, take(err)));
+    child.stderr.on('data', keep(1, errSink.onData));
     child.on('error', error => {
       errMsg = error.message;
       settle(errorCode(error) === 'ENOENT' ? 'missing' : 1);

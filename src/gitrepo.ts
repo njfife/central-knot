@@ -29,7 +29,7 @@ import { applySkills, skillsForRepo, skillsView } from './skills.ts';
 import { fromJson, jsonEntry, serverHash, type NeutralServer } from './mcp.ts';
 import { applyServers, serversForRepo, serversView } from './servers.ts';
 import { readPluginRecord } from './pluginrecord.ts';
-import { gitEnv, gitFailure, gitSetupFailure, runGit, whyGitFailed, whyPushFailed } from './plugins.ts';
+import { gitEnv, gitFailure, gitSetupFailure, runGit, whyGitFailed, whyPushFailed, type GitSetupFailure } from './plugins.ts';
 import { PRODUCT } from './values.ts';
 import { leftOutSentence, pageNames } from './words.ts';
 import { copyTree, errorCode, exists, itemKey, libraryGate, managedNow, notCopied, overShown, sha256 as sha, plainError, readTree, removeTree, shownBytes, storeDirectory, writeAccess, writeDurably, writeFileChecked, type ShareContext, type Tree } from './share.ts';
@@ -93,16 +93,33 @@ function exclusive<T>(work: () => Promise<T>): Promise<T> {
 /** Git in the clone. Line endings and file names are fixed in the clone's own settings when it is made (see connectRepo). */
 const git = (dir: string, args: string[], timeoutMs?: number) => runGit(['-C', dir, ...args], timeoutMs);
 
-/** Runs git in the clone and returns what it printed; throws the reason, in plain words, when git fails. */
+/** Typed local Git setup error (missing Git, Xcode license, missing Apple developer tools) raised when clone inspection cannot run. */
+class GitSetupError extends Error {
+  readonly setup: GitSetupFailure;
+  constructor(setup: GitSetupFailure) { super(setup.message); this.setup = setup; }
+}
+
+/** Runs git in the clone and returns what it printed; throws GitSetupError for local Git blockers, else plain words. */
 async function gitOrThrow(dir: string, args: string[]): Promise<string> {
   const done = await git(dir, args);
-  if (done.code !== 0) throw new Error(whyGitFailed(done.code, done.output, 'repo'));
+  if (done.code !== 0) {
+    const setup = gitSetupFailure(done.code, done.output, 'repo');
+    if (setup) throw new GitSetupError(setup);
+    throw new Error(whyGitFailed(done.code, done.output, 'repo'));
+  }
   return done.output;
 }
 
-const commitOf = async (dir: string, ref: string) => {
+const commitOf = async (dir: string, ref: string, throwSetup = false) => {
   const done = await git(dir, ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`]);
-  return done.code === 0 && done.output ? done.output.split('\n')[0] : undefined;
+  if (done.code !== 0) {
+    if (throwSetup) {
+      const setup = gitSetupFailure(done.code, done.output, 'repo');
+      if (setup) throw new GitSetupError(setup);
+    }
+    return undefined;
+  }
+  return done.output ? done.output.split('\n')[0] : undefined;
 };
 
 async function describeCommit(dir: string, id: string | undefined): Promise<RepoCommit | undefined> {
@@ -139,12 +156,12 @@ function readBlobs(dir: string, blobs: string[]): Promise<Map<string, Buffer>> {
     child.stdin.on('error', () => undefined);
     child.on('error', error => {
       const setup = errorCode(error) === 'ENOENT' ? gitSetupFailure('missing', '', 'repo') : undefined;
-      fail(setup ? new Error(setup.message) : error);
+      fail(setup ? new GitSetupError(setup) : error);
     });
     child.on('close', code => {
       if (code !== 0) {
         const setup = gitSetupFailure(code ?? 1, Buffer.concat(errChunks).toString('utf8'), 'repo');
-        fail(new Error(setup?.message ?? 'git could not read the repo’s files.'));
+        fail(setup ? new GitSetupError(setup) : new Error('git could not read the repo’s files.'));
         return;
       }
       const all = Buffer.concat(chunks);
@@ -439,7 +456,7 @@ async function stageSides(context: ShareContext, dir: string, state: RepoState, 
   await keepBytes(dir).catch(() => undefined);
   const { unsent, unmanaged } = await writeManaged(context, dir, state.base, base);
   const tree = await stageTree(dir);
-  const latestId = await commitOf(dir, `refs/remotes/origin/${state.branch}`);
+  const latestId = await commitOf(dir, `refs/remotes/origin/${state.branch}`, true);
   // The branch gone from the repo (deleted there) is not every item deleted: the repo is read as it was at the base, and Push puts
   // the branch back.
   const branchGone = !!state.base && !latestId;
@@ -542,7 +559,20 @@ async function buildView(context: ShareContext, { base, syncOn }: RepoOptions): 
   if (!found) return { connected: false, access };
   const { state, dir } = found;
   const held = await pluginsHold(context.home);
-  const sides = held ? undefined : await stageSides(context, dir, state, base);
+  let sides: Sides | undefined;
+  if (!held) {
+    try { sides = await stageSides(context, dir, state, base); }
+    catch (error) {
+      if (!(error instanceof GitSetupError)) throw error;
+      return {
+        connected: true, access, url: state.url, branch: state.branch, localPath: dir,
+        base: state.base ? { id: state.base, subject: '', at: '' } : undefined,
+        latest: undefined,
+        pulledAt: state.pulledAt, pushedAt: state.pushedAt, checkedAt: state.checkedAt,
+        problem: error.setup.message, comparisonUnavailable: true, held, incoming: [], outgoing: [],
+      };
+    }
+  }
   // An unfinished item that is now the same here and in the repo (put right by hand, say) is finished.
   const settled = sides ? Object.keys(state.unfinished ?? {}).filter(key => !sides.unsent.has(key) && same(sides.latest.get(key), sides.here.get(key))) : [];
   if (settled.length && access.allowed) {
@@ -901,7 +931,8 @@ async function sayingWhy(context: ShareContext, options: RepoOptions, action: 'P
   try { return await work(); }
   catch (error) {
     // Push writes no tool; Pull's writes are in History (it is told what Pull made even when an item fails).
-    const reason = `${action} couldn’t finish: ${plainError(error)} ${action === 'Pull' ? 'Anything it changed in your tools is in History.' : 'Nothing in your tools changed.'}`;
+    const detail = error instanceof GitSetupError ? error.setup.message : plainError(error);
+    const reason = `${action} couldn’t finish: ${detail} ${action === 'Pull' ? 'Anything it changed in your tools is in History.' : 'Nothing in your tools changed.'}`;
     try { return await refusal(context, reason, options); } catch { throw error; }
   }
 }
@@ -917,7 +948,11 @@ async function readyToMove(context: ShareContext, options: RepoOptions): Promise
   const problem = await check(context);
   if (problem) return { refused: await refusal(context, problem, options) };
   const state = (await readState(context.home))!;
-  return { dir: found.dir, state, sides: await stageSides(context, found.dir, state, options.base) };
+  try { return { dir: found.dir, state, sides: await stageSides(context, found.dir, state, options.base) }; }
+  catch (error) {
+    if (error instanceof GitSetupError) return { refused: await refusal(context, error.setup.message, options) };
+    throw error;
+  }
 }
 
 /**
