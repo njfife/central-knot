@@ -6874,14 +6874,21 @@ fs.writeFileSync(f,JSON.stringify({...s, disabledSkills:[...off]}))' "$2" "$3"
   writeFileSync(codexToml, `${codexTomlBefore ?? ''}\n[plugins."issue-tracker@ck-test-market"]\nenabled = true\n`);
   await a.click('#header-refresh');
   for (let tries = 0; tries < 40 && await cellState(a, 'skills', 'triage', 'codex-cli') !== 'plugin'; tries++) await wait(100);
-  // Pi's copy, found, is added to Central Knot first, so the click is the row's Off.
+  // If Pi's copy was found, add it first so Review shows the managed skill alongside both installed copies.
   if (await a.exists(`#${rowPart('add', 'skills', 'triage')}`)) { await a.click(`#${rowPart('add', 'skills', 'triage')}`); for (let tries = 0; tries < 60 && !(await switchOn(a, 'skills', 'triage')); tries++) await wait(100); }
   const piTriage = join(practice, '.pi/agent/skills/triage/SKILL.md');
   writeFileSync(claudeStub, issueTrackerStub);
   const triageRowSwitch = byId(rowPart('switch', 'skills', 'triage'));
+  const triageBeforeReview = { home: tree(practice) };
   await a.click(triageRowSwitch);
-  same('one mixed-row click opens details without changing Claude Code, Codex or Pi',
-    [await a.exists(wholeButton), wholeOff(), existsSync(piTriage), await cellState(a, 'skills', 'triage', 'codex-cli')], [true, false, true, 'plugin']);
+  for (let tries = 0; tries < 60 && !(await a.exists(wholeButton)); tries++) await wait(100);
+  same('Review opens triage with Codex on and leaves the practice home unchanged',
+    [await a.exists(wholeButton), wholeOff(), existsSync(piTriage),
+      await a.exists(`${byId(rowPart('enable', 'skills', 'triage', 'codex-cli'))}[role="switch"][aria-checked="true"]`),
+      changedPaths(triageBeforeReview, { home: tree(practice) })], [true, false, true, true, {}]);
+  // Tool marks are visible only on the closed row.
+  await opened('triage', false);
+  same('the closed row still shows triage through the Codex plugin', await cellState(a, 'skills', 'triage', 'codex-cli'), 'plugin');
   // With only independently switchable destinations left, a single click and Undo still cover both copies.
   const withClaude = readNow(installRecord);
   writeFileSync(installRecord, '{"version":2,"plugins":{}}');
@@ -27551,7 +27558,7 @@ async function libraryFlow() {
   await r.quit();
 
   // Three-tool home (Claude Code, Copilot CLI, Codex): Undo with a locked destination folder holding no file (single Off,
-  // 3-click alternating, 4-click alternating), and row copy choice running the plugin switch after a queued differing Add.
+  // 3-click alternating, 4-click alternating), and a row copy choice preserving the plugin switch after a queued differing Add.
   const R3 = homeWith('library-result-true-three');
   const codex3 = join(R3.home, '.codex/skills'), codexToml3 = join(R3.home, '.codex/config.toml');
   mkdirSync(codex3, { recursive: true });
@@ -27638,8 +27645,9 @@ async function libraryFlow() {
       await r3.click('#header-refresh');
     }
   }
-  // Row choice road: queued Add on plug-row whose copies diverge leaves Codex's plugin skill off; choosing Copilot CLI's copy turns it on.
+  // Neither the queued Add nor choosing Claude Code's copy should enable team-pack's skill in Codex.
   await r3Dismiss();
+  const beforePlugRow = readNow(codexToml3);
   if (r3.main) {
     const inspector = await r3.main(), held = await holdQueue(inspector, r3);
     try {
@@ -27651,18 +27659,18 @@ async function libraryFlow() {
     await r3.run(`document.getElementById(${JSON.stringify(rowPart('add', 'skills', 'plug-row'))}).click()`);
   }
   await done(r3);
-  same('queued Add whose copies differ leaves Codex’s plugin skill off until a copy is chosen',
-    [(await r3Head()).text, /name = "team-pack:plug-row"[^[]*enabled = false/.test(readNow(codexToml3)), await cellState(r3, 'skills', 'plug-row', 'codex-cli')],
-    ['plug-row has differing copies. Choose which copy every tool uses.', true, 'plugin-off']);
+  same('queued Add whose copies differ leaves Codex’s plugin skill off and its config unchanged',
+    [(await r3Head()).text, /name = "team-pack:plug-row"[^[]*enabled = false/.test(beforePlugRow), readNow(codexToml3), await cellState(r3, 'skills', 'plug-row', 'codex-cli')],
+    ['plug-row has differing copies. Choose which copy every tool uses.', true, beforePlugRow, 'plugin-off']);
   await r3.click(`#${rowPart('add', 'skills', 'plug-row')}`);
   await r3.click(`#${rowPart('use', 'skills', 'plug-row', 'claude-cli')}`);
   await done(r3);
   const plugRowOpenEmpty = !(await r3.exists(`.ov-row.open[data-key="${rowPart('', 'skills', 'plug-row')}"] .ov-marks .tool-marks`));
   await r3.click(`#${rowPart('open', 'skills', 'plug-row')}`);
-  same('choosing Claude Code’s copy on the row takes plug-row in, drops open head marks once resolved, and turns Codex’s closed plugin skill mark on',
+  same('choosing Claude Code’s copy takes plug-row in, clears open row marks and preserves the disabled Codex plugin skill',
     [readNow(join(R3.claude, 'plug-row/SKILL.md')), readNow(join(R3.copilot, 'plug-row/SKILL.md')),
-      existsSync(join(codex3, 'plug-row')), /name = "team-pack:plug-row"[^[]*enabled = false/.test(readNow(codexToml3)), plugRowOpenEmpty, await cellState(r3, 'skills', 'plug-row', 'codex-cli')],
-    [plugRowEqual, plugRowEqual, false, false, true, 'plugin']);
+      existsSync(join(codex3, 'plug-row')), readNow(codexToml3), plugRowOpenEmpty, await cellState(r3, 'skills', 'plug-row', 'codex-cli')],
+    [plugRowEqual, plugRowEqual, false, beforePlugRow, true, 'plugin-off']);
   same('no page errors, three-tool Undo and row-choice plugin checks', r3.pageErrors, []);
   await r3.quit();
 
