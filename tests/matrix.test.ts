@@ -8522,6 +8522,68 @@ test('A skill scope review survives equivalent rereads, but a changed copy, sele
   });
 });
 
+for (const scenario of ['listing', 'comparison', 'drift', 'failure', 'Cancel', 'Escape', 'navigation']) {
+  test(`Claude tab whole Off confirmed during a background refresh · ${scenario}`, () => withReleaseHelper(async () => {
+    releaseHelper();
+    const named = (name: string, path: string) => ({ name, path, description: '', text: 'Body' });
+    const skills = [named('release-notes', 'skills/release-notes')], agents = [named('release-reviewer', 'agents/release-reviewer.md')];
+    const commands = [named('release-notes', 'commands/release-notes.md')];
+    const detail: PluginDetail = {
+      offered: true, reviewRevision: 'same', version: '0.4.1', skills, agents, commands, instructions: [],
+      hooks: [], hooksByTool: {}, onlyInstructions: false, lspServers: [], mcpServers: [], mcpUsesPluginRoot: false, bin: false,
+      offeredItems: [{ kind: 'skill', key: 'release-notes', name: 'release-notes', path: skills[0]!.path },
+        { kind: 'agent', key: 'release-reviewer', name: 'release-reviewer', path: agents[0]!.path }],
+      installed: { 'claude-cli': { skills, agents, commands, instructions: [], version: '0.4.1' } },
+    };
+    const id = `${RH_NOTES}-claude-cli`;
+    const redraw = () => { drawnTree = itemsTable('skills', 'claude-cli') as unknown as FakeNode; };
+    let list!: () => void, finish!: (value: PluginDetail | null) => void;
+    const listing = new Promise<void>(done => { list = done; });
+    const comparison = new Promise<PluginDetail | null>(done => { finish = done; });
+    const original = nextPluginDetail, originalList = nextPlugins;
+    nextPluginDetail = async () => detail;
+    let dialog: FakeNode | undefined;
+    try {
+      await loadPlugins(true, state.home!.readId);
+      setRenderer(redraw);
+      drawnTree = await openedIn(RH_NOTES, { tool: 'claude-cli' });
+      dialog = openScope(findById(drawnTree, `line-all-${id}`));
+      assert.match(textOf(dialog), /1 command/);
+      nextPluginDetail = () => comparison;
+      nextPlugins = async () => { await listing; return pluginsView; };
+      const refresh = loadPlugins(false, state.home!.readId);
+      if (scenario !== 'listing') { list(); await refresh; }
+      assert.equal(textOf(findById(drawnTree, `line-${id}`)), 'Turn off plugin…');
+      nextRefresh = async () => state.home!;
+      const confirm = findById(dialog, `scope-all-${id}`);
+      press(confirm);
+      press(confirm);
+      assert.equal(dialog.attrs['aria-busy'], 'true');
+      list();
+      await refresh;
+      assert.deepEqual(sentToMain.plugins, [], 'confirmation waits for the comparison even after the listing arrives');
+      if (scenario === 'Cancel') press(findById(dialog, `scope-cancel-${id}`));
+      if (scenario === 'Escape') (dialog as unknown as HTMLElement).onkeydown!({ key: 'Escape', preventDefault() {}, stopPropagation() {} } as KeyboardEvent);
+      if (scenario === 'navigation') state.visit++;
+      if (scenario === 'Cancel' || scenario === 'Escape') assert.equal(dialog.parent, undefined);
+      finish(scenario === 'failure' ? null : { ...structuredClone(detail), reviewRevision: scenario === 'drift' ? 'changed-command' : 'same' });
+      await settled();
+      assert.equal(dialog.hasAttribute('aria-busy'), false);
+      const approved = scenario === 'listing' || scenario === 'comparison';
+      assert.deepEqual(sentToMain.plugins, approved ? ['release-helper whole-off claude-cli /market'] : [], textOf(dialog));
+      if (scenario === 'drift' || scenario === 'failure') assert.match(textOf(dialog), /changed/);
+    } finally {
+      list();
+      finish(detail);
+      dialog?.remove();
+      nextPluginDetail = original;
+      nextPlugins = originalList;
+      setRenderer(() => {});
+      drawnTree = undefined;
+    }
+  }));
+}
+
 test('Blocked native review counts compatible items only and refuses a changed review before dispatch', async () => {
   await withReleaseHelper(async () => {
     releaseHelper();

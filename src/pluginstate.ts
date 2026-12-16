@@ -45,7 +45,7 @@ import { counted, wholeAlso, type PluginItemAt } from './pluginswitch.ts';
 import { yoursStay } from './pluginline.ts';
 import { takesPlugins } from './presence.ts';
 import type { PluginEntry } from './pluginrecord.ts';
-import { readInTurn, readInto, type Read } from './reads.ts';
+import { pendingRead, readInTurn, readInto, type Read } from './reads.ts';
 import type { HarnessId, InstalledPlugin, MarketplaceView, PartKind, PartRef, PluginDetail, PluginScope, PluginTurn, PluginTurnResult, PluginView, PluginsView, TakeApartConfirm, YourName } from './types.ts';
 import { sameSource } from './values.ts';
 import { andList, byToolOrder, isGitSetupProblem, toolList, toolNames } from './words.ts';
@@ -442,6 +442,14 @@ export function hasCurrentDetail(key: string): boolean {
   return !!read && !read.reading;
 }
 
+/** A listing refresh redraws first without Take apart and then starts a fresh comparison. Await only those existing reads. */
+let listingRead: ReturnType<typeof readPageData> | undefined;
+export async function finishPluginComparison(key: string): Promise<boolean> {
+  if (market.read.state === 'reading' && await listingRead !== 'ready') return false;
+  await pendingRead(market.details.get(key));
+  return viewCurrent() && hasCurrentDetail(key);
+}
+
 /**
  * Lets go of a place that no longer exists after a refresh: a plugin no longer listed, a category no longer there, or
  * a find text once the list is short enough to have no find box (its filter would hide plugins with no way to clear it).
@@ -503,8 +511,10 @@ export async function readPlugins(fresh = false, readId?: number, local = false)
   const forRead = readId ?? app.home?.readId;
   if (forRead !== undefined) { viewFor = forRead; viewLocal = local; }
   const reading = readPageData(market.read, () => (local ? api().plugins(fresh, readId, true) : api().plugins(fresh, readId)));
+  listingRead = reading;
   rerender();
   const result = await reading;
+  if (listingRead === reading) listingRead = undefined;
   if (result === 'dropped') return result;
   if (result === 'ready') {
     viewFor = forRead;

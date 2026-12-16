@@ -8,7 +8,7 @@ import { pluginKey } from './pluginplan.ts';
 import { yoursStay, type SkillScope } from './pluginline.ts';
 import { lineBoxIn, type PluginLineFact } from './pluginresolve.ts';
 import { pageRows } from './pluginrows.ts';
-import { hasCurrentDetail, market, shownDetail } from './pluginstate.ts';
+import { finishPluginComparison, hasCurrentDetail, market, shownDetail } from './pluginstate.ts';
 import { compatibleItems, loadsKind, partWords } from './pluginstatus.ts';
 import { counted, installedImpact, itemOffNow } from './pluginswitch.ts';
 import { limitsIn } from './pluginoutcomes.ts';
@@ -132,14 +132,30 @@ export function reviewSkillScope(review: Review) {
   const words = skillScopeWords(facts, act, home, detail);
   const control = (part: string) => partId(part, rowId, tool);
   const problem = h('p.skill-review-problem', { role: 'alert' });
+  let closed = false, checking = false;
   const close = () => {
+    closed = true;
+    dialog.removeAttribute('aria-busy');
     dialog.close();
     dialog.remove();
     document.getElementById(id)?.focus({ preventScroll: true });
   };
-  const choose = (apply: () => void) => {
+  const choose = async (apply: () => void) => {
+    if (closed || checking) return;
+    // Claude's whole-plugin action temporarily changes slots while the comparison for Take apart is refreshed.
+    const comparison = turn && detail && facts.source && pluginKey(facts.source, plugin);
+    let ready = true;
+    if (comparison && (market.read.state === 'reading' || market.details.get(comparison)?.reading)) {
+      checking = true;
+      dialog.setAttribute('aria-busy', 'true');
+      problem.textContent = 'Checking plugin details…';
+      ready = await finishPluginComparison(comparison).catch(() => false);
+      dialog.removeAttribute('aria-busy');
+      checking = false;
+      if (closed) return;
+    }
     const opener = document.getElementById(id);
-    if (state.busy || selectOff() || state.visit !== visit || !before || (mounted && (!opener || opener.hasAttribute('disabled')))
+    if (!ready || state.busy || selectOff() || state.visit !== visit || !before || (mounted && (!opener || opener.hasAttribute('disabled')))
       || reviewState(review, skillInventory(facts)) !== before) {
       problem.textContent = 'The tool or plugin changed. Close this review and try again.';
       return;

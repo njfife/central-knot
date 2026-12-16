@@ -36228,6 +36228,8 @@ async function confirmSkillScope(a, opener, press = a.click) {
   await press(opener);
   const choice = opener.replace(/(?:line-(?:all-)?|enable-)skills-/, 'scope-all-skills-');
   await press(choice);
+  // Confirmation can wait for a comparison already in flight. A rejected review stays open without aria-busy.
+  for (let tries = 0; tries < 60 && await a.exists(`.skill-review[aria-busy="true"] ${choice}`); tries++) await wait(100);
   if (await a.exists(choice)) {
     await a.shot('skill-scope-blocked');
     throw new Error(`Review still open after confirming ${opener}: ${await a.text('.skill-review')}`);

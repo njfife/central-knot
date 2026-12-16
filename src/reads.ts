@@ -4,6 +4,10 @@
 /** Something read in the background: still being read, or what came back. */
 export type Read<T> = { reading: true; quiet?: true } | { reading: false; value: T };
 
+/** Wait for a specific pending read to publish its result and redraw, without starting another read. */
+const pending = new WeakMap<Read<unknown>, Promise<void>>();
+export const pendingRead = (read: Read<unknown> | undefined) => read && pending.get(read);
+
 /**
  * Starts `read` for `key` unless the map already has it, and stores the answer only while its own placeholder is there.
  * A `quiet` read is one nothing on screen asked for, so nothing says it is reading.
@@ -12,11 +16,11 @@ export function readInto<T>(map: Map<string, Read<T>>, key: string, read: () => 
   if (map.has(key)) return;
   const placeholder: Read<T> = quiet ? { reading: true, quiet: true } : { reading: true };
   map.set(key, placeholder);
-  void read().then(value => {
+  pending.set(placeholder, read().then(value => {
     if (map.get(key) !== placeholder) return;
     map.set(key, { reading: false, value });
     onDone();
-  });
+  }));
 }
 
 /**
