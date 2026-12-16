@@ -32874,6 +32874,7 @@ async function profilePluginsFlow() {
   writeMarket(market, 'ck-test-market');
   const plugin = join(market, 'plugins/issue-tracker'), triage = readFileSync(join(plugin, 'skills/triage/SKILL.md'), 'utf8'), servers = readFileSync(join(plugin, '.mcp.json'), 'utf8');
   writeClaudeInstall(home, 'ck-test-market', 'issue-tracker', '2.0.0', { 'skills/triage/SKILL.md': triage, '.mcp.json': servers });
+  writeFileSync(join(home, '.claude/settings.json'), JSON.stringify({ enabledPlugins: { 'issue-tracker@ck-test-market': true } }, null, 2) + '\n');
   writeFileSync(join(home, '.claude/plugins/known_marketplaces.json'), JSON.stringify({ 'ck-test-market': { source: { source: 'git', url: market } } }));
   const codexCopy = join(home, '.codex/plugins/cache/ck-test-market/issue-tracker/2.0.0');
   for (const [path, text] of [['skills/triage/SKILL.md', triage], ['.mcp.json', servers], ['.codex-plugin/plugin.json', JSON.stringify({ name: 'issue-tracker', version: '2.0.0', skills: './skills', mcpServers: './.mcp.json' })]]) {
@@ -33024,39 +33025,53 @@ async function profilePluginsFlow() {
     [await a.all('.history-row[data-kind="profile"] .history-about', 'e.textContent'), await a.all('.history-row[data-kind="profile"] .history-done', 'e.textContent')],
     [['Switched to Work: 1 item turned on.', 'Switched to Quiet: 1 item turned off.', 'Undid the switch to Quiet: 1 item turned on.', 'Switched to Quiet: 1 item turned off.'], ['Undone']]);
 
-  // Turning a plugin item off from the Library while Work, switched to from the bar just now, is in use says Work · changed; its Undo restores Work with no profile sentence.
+  // Claude Code loads triage with the whole plugin. Review opens the tool controls without changing Work.
   const triageKey = 'triage';
+  const review = byId(rowPart('switch', 'skills', triageKey)), piSwitch = byId(rowPart('enable', 'skills', triageKey, 'pi-cli'));
   await openKind(a, 'skills');
-  for (let tries = 0; tries < 60 && !(await a.exists(byId(rowPart('switch', 'skills', triageKey)))); tries++) await wait(100);
-  await a.click(byId(rowPart('switch', 'skills', triageKey)));
+  for (let tries = 0; tries < 60 && !(await a.exists(review)); tries++) await wait(100);
+  const beforeReview = { home: tree(home) };
+  const sinceReview = () => changedPaths(beforeReview, { home: tree(home) }).home ?? [];
+  await a.click(`${review}.skill-review-open[aria-expanded="false"]`);
   await done();
-  const pluginRowText = await headerResultWords(a);
-  check('a plugin item’s row switch on the Library ending Work updates status bar and spoken text without Row-2 profile strip',
-    !pluginRowText.includes('Work · changed') && (await a.text('#status-profile'))?.trim() === 'Work · changed'
-    && (await a.run(`document.getElementById('announcement')?.dataset.text ?? ''`)).includes('Work · changed'),
-    [pluginRowText, await a.text('#status-profile')]);
+  same('Review opens triage with Pi on, writes nothing and keeps Work active without an Undo',
+    [await a.exists(`${review}[aria-expanded="true"]`), await a.exists(`${piSwitch}[role="switch"][aria-checked="true"]:enabled`),
+      sinceReview(), (await a.text('#status-profile'))?.trim(), await a.exists('#outcome-undo, #outcome-undo-plugin')],
+    [true, true, [], 'Work', false]);
+  await a.click(piSwitch);
+  await done();
+  same('turning off triage in Pi changes only its skill folder and the skill and history records',
+    [sinceReview(), piTriage(), await a.exists(`${piSwitch}[aria-checked="false"]`)],
+    [['.central-knot/history.json', '.central-knot/skills.json', '.pi/agent/skills/triage', '.pi/agent/skills/triage/SKILL.md'], undefined, true]);
+  // Profiles no longer count a placed copy once its tool is excluded. Codex's installed copy still counts when off.
+  const spoken = () => a.run(`document.querySelector('#announcement')?.dataset.text ?? ''`);
+  const profileChanged = text => /stopped being the profile|· changed/.test(text);
+  same('excluding Pi leaves Work active without a false change announcement',
+    [(await a.text('#status-profile'))?.trim(), profileChanged(await spoken()), profileChanged(await headerResultWords(a)),
+      await a.exists('#header .band-profile'), await a.exists('#outcome-undo:enabled')],
+    ['Work', false, false, false, true]);
   await a.click('#outcome-undo');
   await done();
-  same('its Undo restores Work with no profile sentence',
-    [(await a.text('#status-profile'))?.trim(), /stopped being the profile|· changed/.test(await headerResultWords(a))],
-    ['Work', false]);
-  await a.click(byId(rowPart('open', 'skills', triageKey)));
+  same('Undo restores Pi’s skill byte for byte and Work without a profile sentence',
+    [files(), sinceReview(), (await a.text('#status-profile'))?.trim(), profileChanged(await headerResultWords(a)), profileChanged(await spoken())],
+    [before, ['.central-knot/history.json'], 'Work', false, false]);
   await a.click(byId(rowPart('enable', 'skills', triageKey, 'codex-cli')));
   await done();
-  const pluginToolText = await headerResultWords(a);
-  check('a plugin item’s tool switch in an opened row ending Work updates status bar and spoken text without Row-2 profile strip',
-    !pluginToolText.includes('Work · changed') && (await a.text('#status-profile'))?.trim() === 'Work · changed'
-    && (await a.run(`document.getElementById('announcement')?.dataset.text ?? ''`)).includes('Work · changed'),
-    [pluginToolText, await a.text('#status-profile')]);
+  same('turning off triage in Codex changes only its skill rule and history',
+    [files(), sinceReview()], [{ ...before, codex: `${codexBefore}\n[[skills.config]]\nname = "issue-tracker:triage"\nenabled = false\n` },
+      ['.central-knot/history.json', '.codex/config.toml']]);
+  same('Codex’s change marks and announces Work · changed without repeating it in the header',
+    [(await a.text('#status-profile'))?.trim(), (await spoken()).includes('Work · changed'), profileChanged(await headerResultWords(a)),
+      await a.exists('#header .band-profile'), await a.exists('#outcome-undo-plugin:enabled')],
+    ['Work · changed', true, false, false, true]);
   await a.click('#outcome-undo-plugin');
   await done();
   await a.click(byId(rowPart('open', 'skills', triageKey)));
-  same('undoing the plugin item’s tool switch restores Work and Codex’s config byte for byte with no profile sentence',
-    [readNow(config), (await a.text('#status-profile'))?.trim(), /stopped being the profile|· changed/.test(await headerResultWords(a))],
-    [codexBefore, 'Work', false]);
+  same('Codex Undo restores Work and every tool file byte for byte with no profile sentence',
+    [files(), sinceReview(), (await a.text('#status-profile'))?.trim(), profileChanged(await headerResultWords(a)), profileChanged(await spoken())],
+    [before, ['.central-knot/history.json'], 'Work', false, false]);
 
   // Plugin acts ending Work omit Row-2 .band-profile on #plugins-result (status bar already shows Work · changed) while still speaking it.
-  const spoken = () => a.run(`document.querySelector('#announcement')?.dataset.text ?? ''`);
   const pluginProfile = () => a.run(`${PROFILE_WORDS}(document.querySelector('#header .band-profile')) ?? ''`);
   const waitEnabled = async sel => {
     for (let tries = 0; tries < 80 && !(await a.exists(`${sel}:not([disabled])`)); tries++) await wait(100);
