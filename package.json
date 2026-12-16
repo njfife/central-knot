@@ -1,6 +1,6 @@
 {
   "name": "central-knot",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "private": true,
   "description": "Shows the skills, MCP servers, agents, instructions and plugins each AI coding tool on your computer has, and keeps the ones you choose the same across those tools",
   "type": "module",
