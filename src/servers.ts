@@ -37,7 +37,7 @@ import { agreedFoundHash, copiesOf, foundFacts, lookFor, problemPathsOf, restore
 import type { Disk, Kind, KindLibrary, Look, PassOptions, Wanted } from './librarypass.ts';
 import { libraryWords } from './libraryrow.ts';
 import { mergeServer } from './merge.ts';
-import { cannotHold, editEntry, entryText, fromJson, launchProblem, mcpFile, ownPartOf, readTool, recoverSettings, SERVER_PARTS, serverHash, type McpEntry, type NeutralServer } from './mcp.ts';
+import { cannotHold, editEntry, entryText, fromJson, isRemoteEntry, launchProblem, mcpFile, ownPartOf, readTool, recoverSettings, SERVER_PARTS, serverHash, type McpEntry, type NeutralServer } from './mcp.ts';
 import { copilotDisabledServers, mcpDisabled, mcpSwitchPath, readMcpSwitches, withMcpSwitch } from './mcpswitch.ts';
 import { readPluginItems } from './pluginitems.ts';
 import { partsHolding, pluginHolds, type ThroughWhichPlugin } from './plugins.ts';
@@ -461,7 +461,7 @@ const toolCopy = (entry: McpEntry): ToolCopy => {
     hash: entry.hash, directory: entry.file, rootLabel: toolName(entry.tool), lines: 0, modified: '', summary: summary(entry.server), writable: true,
     folder: entry.name, ownPart: Object.keys(entry.extras).filter(key => !key.startsWith('#')).map(key => key.replace(/^\[(.*)\]$/, '$1')), ownHash: sha256(ownPartOf(entry)),
     transport: entry.server.transport,
-    ...(entry.server.transport !== 'stdio' ? { remoteUrl: !!entry.server.url?.trim() && !entry.server.command } : {}),
+    ...(entry.server.transport !== 'stdio' ? { remoteUrl: isRemoteEntry(entry) } : {}),
     ...(problem ? { launchProblem: problem } : {}),
   };
 };

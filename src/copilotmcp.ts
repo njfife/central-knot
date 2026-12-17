@@ -2,13 +2,13 @@
 // Wired into mcpsigninrun.ts, main.ts and mcpsigninpage.ts for this computer's home on macOS and Linux (mcpsignin.ts canCheckSignin,
 // offersSignin). Contract: the session form each protocol takes (SESSION_FORMS; any other protocol falls back before session.create),
 // and every session id session.create gives deleted, counted deleted only on a reply that says so (withCopilotSession).
-import { lstat, mkdtemp, readdir, readFile } from 'node:fs/promises';
+import { lstat, mkdtemp, readdir, readFile, realpath } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { inside, readCapped } from './catalogdetail.ts';
+import { inside, pathIn, readCapped } from './catalogdetail.ts';
 import { configRoot, envOverride, harnesses } from './harnesses.ts';
 import { clearRunFolder, start, STOP_GRACE_MS, stopGroup, stopTree } from './launch.ts';
-import { readTool } from './mcp.ts';
+import { fromJson, isRemoteEntry, readTool } from './mcp.ts';
 import { CHECK_LIMIT_MS, COPILOT_MIN_VERSION, isSupportedCopilotVersion, SIGNIN_LIMIT_MS } from './mcpsignin.ts';
 import { copilotDisabledServers, readMcpSwitches } from './mcpswitch.ts';
 import { installedCopies, recordReadable } from './plugins.ts';
@@ -17,13 +17,21 @@ import { jsonObject, PRODUCT, record, text, withoutBom } from './values.ts';
 
 export { COPILOT_MIN_VERSION, isSupportedCopilotVersion };
 /**
- * The protocols accepted, each with session.create's options in the form it takes (measured 2026-12-02): 1.0.105 and 1.0.109
- * (protocol 3) take the flat form and ignore `mcp`; 1.0.113 (protocol 4) takes only the nested one, refusing the flat fields;
- * 1.0.116 and 1.0.119 take both. A protocol not here has no form, and the column falls back before session.create.
+ * The protocols accepted, each with session.create's options in the form it takes (measured 2026-12-02 and 2026-12-17):
+ * 1.0.105 and 1.0.109 (protocol 3) take the flat form (`disabledMcpServers`, `mcpServers`) and ignore `mcp`; 1.0.113
+ * (protocol 4) takes only the nested one (`mcp.disabledServers`, `mcp.servers`), refusing the flat fields; 1.0.116 and
+ * 1.0.119 take both. A protocol not here has no form, and the column falls back before session.create.
  */
-const SESSION_FORMS: Partial<Record<number, (workingDirectory: string, disabled: string[]) => Record<string, unknown>>> = {
-  3: (workingDirectory, disabled) => ({ workingDirectory, disabledMcpServers: disabled, requestPermission: false, envValueMode: 'direct' }),
-  4: (workingDirectory, disabled) => ({ workingDirectory, mcp: { disabledServers: disabled, envValueMode: 'direct' }, permissions: { request: false } }),
+const SESSION_FORMS: Partial<Record<number, (workingDirectory: string, disabled: string[], servers?: Record<string, Record<string, unknown>>) => Record<string, unknown>>> = {
+  3: (workingDirectory, disabled, servers) => ({
+    workingDirectory, disabledMcpServers: disabled, requestPermission: false, envValueMode: 'direct',
+    ...(servers && Object.keys(servers).length ? { mcpServers: servers } : {}),
+  }),
+  4: (workingDirectory, disabled, servers) => ({
+    workingDirectory,
+    mcp: { disabledServers: disabled, envValueMode: 'direct', ...(servers && Object.keys(servers).length ? { servers } : {}) },
+    permissions: { request: false },
+  }),
 };
 
 /** Ids of sessions this run of the app made whose delete wasn't confirmed, by Copilot CLI's folder: deleted once more at the next session there. */
@@ -37,7 +45,9 @@ const BUILTIN_SERVER = 'github-mcp-server';
 const STDERR_MAX = 8192, HEADER_MAX = 64 * 1024, FRAME_MAX = 16 * 1024 * 1024;
 const DEFAULT_SETTLE_MS = 3000, DEFAULT_DELETE_MS = 2000, EARLY_EVENTS_MAX = 1024;
 const PLUGIN_MANIFEST_FILES = ['plugin.json', '.plugin/plugin.json', '.claude-plugin/plugin.json', '.github/plugin/plugin.json'];
+const EXTRA_MANIFEST_FILES = ['plugin.json', '.plugin/plugin.json', '.github/plugin/plugin.json'];
 const PLUGIN_MCP_FILES = ['.mcp.json', 'mcp.json', '.github/mcp.json'];
+const EXTRA_MCP_FILES = ['mcp.json', '.github/mcp.json'];
 
 export type CopilotServerState = { is: 'connected' | 'needs-sign-in' | 'expired' | 'unread' } | { is: 'unreachable'; note: string };
 export type CopilotCheckResult = (
@@ -64,7 +74,7 @@ export interface CopilotSession {
   onStatus(fn: (name: string, status: string, note?: string) => void, replay?: boolean): () => void;
 }
 export interface CopilotSessionOptions {
-  binary: string; home: string; override?: string; disabledMcpServers: string[]; env: NodeJS.ProcessEnv;
+  binary: string; home: string; override?: string; disabledMcpServers: string[]; mcpServers?: Record<string, Record<string, unknown>>; env: NodeJS.ProcessEnv;
   signal?: AbortSignal; limitMs?: number; deleteTimeoutMs?: number; stopGraceMs?: number; redactLogs?: boolean; log?: (line: string) => void;
 }
 export interface CopilotCheckOptions extends Omit<CopilotSessionOptions, 'binary' | 'disabledMcpServers'> {
@@ -235,19 +245,116 @@ async function pluginHasOrUnknownMcp(folder: string, entry?: Record<string, unkn
   return false;
 }
 
-/** Checks Copilot's plugin records and inspects every installed plugin root across all documented manifest and MCP layouts. */
-async function checkPluginMcpScope(
+/** Returns `file`'s resolved realpath when it lies inside `root`'s realpath, else undefined. */
+async function realpathInside(root: string, file: string): Promise<string | undefined> {
+  try {
+    const [base, target] = await Promise.all([realpath(root), realpath(file)]);
+    return pathIn(base, target) ? target : undefined;
+  } catch { return undefined; }
+}
+
+/** True when an extra manifest or shadowed `mcpServers` field declares inline/malformed MCP or references a file not already accounted for. */
+async function unaccountedMcpField(folder: string, value: unknown, accountedRealPaths: Set<string>): Promise<boolean> {
+  if (value === undefined) return false;
+  for (const item of Array.isArray(value) ? value : [value]) {
+    if (typeof item === 'string') {
+      if (!item.trim()) return true;
+      const file = resolve(folder, item);
+      const real = await realpathInside(folder, file);
+      if (real && accountedRealPaths.has(real)) continue;
+      const parsed = await readPluginJson(folder, file);
+      if (parsed === 'missing' || parsed === 'bad' || inlineHasOrInvalidMcp(parsed)) return true;
+    } else {
+      const obj = record(item);
+      if (!obj || inlineHasOrInvalidMcp(obj)) return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * True when an installed Copilot plugin folder has unreadable/missing MCP files, shadowed `.claude-plugin/plugin.json`
+ * declarations, or MCP definitions in layouts `installedCopies` does not read. Duplicated references to files already
+ * read by `installedCopies` (e.g. `./.mcp.json`) are matched by resolved realpath and treated as accounted.
+ */
+async function hasUnaccountedPluginMcp(folder: string, entry?: Record<string, unknown>): Promise<boolean> {
+  try { await readdir(folder); } catch { return true; }
+  const accountedRealPaths = new Set<string>();
+  const own = await readPluginJson(folder, join(folder, '.claude-plugin/plugin.json'));
+  if (own === 'bad') return true;
+  const dotMcp = await readPluginJson(folder, join(folder, '.mcp.json'));
+  if (dotMcp === 'bad') return true;
+  if (dotMcp !== 'missing') {
+    if ('mcpServers' in dotMcp && !record(dotMcp.mcpServers)) return true;
+    const real = await realpathInside(folder, join(folder, '.mcp.json'));
+    if (!real) return true;
+    accountedRealPaths.add(real);
+  }
+  const entryOverrides = !!entry && 'mcpServers' in entry;
+  const declaredMcp = entryOverrides ? entry.mcpServers : (own !== 'missing' ? own.mcpServers : undefined);
+  if (declaredMcp !== undefined) {
+    for (const item of Array.isArray(declaredMcp) ? declaredMcp : [declaredMcp]) {
+      if (typeof item === 'string') {
+        if (!item.trim()) return true;
+        const file = resolve(folder, item);
+        const parsed = await readPluginJson(folder, file);
+        if (parsed === 'missing' || parsed === 'bad') return true;
+        if ('mcpServers' in parsed && !record(parsed.mcpServers)) return true;
+        const real = await realpathInside(folder, file);
+        if (!real) return true;
+        accountedRealPaths.add(real);
+      } else {
+        const obj = record(item);
+        if (!obj || ('mcpServers' in obj && !record(obj.mcpServers))) return true;
+      }
+    }
+  }
+  if (entryOverrides && own !== 'missing' && own.mcpServers !== undefined) {
+    if (await unaccountedMcpField(folder, own.mcpServers, accountedRealPaths)) return true;
+  }
+  for (const rel of EXTRA_MANIFEST_FILES) {
+    const manifest = await readPluginJson(folder, join(folder, rel));
+    if (manifest === 'bad') return true;
+    if (manifest !== 'missing' && await unaccountedMcpField(folder, manifest.mcpServers, accountedRealPaths)) return true;
+  }
+  for (const rel of EXTRA_MCP_FILES) {
+    const file = join(folder, rel);
+    const mcp = await readPluginJson(folder, file);
+    if (mcp === 'missing') continue;
+    if (mcp === 'bad') return true;
+    const real = await realpathInside(folder, file);
+    if (real && accountedRealPaths.has(real)) continue;
+    if (inlineHasOrInvalidMcp(mcp)) return true;
+  }
+  return false;
+}
+
+interface PluginMcpScope {
+  allNames: Set<string>;
+  enabledNames: Set<string>;
+  collidingNames: Set<string>;
+  eligibleDefs: Map<string, Record<string, unknown>>;
+}
+
+/**
+ * Reads Copilot's installed plugin MCP scope by reusing `installedCopies`: collects complete raw definitions for enabled,
+ * readable remote plugin servers, disables all plugin names when off or non-targeted, treats colliding names and
+ * `config.json`/`settings.json` flag disagreements conservatively, and falls back on unreadable or unaccounted layouts.
+ */
+async function readPluginMcpScope(
   home: string,
   override: string | undefined,
   settingsText: string,
-): Promise<{ fallback: true; reason: string } | undefined> {
+  off: Set<string>,
+): Promise<PluginMcpScope | { fallback: true; reason: string }> {
   const overrides = override ? { 'copilot-cli': override } : undefined;
   const root = configRoot(harnesses['copilot-cli'], home, override);
   const pctx = { home, dataDir: '', binaries: {}, overrides, reads: new Map() };
   if (!(await recordReadable(pctx, 'copilot-cli'))) return { fallback: true, reason: 'unreadable-config' };
 
-  const roots = new Map<string, Record<string, unknown> | undefined>();
+  const configEntries: { id?: string; cachePath: string }[] = [];
   const configIds = new Set<string>();
+  const configFlags = new Map<string, { hasTrue: boolean; hasFalse: boolean }>();
   const configRaw = await readFile(join(root, 'config.json'), 'utf8').catch(e => (errorCode(e) === 'ENOENT' ? null : undefined));
   if (configRaw === undefined) return { fallback: true, reason: 'unreadable-config' };
   if (configRaw !== null) {
@@ -258,66 +365,133 @@ async function checkPluginMcpScope(
       for (const item of config.installedPlugins) {
         const entry = record(item), cachePath = text(entry?.cache_path);
         if (!entry || !cachePath) return { fallback: true, reason: 'plugin-mcp' };
-        roots.set(cachePath, undefined);
+        if (entry.enabled !== undefined && typeof entry.enabled !== 'boolean') return { fallback: true, reason: 'plugin-mcp' };
         const name = text(entry.name), marketplace = text(entry.marketplace);
-        if (name && marketplace) configIds.add(`${name}@${marketplace}`);
+        const id = name && marketplace ? `${name}@${marketplace}` : undefined;
+        if (id) {
+          configIds.add(id);
+          const flags = configFlags.get(id) ?? { hasTrue: false, hasFalse: false };
+          if (entry.enabled === false) flags.hasFalse = true; else flags.hasTrue = true;
+          configFlags.set(id, flags);
+        }
+        configEntries.push({ id, cachePath });
       }
     }
   }
 
-  const installedIds = new Set<string>();
-  for (const copy of await installedCopies(pctx, 'copilot-cli')) {
-    if (copy.state.state === 'not-known') return { fallback: true, reason: 'plugin-mcp' };
-    if (copy.state.state === 'installed') {
-      if (!copy.contents || copy.contents.mcpServers.length > 0) return { fallback: true, reason: 'plugin-mcp' };
-      installedIds.add(`${copy.plugin}@${copy.marketplace}`);
-      roots.set(copy.state.path, copy.entry);
-    }
-  }
-
   const settings = settingsText.trim() ? jsonObject(withoutBom(settingsText)) : {};
+  let enabledPlugins: Record<string, unknown> = {};
   if (settings && settings.enabledPlugins !== undefined) {
     const enabled = record(settings.enabledPlugins);
     if (!enabled) return { fallback: true, reason: 'unreadable-config' };
-    for (const [id, flag] of Object.entries(enabled)) {
-      if (flag !== false && !configIds.has(id) && !installedIds.has(id)) return { fallback: true, reason: 'plugin-mcp' };
+    enabledPlugins = enabled;
+  }
+
+  const installedIds = new Set<string>();
+  const accountedConfig = new Set<string>();
+  const allNames = new Set<string>(), enabledNames = new Set<string>(), collidingNames = new Set<string>();
+  const eligibleDefs = new Map<string, Record<string, unknown>>();
+
+  for (const copy of await installedCopies(pctx, 'copilot-cli')) {
+    if (copy.partSwitchesHeld) return { fallback: true, reason: 'unreadable-config' };
+    if (copy.state.state === 'not-known') return { fallback: true, reason: 'plugin-mcp' };
+    if (copy.state.state !== 'installed') continue;
+    if (!copy.contents || copy.contents.unread?.includes('mcp')) return { fallback: true, reason: 'plugin-mcp' };
+    if (await hasUnaccountedPluginMcp(copy.state.path, copy.entry)) return { fallback: true, reason: 'plugin-mcp' };
+
+    const id = `${copy.plugin}@${copy.marketplace}`;
+    installedIds.add(id);
+    if (!copy.state.live) accountedConfig.add(`${id}\0${resolve(copy.state.path)}`);
+
+    const cfg = copy.state.live ? undefined : configFlags.get(id);
+    const hasSettingsFlag = Object.hasOwn(enabledPlugins, id);
+    const settingsFlag = hasSettingsFlag ? enabledPlugins[id] : undefined;
+    if (hasSettingsFlag && typeof settingsFlag !== 'boolean') return { fallback: true, reason: 'plugin-mcp' };
+    const flagDisagrees = !!cfg && ((cfg.hasTrue && cfg.hasFalse)
+      || (settingsFlag === false && cfg.hasTrue)
+      || (settingsFlag === true && cfg.hasFalse));
+    const pluginOff = copy.off || settingsFlag === false || flagDisagrees;
+
+    for (const server of copy.contents.mcpServers) {
+      allNames.add(server.name);
+      if (flagDisagrees) {
+        collidingNames.add(server.name);
+        eligibleDefs.delete(server.name);
+        continue;
+      }
+      if (pluginOff) continue;
+      if (enabledNames.has(server.name)) {
+        collidingNames.add(server.name);
+        eligibleDefs.delete(server.name);
+        continue;
+      }
+      enabledNames.add(server.name);
+      if (collidingNames.has(server.name)) continue;
+      const raw = jsonObject(server.entry);
+      if (!raw) continue;
+      if (server.name && server.name !== BUILTIN_SERVER && !off.has(server.name) && isRemoteEntry(fromJson(server.name, 'copilot-cli', '', raw))) {
+        eligibleDefs.set(server.name, raw);
+      }
     }
   }
 
-  for (const [folder, entry] of roots) {
-    if (await pluginHasOrUnknownMcp(folder, entry)) return { fallback: true, reason: 'plugin-mcp' };
+  for (const [id, flag] of Object.entries(enabledPlugins)) {
+    if (typeof flag !== 'boolean') return { fallback: true, reason: 'plugin-mcp' };
+    if (flag !== false && !configIds.has(id) && !installedIds.has(id)) return { fallback: true, reason: 'plugin-mcp' };
   }
-  return undefined;
+
+  for (const ce of configEntries) {
+    if (ce.id && accountedConfig.has(`${ce.id}\0${resolve(ce.cachePath)}`)) continue;
+    if (await pluginHasOrUnknownMcp(ce.cachePath)) return { fallback: true, reason: 'plugin-mcp' };
+  }
+
+  return { allNames, enabledNames, collidingNames, eligibleDefs };
 }
 
-/** Derives eligible remote targets and the complete disabled set from Copilot's effective config; falls back on unreadable config or plugin MCP servers. */
+/**
+ * Derives eligible remote targets (direct and enabled readable plugin servers), the complete disabled set, and raw plugin
+ * server definitions to pass into `session.create`; falls back on unreadable config or unreadable/unaccounted plugin MCP.
+ */
 export async function copilotScope(
   home: string,
   override?: string,
   names?: string[],
-): Promise<{ targets: string[]; disabled: string[] } | { fallback: true; reason: string }> {
+): Promise<{ targets: string[]; disabled: string[]; servers: Record<string, Record<string, unknown>> } | { fallback: true; reason: string }> {
   const overrides = override ? { 'copilot-cli': override } : undefined;
   const switchFile = (await readMcpSwitches({ home, overrides }, ['copilot-cli'])).get('copilot-cli')!;
   if (switchFile.problem) return { fallback: true, reason: 'unreadable-config' };
   const offList = copilotDisabledServers(switchFile.text);
   if (!offList) return { fallback: true, reason: 'unreadable-config' };
+  const off = new Set(offList);
 
-  const pluginProblem = await checkPluginMcpScope(home, override, switchFile.text);
-  if (pluginProblem) return pluginProblem;
+  const pluginScope = await readPluginMcpScope(home, override, switchFile.text, off);
+  if ('fallback' in pluginScope) return pluginScope;
 
   const mcp = await readTool({ home, overrides }, 'copilot-cli');
   if (mcp.problem) return { fallback: true, reason: 'unreadable-config' };
 
-  const off = new Set(offList);
-  const eligible = mcp.entries
-    .filter(e => e.name && e.name !== BUILTIN_SERVER && !off.has(e.name)
-      && (e.server.transport === 'http' || e.server.transport === 'sse') && !!e.server.url?.trim() && !e.server.command)
+  const colliding = new Set(pluginScope.collidingNames);
+  for (const name of [...mcp.entries.map(e => e.name), ...(mcp.invalid ?? [])]) {
+    if (pluginScope.enabledNames.has(name)) colliding.add(name);
+  }
+
+  const directEligible = mcp.entries
+    .filter(e => e.name && e.name !== BUILTIN_SERVER && !off.has(e.name) && !colliding.has(e.name) && isRemoteEntry(e))
     .map(e => e.name);
+  const pluginEligible = [...pluginScope.eligibleDefs.keys()].filter(name => !colliding.has(name));
+  const eligible = [...new Set([...directEligible, ...pluginEligible])];
   const targets = names ? eligible.filter(n => names.includes(n)) : eligible;
   const targetSet = new Set(targets);
-  const disabled = [...new Set([...mcp.entries.map(e => e.name), ...(mcp.invalid ?? []), ...offList, BUILTIN_SERVER])]
+
+  const servers: Record<string, Record<string, unknown>> = {};
+  for (const name of targets) {
+    const def = colliding.has(name) ? undefined : pluginScope.eligibleDefs.get(name);
+    if (def) Object.defineProperty(servers, name, { value: def, enumerable: true, writable: true, configurable: true });
+  }
+
+  const disabled = [...new Set([...mcp.entries.map(e => e.name), ...(mcp.invalid ?? []), ...offList, ...pluginScope.allNames, BUILTIN_SERVER])]
     .filter(n => !targetSet.has(n));
-  return { targets, disabled };
+  return { targets, disabled, servers };
 }
 
 /**
@@ -402,7 +576,7 @@ export async function withCopilotSession<T extends Record<string, unknown>>(
         for (const id of undeleted) await rpc.call('session.delete', { sessionId: id }, deleteMs, signal).catch(() => undefined);
         signal.throwIfAborted();
         // Not given `signal`: a reply after Stop or the deadline is still read, for its id to be deleted (finally, lateCreate).
-        creating = rpc.call('session.create', sessionForm(folder, options.disabledMcpServers));
+        creating = rpc.call('session.create', sessionForm(folder, options.disabledMcpServers, options.mcpServers));
         creating.catch(() => undefined);
         const created = await orAbort(creating, signal);
         creating = undefined;
@@ -538,7 +712,7 @@ async function withScopedCopilotSession<T extends Record<string, unknown>>(
 
   const known = new Set([...scope.targets, ...scope.disabled]);
   return withCopilotSession<T | { fallback: true; reason: string }>(
-    { ...options, binary: options.binary, override, disabledMcpServers: scope.disabled, limitMs: remaining() },
+    { ...options, binary: options.binary, override, disabledMcpServers: scope.disabled, mcpServers: scope.servers, limitMs: remaining() },
     async (session, signal, leftMs) => {
       const listServers = async () => {
         const list = await session.rpc.call('session.mcp.list', { sessionId: session.sessionId }, leftMs(), signal);
@@ -551,7 +725,7 @@ async function withScopedCopilotSession<T extends Record<string, unknown>>(
   );
 }
 
-/** Checks Copilot CLI's eligible remote MCP servers in an isolated headless protocol 3 or 4 session; falls back on unsupported builds, plugins or scope drift. */
+/** Checks Copilot CLI's eligible remote MCP servers (direct and plugin) in an isolated headless protocol 3 or 4 session; falls back on unsupported builds, unreadable/unaccounted plugins or scope drift. */
 export async function checkCopilotMcp(options: CopilotCheckOptions): Promise<CopilotCheckResult> {
   const settleMs = options.settleMs ?? DEFAULT_SETTLE_MS;
   return withScopedCopilotSession<{ servers: Record<string, CopilotServerState> }>(
@@ -589,7 +763,8 @@ export async function checkCopilotMcp(options: CopilotCheckOptions): Promise<Cop
         for (const name of targets) {
           if (signal.aborted || leftMs() <= 0) throw new Error(signal.aborted ? 'aborted' : 'timed out');
           let cur = live.get(name), probe: Record<string, unknown> | undefined;
-          if (cur?.status === 'needs-auth') {
+          if (!cur) continue;
+          if (cur.status === 'needs-auth') {
             probe = await rpc.call('session.mcp.oauth.probe', { sessionId, serverName: name }, leftMs(), signal).catch(e => {
               if (e instanceof Error && e.name === 'RpcError') return undefined;
               throw e;
@@ -622,6 +797,9 @@ export async function signinCopilotMcp(options: CopilotSigninOptions): Promise<C
     async ({ sessionId, rpc, onStatus }, listServers, _targets, signal, leftMs) => {
       const listed = await listServers();
       if (!Array.isArray(listed)) return listed;
+      if (!listed.some(row => row.name === options.serverName)) {
+        return { unfinished: 'Copilot CLI did not report this server in the session.' };
+      }
       let settled: LoginOutcome | undefined, wake: (() => void) | undefined, rpcClosed = false;
       let failEarly!: (end: LoginOutcome) => void;
       const failedEarly = new Promise<LoginOutcome>(done => { failEarly = done; });

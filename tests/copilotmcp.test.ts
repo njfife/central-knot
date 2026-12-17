@@ -203,20 +203,22 @@ process.stdin.on('data', (chunk) => {
       // As the real builds answered (2026-12-02): protocol 4 (1.0.113) refuses each flat option, naming where it moved, and honours
       // mcp.disabledServers; protocol 3 (1.0.105, 1.0.109) honours the flat disabledMcpServers and ignores mcp.*.
       const params = msg.params || {}, p4 = (scenario.protocolVersion ?? 4) === 4;
-      const moved = p4 && [['disabledMcpServers', 'mcp.disabledServers'], ['requestPermission', 'permissions.request'], ['envValueMode', 'mcp.envValueMode']].find(([flat]) => flat in params);
+      const moved = p4 && [['disabledMcpServers', 'mcp.disabledServers'], ['mcpServers', 'mcp.servers'], ['requestPermission', 'permissions.request'], ['envValueMode', 'mcp.envValueMode']].find(([flat]) => flat in params);
       if (moved) {
         send({ jsonrpc: '2.0', id: msg.id, error: { code: -32602, message: "Session option '" + moved[0] + "' has moved to '" + moved[1] + "' in protocol 4; update the SDK or request payload" } });
         continue;
       }
       if (scenario.spawnStubbornChild) spawnStubborn();
+      const disabled = new Set((p4 ? params.mcp?.disabledServers : params.disabledMcpServers) || []);
+      const startedNames = new Set();
       const mcpPath = path.join(process.env.COPILOT_HOME || path.join(process.env.HOME, '.copilot'), 'mcp-config.json');
       if (fs.existsSync(mcpPath)) {
         const cfg = JSON.parse(fs.readFileSync(mcpPath, 'utf8')).mcpServers || {};
-        const disabled = new Set((p4 ? params.mcp?.disabledServers : params.disabledMcpServers) || []);
-        for (const name of Object.keys(cfg)) {
-          if (!disabled.has(name)) fs.appendFileSync(startedPath, name + '\n');
-        }
+        for (const name of Object.keys(cfg)) if (!disabled.has(name)) startedNames.add(name);
       }
+      const injected = (p4 ? params.mcp?.servers : params.mcpServers) || {};
+      for (const name of Object.keys(injected)) if (!disabled.has(name)) startedNames.add(name);
+      for (const name of startedNames) fs.appendFileSync(startedPath, name + '\n');
       if (scenario.hangCreate) {
         process.on('SIGTERM', () => {});
         fs.writeFileSync(readyPath, 'waiting');
@@ -386,18 +388,19 @@ test('Protocol 2, protocol 5, protocol "3" as text, no protocol, and premature E
   }
 });
 
-test('Installed Copilot plugin with MCP servers (native or Claude layouts) or unreadable manifest/MCP/config falls back without spawning; skill-only plugin is allowed', { timeout: 15_000 }, async () => {
+test('Installed Copilot plugin with unaccounted MCP layouts or unreadable manifest/MCP/config falls back without spawning; skill-only plugin is allowed', { timeout: 15_000 }, async () => {
   const sb = await makeSandbox({ listServers: [{ name: 'docs', status: 'connected' }] }, { mcp: oneRemote });
   try {
     const serverJson = JSON.stringify({ mcpServers: { tracker: { type: 'http', url: 'http://127.0.0.1:47209/mcp' } } });
     const cases: [string, string, string][] = [
-      ['dot-mcp', '.mcp.json', serverJson],
       ['root-mcp', 'mcp.json', serverJson],
       ['github-mcp', '.github/mcp.json', serverJson],
       ['plugin-inline', '.plugin/plugin.json', JSON.stringify({ name: 'p', mcpServers: { tracker: { type: 'http', url: 'http://127.0.0.1:47209/mcp' } } })],
       ['root-plugin-inline', 'plugin.json', JSON.stringify({ name: 'p', mcpServers: { tracker: { type: 'http', url: 'http://127.0.0.1:47209/mcp' } } })],
+      ['bad-dot-mcp', '.mcp.json', '{corrupt'],
       ['bad-mcp-json', 'mcp.json', '{corrupt'],
       ['bad-manifest', '.plugin/plugin.json', '{corrupt'],
+      ['missing-named-mcp', '.claude-plugin/plugin.json', JSON.stringify({ name: 'p', mcpServers: './missing-mcp.json' })],
     ];
     for (const [label, relPath, body] of cases) {
       const pluginDir = join(sb.base, `plugin-${label}`);
@@ -406,6 +409,18 @@ test('Installed Copilot plugin with MCP servers (native or Claude layouts) or un
       await writeFile(join(sb.copilotHome, 'config.json'), JSON.stringify({ installedPlugins: [{ name: label, marketplace: 'team', cache_path: pluginDir }] }));
       assert.deepEqual(await checkCopilotMcp({ home: sb.home, version: '1.0.116', binary: sb.binary, env: sb.env }), { fallback: true, reason: 'plugin-mcp' }, label);
     }
+    // Non-boolean enabled flags and unknown enabled plugins in settings.json fall back conservatively without spawning.
+    const validDir = join(sb.base, 'plugin-valid-flag');
+    await mkdir(validDir, { recursive: true });
+    await writeFile(join(validDir, '.mcp.json'), serverJson);
+    await writeFile(join(sb.copilotHome, 'config.json'), JSON.stringify({ installedPlugins: [{ name: 'valid', marketplace: 'team', cache_path: validDir, enabled: 'yes' }] }));
+    assert.deepEqual(await checkCopilotMcp({ home: sb.home, version: '1.0.116', binary: sb.binary, env: sb.env }), { fallback: true, reason: 'plugin-mcp' }, 'non-boolean config enabled');
+    await writeFile(join(sb.copilotHome, 'config.json'), JSON.stringify({ installedPlugins: [] }));
+    await writeFile(join(sb.copilotHome, 'settings.json'), JSON.stringify({ enabledPlugins: { 'ghost@team': true } }));
+    assert.deepEqual(await checkCopilotMcp({ home: sb.home, version: '1.0.116', binary: sb.binary, env: sb.env }), { fallback: true, reason: 'plugin-mcp' }, 'unknown enabled plugin');
+    await writeFile(join(sb.copilotHome, 'settings.json'), JSON.stringify({ enabledPlugins: { 'ghost@team': 'yes' } }));
+    assert.deepEqual(await checkCopilotMcp({ home: sb.home, version: '1.0.116', binary: sb.binary, env: sb.env }), { fallback: true, reason: 'plugin-mcp' }, 'non-boolean enabledPlugins');
+    await writeFile(join(sb.copilotHome, 'settings.json'), JSON.stringify({ disabledMcpServers: [] }));
     // Non-array installedPlugins in config.json and corrupt mcp-config.json both fall back without spawning.
     await writeFile(join(sb.copilotHome, 'config.json'), JSON.stringify({ installedPlugins: { bad: true } }));
     assert.deepEqual(await checkCopilotMcp({ home: sb.home, version: '1.0.116', binary: sb.binary, env: sb.env }), { fallback: true, reason: 'unreadable-config' });
@@ -1427,4 +1442,209 @@ test('signinCopilotMcp live-only subscription ignores creation-time replay, wron
     assert.deepEqual(res, { failed: 'timeout' });
     assert.deepEqual((await sb.calls()).filter(e => e.method === 'session.delete').map(e => e.params), [{ sessionId: 'sid-live-only' }]);
   } finally { await sb.cleanup(); }
+});
+
+test('Enabled readable Copilot plugin HTTP/SSE atlassian checks in protocol 4 and 3 with complete raw definition sent in session.create, OAuth probe/login, and direct remote coexistence', { timeout: 15_000 }, async () => {
+  // Omitted type + url, SSE, custom headers/tools/oauth preserved verbatim as raw JSON objects.
+  const rawAtlassian = { url: 'https://mcp.atlassian.com/v1/mcp', headers: { Authorization: 'Bearer tok-raw', 'X-Tenant': 'acme' }, tools: ['*'], oauth: { scope: 'read' } };
+  const rawEvents = { type: 'sse', url: 'https://mcp.atlassian.com/v1/sse', tools: ['read'] };
+  const rawStdio = { command: 'node', args: ['local-plugin.js'] };
+  const rawOff = { type: 'http', url: 'https://off.example.test/mcp' };
+
+  for (const protocolVersion of [4, 3] as const) {
+    const sb = await makeSandbox({
+      protocolVersion,
+      sessionId: `sid-plugin-p${protocolVersion}`,
+      listServers: [
+        { name: 'docs', status: 'connected' },
+        { name: 'atlassian', status: 'needs-auth' },
+        { name: 'events', status: 'connected' },
+      ],
+      probeByName: { atlassian: { status: 'needs-auth', reason: 'initial' } },
+      listenLoopback: true,
+      eventsAfterOpener: [{ nested: true, sessionId: `sid-plugin-p${protocolVersion}`, serverName: 'atlassian', status: 'connected' }],
+    }, { mcp: oneRemote, settings: { disabledMcpServers: ['pluginOff'] } });
+    try {
+      const pluginDir = join(sb.base, 'plugin-demo');
+      await mkdir(join(pluginDir, '.claude-plugin'), { recursive: true });
+      await writeFile(join(pluginDir, '.claude-plugin/plugin.json'), JSON.stringify({ name: 'demo', version: '1.0.0' }));
+      await writeFile(join(pluginDir, '.mcp.json'), JSON.stringify({
+        mcpServers: {
+          atlassian: rawAtlassian,
+          events: rawEvents,
+          pluginStdio: rawStdio,
+          pluginOff: rawOff,
+          pluginInvalid: null,
+          'github-mcp-server': { type: 'http', url: 'https://builtin.example.test/mcp' },
+        },
+      }));
+      await writeFile(join(sb.copilotHome, 'config.json'), JSON.stringify({
+        installedPlugins: [{ name: 'demo', marketplace: 'sample', version: '1.0.0', cache_path: pluginDir, enabled: true }],
+      }));
+
+      // 1. Check both direct (`docs`) and plugin (`atlassian`, `events`): only plugin targets are injected in session.create.
+      const res = await checkCopilotMcp({ home: sb.home, version: protocolVersion === 4 ? '1.0.113' : '1.0.109', binary: sb.binary, env: sb.env });
+      assert.deepEqual(res, { servers: { docs: { is: 'connected' }, atlassian: { is: 'needs-sign-in' }, events: { is: 'connected' } } }, `p${protocolVersion}`);
+      const createParams = (await sb.calls()).find(e => e.method === 'session.create')?.params as Record<string, unknown>;
+      const sentServers = protocolVersion === 4 ? (createParams.mcp as Record<string, unknown>)?.servers : createParams.mcpServers;
+      const sentDisabled = (protocolVersion === 4 ? (createParams.mcp as Record<string, unknown>)?.disabledServers : createParams.disabledMcpServers) as string[];
+      assert.deepEqual(sentServers, { atlassian: rawAtlassian, events: rawEvents }, `p${protocolVersion}: only plugin targets injected verbatim`);
+      assert.equal('docs' in (sentServers as Record<string, unknown>), false, `p${protocolVersion}: direct remote not duplicated in session.create`);
+      assert.equal(protocolVersion === 4 ? 'mcpServers' in createParams : 'mcp' in createParams, false, `p${protocolVersion}: right protocol form`);
+      for (const mustDisable of ['pluginStdio', 'pluginOff', 'pluginInvalid', 'github-mcp-server']) {
+        assert.ok(sentDisabled.includes(mustDisable), `p${protocolVersion}: disabled includes ${mustDisable}`);
+      }
+      assert.deepEqual((await sb.started()).sort(), ['atlassian', 'docs', 'events'], `p${protocolVersion}: only eligible targets started`);
+
+      // 2. Single-target OAuth sign-in for plugin server `atlassian`: disables direct `docs` and non-target plugin `events`.
+      const opened: string[] = [];
+      const loginRes = await signinCopilotMcp({
+        home: sb.home, version: protocolVersion === 4 ? '1.0.113' : '1.0.109', serverName: 'atlassian', binary: sb.binary, env: sb.env,
+        openUrl: async url => { opened.push(url); await writeFile(join(sb.state, 'opener-seen.txt'), url); },
+      });
+      assert.deepEqual(loginRes, { signedIn: true }, `p${protocolVersion}: plugin sign-in`);
+      assert.equal(opened.length, 1);
+      const creates = (await sb.calls()).filter(e => e.method === 'session.create');
+      const loginCreate = creates.at(-1)!.params as Record<string, unknown>;
+      const loginServers = protocolVersion === 4 ? (loginCreate.mcp as Record<string, unknown>)?.servers : loginCreate.mcpServers;
+      const loginDisabled = (protocolVersion === 4 ? (loginCreate.mcp as Record<string, unknown>)?.disabledServers : loginCreate.disabledMcpServers) as string[];
+      assert.deepEqual(loginServers, { atlassian: rawAtlassian }, `p${protocolVersion}: single-target plugin sign-in sends only atlassian`);
+      for (const mustDisable of ['docs', 'events', 'pluginStdio', 'pluginOff', 'pluginInvalid', 'github-mcp-server']) {
+        assert.ok(loginDisabled.includes(mustDisable), `p${protocolVersion}: login disables ${mustDisable}`);
+      }
+
+      // 3. Direct-only check omits `mcp.servers` / `mcpServers` completely and disables plugin remotes.
+      const directRes = await checkCopilotMcp({ home: sb.home, version: protocolVersion === 4 ? '1.0.113' : '1.0.109', names: ['docs'], binary: sb.binary, env: sb.env });
+      assert.deepEqual(directRes, { servers: { docs: { is: 'connected' } } });
+      const directCreate = (await sb.calls()).filter(e => e.method === 'session.create').at(-1)!.params as Record<string, unknown>;
+      assert.equal(protocolVersion === 4 ? 'servers' in (directCreate.mcp as Record<string, unknown>) : 'mcpServers' in directCreate, false, `p${protocolVersion}: direct-only omits servers`);
+      const directDisabled = (protocolVersion === 4 ? (directCreate.mcp as Record<string, unknown>)?.disabledServers : directCreate.disabledMcpServers) as string[];
+      assert.ok(directDisabled.includes('atlassian') && directDisabled.includes('events'));
+    } finally { await sb.cleanup(); }
+  }
+});
+
+test('Copilot plugin scope handles live directory marketplaces, duplicated .mcp.json references, flag disagreement, collisions, and missing targets conservatively', { timeout: 15_000 }, async () => {
+  const rawAtlassian = { url: 'https://mcp.atlassian.com/v1/mcp' };
+  const rawOther = { type: 'http', url: 'https://other.example.test/mcp' };
+
+  // 1. Live directory marketplace with duplicated `.mcp.json` references across manifests + marketplace entry works cleanly without fallback or collision.
+  const sbLive = await makeSandbox({
+    protocolVersion: 4,
+    sessionId: 'sid-live-dup',
+    listServers: [{ name: 'atlassian', status: 'connected' }],
+  });
+  try {
+    const market = join(sbLive.base, 'local-market'), pluginDir = join(market, 'plugins/demo');
+    await mkdir(join(pluginDir, '.claude-plugin'), { recursive: true });
+    await mkdir(join(pluginDir, '.plugin'), { recursive: true });
+    await mkdir(join(market, '.claude-plugin'), { recursive: true });
+    await writeFile(join(market, '.claude-plugin/marketplace.json'), JSON.stringify({
+      name: 'local', plugins: [{ name: 'demo', source: './plugins/demo', mcpServers: './.mcp.json' }],
+    }));
+    await writeFile(join(pluginDir, '.claude-plugin/plugin.json'), JSON.stringify({ name: 'demo', version: '1.0.0', mcpServers: './.mcp.json' }));
+    await writeFile(join(pluginDir, '.plugin/plugin.json'), JSON.stringify({ name: 'demo', mcpServers: ['./.mcp.json'] }));
+    await writeFile(join(pluginDir, 'plugin.json'), JSON.stringify({ name: 'demo', mcpServers: '.mcp.json' }));
+    await writeFile(join(pluginDir, '.mcp.json'), JSON.stringify({ mcpServers: { atlassian: rawAtlassian } }));
+    await writeFile(join(sbLive.copilotHome, 'settings.json'), JSON.stringify({
+      enabledPlugins: { 'demo@local': true },
+      extraKnownMarketplaces: { local: { source: { source: 'directory', path: market } } },
+    }));
+    assert.deepEqual(await checkCopilotMcp({ home: sbLive.home, version: '1.0.113', binary: sbLive.binary, env: sbLive.env }), {
+      servers: { atlassian: { is: 'connected' } },
+    });
+    // Live directory plugin disabled via enabledPlugins: false is never injected and stays disabled.
+    await writeFile(join(sbLive.copilotHome, 'settings.json'), JSON.stringify({
+      enabledPlugins: { 'demo@local': false },
+      extraKnownMarketplaces: { local: { source: { source: 'directory', path: market } } },
+    }));
+    const scopeOff = await copilotScope(sbLive.home, sbLive.copilotHome);
+    assert.deepEqual(scopeOff, { targets: [], disabled: ['atlassian', 'github-mcp-server'], servers: {} });
+  } finally { await sbLive.cleanup(); }
+
+  // 2. Real Copilot 1.0.113 measurement: settings.json enabledPlugins["demo@sample"] = false overrides config.json enabled = true (and vice versa is conservative).
+  const sbFlags = await makeSandbox({ protocolVersion: 4, sessionId: 'sid-flags', listServers: [{ name: 'docs', status: 'connected' }] }, { mcp: oneRemote });
+  try {
+    const pluginDir = join(sbFlags.base, 'plugin-flags');
+    await mkdir(pluginDir, { recursive: true });
+    await writeFile(join(pluginDir, '.mcp.json'), JSON.stringify({ mcpServers: { atlassian: rawAtlassian, docs: rawOther } }));
+    // Disagreement direction A: config enabled=true, settings enabledPlugins=false -> plugin NOT sent; colliding `docs` conservatively excluded & disabled.
+    await writeFile(join(sbFlags.copilotHome, 'config.json'), JSON.stringify({
+      installedPlugins: [{ name: 'demo', marketplace: 'sample', cache_path: pluginDir, enabled: true }],
+    }));
+    await writeFile(join(sbFlags.copilotHome, 'settings.json'), JSON.stringify({ enabledPlugins: { 'demo@sample': false } }));
+    const disagreeA = await copilotScope(sbFlags.home, sbFlags.copilotHome);
+    assert.deepEqual(disagreeA, { targets: [], disabled: ['docs', 'atlassian', 'github-mcp-server'], servers: {} });
+
+    // Without name collision: unrelated direct remote `docs` still checks, disabled plugin `atlassian` is NOT passed into session.create and IS disabled.
+    await writeFile(join(pluginDir, '.mcp.json'), JSON.stringify({ mcpServers: { atlassian: rawAtlassian } }));
+    const resDisagreeNoCollision = await checkCopilotMcp({ home: sbFlags.home, version: '1.0.113', binary: sbFlags.binary, env: sbFlags.env });
+    assert.deepEqual(resDisagreeNoCollision, { servers: { docs: { is: 'connected' } } });
+    const createA = (await sbFlags.calls()).find(e => e.method === 'session.create')?.params as { mcp: { disabledServers: string[]; servers?: unknown } };
+    assert.equal('servers' in createA.mcp, false, 'disabled plugin definition never sent to session.create');
+    assert.ok(createA.mcp.disabledServers.includes('atlassian'));
+
+    // Disagreement direction B: config enabled=false, settings enabledPlugins=true -> conservative: NOT sent, colliding name blocked.
+    await writeFile(join(pluginDir, '.mcp.json'), JSON.stringify({ mcpServers: { atlassian: rawAtlassian, docs: rawOther } }));
+    await writeFile(join(sbFlags.copilotHome, 'config.json'), JSON.stringify({
+      installedPlugins: [{ name: 'demo', marketplace: 'sample', cache_path: pluginDir, enabled: false }],
+    }));
+    await writeFile(join(sbFlags.copilotHome, 'settings.json'), JSON.stringify({ enabledPlugins: { 'demo@sample': true } }));
+    assert.deepEqual(await copilotScope(sbFlags.home, sbFlags.copilotHome), { targets: [], disabled: ['docs', 'atlassian', 'github-mcp-server'], servers: {} });
+
+    // Cleanly disabled plugin (config enabled=false, no settings conflict) does NOT collide with direct `docs`.
+    await writeFile(join(sbFlags.copilotHome, 'settings.json'), JSON.stringify({}));
+    assert.deepEqual(await copilotScope(sbFlags.home, sbFlags.copilotHome), { targets: ['docs'], disabled: ['atlassian', 'github-mcp-server'], servers: {} });
+  } finally { await sbFlags.cleanup(); }
+
+  // 3. Collisions (direct + enabled plugin, direct invalid + enabled plugin, two enabled plugins) never target or inject colliding names.
+  const sbCol = await makeSandbox({}, {
+    mcp: { mcpServers: { docs: { type: 'http', url: 'http://127.0.0.1:47201/mcp' }, brokenDirect: null, uniqueDirect: { type: 'http', url: 'http://127.0.0.1:47202/mcp' } } },
+  });
+  try {
+    const dirA = join(sbCol.base, 'plug-a'), dirB = join(sbCol.base, 'plug-b');
+    await mkdir(dirA, { recursive: true });
+    await mkdir(dirB, { recursive: true });
+    await writeFile(join(dirA, '.mcp.json'), JSON.stringify({
+      mcpServers: { docs: rawOther, brokenDirect: rawOther, twin: rawOther, onlyA: rawAtlassian },
+    }));
+    await writeFile(join(dirB, '.mcp.json'), JSON.stringify({
+      mcpServers: { twin: rawAtlassian },
+    }));
+    await writeFile(join(sbCol.copilotHome, 'config.json'), JSON.stringify({
+      installedPlugins: [
+        { name: 'alpha', marketplace: 'm', cache_path: dirA, enabled: true },
+        { name: 'beta', marketplace: 'm', cache_path: dirB, enabled: true },
+      ],
+    }));
+    const scope = await copilotScope(sbCol.home, sbCol.copilotHome);
+    assert.equal('fallback' in scope, false);
+    if (!('fallback' in scope)) {
+      assert.deepEqual(scope.targets.sort(), ['onlyA', 'uniqueDirect']);
+      assert.deepEqual(scope.servers, { onlyA: rawAtlassian });
+      for (const blocked of ['docs', 'brokenDirect', 'twin', 'github-mcp-server']) {
+        assert.ok(scope.disabled.includes(blocked), `colliding ${blocked} is disabled`);
+      }
+    }
+  } finally { await sbCol.cleanup(); }
+
+  // 4. Missing target omitted from session.mcp.list is omitted (Not reported, not unread) on Check and unfinished without oauth.login on Sign in.
+  const sbMissing = await makeSandbox({ protocolVersion: 4, sessionId: 'sid-missing', listServers: [] });
+  try {
+    const pluginDir = join(sbMissing.base, 'plug-missing');
+    await mkdir(pluginDir, { recursive: true });
+    await writeFile(join(pluginDir, '.mcp.json'), JSON.stringify({ mcpServers: { atlassian: rawAtlassian } }));
+    await writeFile(join(sbMissing.copilotHome, 'config.json'), JSON.stringify({
+      installedPlugins: [{ name: 'demo', marketplace: 'sample', cache_path: pluginDir, enabled: true }],
+    }));
+    assert.deepEqual(await checkCopilotMcp({ home: sbMissing.home, version: '1.0.113', binary: sbMissing.binary, env: sbMissing.env }), { servers: {} });
+    const opened: string[] = [];
+    const signRes = await signinCopilotMcp({
+      home: sbMissing.home, version: '1.0.113', serverName: 'atlassian', binary: sbMissing.binary, env: sbMissing.env,
+      openUrl: async url => { opened.push(url); },
+    });
+    assert.deepEqual(signRes, { unfinished: 'Copilot CLI did not report this server in the session.' });
+    assert.deepEqual(opened, []);
+    assert.equal((await sbMissing.calls()).some(e => e.method === 'session.mcp.oauth.login'), false);
+  } finally { await sbMissing.cleanup(); }
 });

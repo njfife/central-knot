@@ -90,10 +90,14 @@ export async function checkColumns(tools: HarnessId[], whole = false, visit?: nu
     if (visit !== undefined && !needsCheck(state.home, checks, tool, rows)) continue;
     ran.add(tool);
     const names = checkedNames(state.home, tool);
-    // Some tools list disabled servers too. Remember which were off at check time.
+    // Some tools list disabled servers too. Remember which were off at check time, excluding names enabled on another row.
+    const activeNames = new Set(rows.flatMap(row => {
+      const cell = row.cells[tool];
+      return cell && !cell.off && cell.name ? [cell.name] : [];
+    }));
     const off = rows.flatMap(row => {
       const cell = row.cells[tool];
-      return cell?.off && cell.name ? [cell.name] : [];
+      return cell?.off && cell.name && !activeNames.has(cell.name) ? [cell.name] : [];
     });
     const version = tool === 'copilot-cli' ? snapshotVersion(state.home, 'copilot-cli') : undefined;
     const checking: NonNullable<SigninChecks['checking']> = checks.checking = { tool, asked: askedNow(state.home, tool), ...(version ? { version } : {}) }, began = new Date().toISOString();

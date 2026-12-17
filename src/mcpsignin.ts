@@ -20,12 +20,13 @@
 // 2026-11-21 against stand-in servers in throwaway homes (tests/mcpsignin/: Claude Code 2.1.330, Codex 0.169.1 and 0.171.0, Pi
 // 1.6.0, OpenCode 1.19.6).
 import { claudeServerName } from './pluginstatus.ts';
-import { offIn, pageRows, pluginTools, type PluginRow } from './pluginrows.ts';
+import { offIn, pageRows, pluginTools } from './pluginrows.ts';
 import { itemOffNow } from './pluginswitch.ts';
+import { itemKey } from './library.ts';
 import { compareVersions, record } from './values.ts';
 import { plural, timeOrDay } from './model.ts';
 import { andList, harnessIds, toolNames } from './words.ts';
-import type { HarnessId, HomeMode, HomeView, LibraryFacts, SavedSigninOutcome, SavedSigninRecord, SigninAnswer, SigninEnd, SigninSaid } from './types.ts';
+import type { HarnessId, HomeMode, HomeView, InstalledPlugin, LibraryFacts, SavedSigninOutcome, SavedSigninRecord, SigninAnswer, SigninEnd, SigninSaid } from './types.ts';
 
 /** The command each tool reports its MCP servers' state with; Copilot CLI uses headless JSON-RPC (copilotmcp.ts), not a list argv. */
 export const listCommand: Partial<Record<HarnessId, string[]>> = {
@@ -186,8 +187,8 @@ export const isLocalRow = (row: SigninRow) => row.transport === 'stdio' && Objec
 
 /**
  * Whether `row`'s cell in `tool` is eligible for `tool`'s Check (assuming the column is check-capable): ordinary list-command tools
- * check every unambiguous cell; Copilot CLI checks only named own remote copies whose own metadata confirms HTTP/SSE transport and a remote
- * URL (excluding built-in `github-mcp-server`), leaving stdio, nameless plugin, unknown and malformed copies manual.
+ * check every unambiguous cell; Copilot CLI checks only named direct or plugin copies whose own metadata confirms HTTP/SSE transport
+ * and a remote URL (excluding built-in `github-mcp-server`), leaving stdio, unknown and malformed copies manual.
  */
 export function cellCheckable(tool: HarnessId, row: SigninRow, cell: SigninCell = row.cells[tool]!): boolean {
   if (cell.ambiguous || cell.launchProblem) return false;
@@ -195,15 +196,16 @@ export function cellCheckable(tool: HarnessId, row: SigninRow, cell: SigninCell 
   return !!cell.name && cell.name !== COPILOT_BUILTIN && (cell.transport === 'http' || cell.transport === 'sse') && cell.remoteUrl === true;
 }
 
-/** A plugin's server in a tool: Claude Code's list names it `plugin:<plugin>:<server>`; Codex's and Copilot's don't name a plugin's server. `copy` includes the entry digest when available; without one, `unhashed` keeps live checks working while skipping durable persistence. */
+/** A plugin's server in a tool: Claude Code's list names it `plugin:<plugin>:<server>`; Copilot CLI uses the bare server name; Codex doesn't name a plugin's server. `copy` includes the entry digest when available; without one, `unhashed` keeps live checks working while skipping durable persistence. */
 const pluginCell = (tool: HarnessId, plugin: string, server: string, off: boolean, version: string | undefined, hash: string | undefined): SigninCell => {
   const copy = hash ? `${version ?? ''} ${hash}` : version;
   const unhashed = hash ? {} : { unhashed: true as const };
-  return tool === 'claude-cli' ? { name: claudeServerName(plugin, server), copy, off, ...unhashed } : { copy, off, ...unhashed };
+  const name = tool === 'claude-cli' ? claudeServerName(plugin, server) : tool === 'copilot-cli' ? server : undefined;
+  return name !== undefined ? { name, copy, off, ...unhashed } : { copy, off, ...unhashed };
 };
 
 /** A row of the person's own in one tool: its own copy there by the copy's name, or the plugin it has it through there. */
-function ownCell(fact: LibraryFacts, tool: HarnessId, folded?: PluginRow[]): SigninCell | undefined {
+function ownCell(fact: LibraryFacts, tool: HarnessId, pluginItems?: InstalledPlugin[]): SigninCell | undefined {
   const copy = fact.copies[tool], given = fact.plugin?.[tool];
   if (copy) return {
     name: copy.folder, copy: `${copy.hash} ${copy.ownHash ?? ''}`, off: !!fact.switchedOff?.includes(tool),
@@ -212,27 +214,59 @@ function ownCell(fact: LibraryFacts, tool: HarnessId, folded?: PluginRow[]): Sig
     ...(copy.launchProblem ? { launchProblem: copy.launchProblem } : {}),
   };
   if (!given) return undefined;
-  const source = folded?.find(row => row.plugin === given.plugin && row.marketName === given.marketplace);
-  const cell = pluginCell(tool, given.plugin, given.name ?? fact.name, !!given.off, given.version, given.hash);
-  const problem = source?.copies[tool]?.launchProblem;
-  if (problem) cell.launchProblem = problem;
+  const serverName = given.name ?? fact.name;
+  const install = pluginItems?.find(entry => entry.tool === tool && entry.plugin === given.plugin && entry.marketName === given.marketplace);
+  const pluginCopy = install?.items.find(item => item.kind === 'mcp' && item.name === serverName);
+  const off = !!given.off || (tool === 'copilot-cli' && !!install?.mcpOff);
+  const cell = pluginCell(tool, given.plugin, serverName, off, given.version, given.hash);
+  if (pluginCopy?.transport) cell.transport = pluginCopy.transport;
+  if (pluginCopy?.remoteUrl !== undefined) cell.remoteUrl = pluginCopy.remoteUrl;
+  if (pluginCopy?.launchProblem) cell.launchProblem = pluginCopy.launchProblem;
   return cell;
 }
 
 /** Configured servers, plus Library rows without a copy when requested by Connections. The grid and checks use only configured rows. */
 export function signinRows(home: Pick<HomeView, 'pluginItems' | 'skills' | 'mcp' | 'agents'>, includeLibrary = false): SigninRow[] {
   const tools = home.mcp.tools, cells = (made: (tool: HarnessId) => SigninCell | undefined) => Object.fromEntries(tools.flatMap(tool => { const cell = made(tool); return cell ? [[tool, cell]] : []; }));
-  const { rows: installed, folded } = pageRows(home, 'mcp');
+  const { rows: installed } = pageRows(home, 'mcp');
   const own = home.mcp.items.map(fact => ({ id: fact.key, name: fact.name, transport: fact.transport,
-    ...(fact.incomplete?.length ? { incomplete: [...fact.incomplete] } : {}), cells: cells(tool => ownCell(fact, tool, folded.get(fact.key))) }));
+    ...(fact.incomplete?.length ? { incomplete: [...fact.incomplete] } : {}), cells: cells(tool => ownCell(fact, tool, home.pluginItems)) }));
   const plugins = installed.map(row => ({ id: row.key, name: row.name, plugin: row.plugin,
     transport: Object.values(row.copies).find(copy => copy?.transport)?.transport,
-    cells: cells(tool => (pluginTools(row).includes(tool)
-      ? { ...pluginCell(tool, row.plugin, row.copies[tool]!.name, !!offIn(row, tool), row.installs[tool]?.version, row.copies[tool]?.hash),
-          ...(row.copies[tool]?.launchProblem ? { launchProblem: row.copies[tool]!.launchProblem } : {}),
-          ...(row.copies[tool]?.transport ? { transport: row.copies[tool]!.transport } : {}) }
-      : undefined)) }));
-  // A qualified plugin name can itself be another configured name, or occur in two marketplaces.
+    cells: cells(tool => {
+      if (!pluginTools(row).includes(tool)) return undefined;
+      const copy = row.copies[tool]!, install = row.installs[tool];
+      const off = !!offIn(row, tool) || (tool === 'copilot-cli' && !!install?.mcpOff);
+      return {
+        ...pluginCell(tool, row.plugin, copy.name, off, install?.version, copy.hash),
+        ...(copy.launchProblem ? { launchProblem: copy.launchProblem } : {}),
+        ...(copy.transport ? { transport: copy.transport } : {}),
+        ...(copy.remoteUrl !== undefined ? { remoteUrl: copy.remoteUrl } : {}),
+      };
+    }) }));
+  // Copilot CLI keys direct and plugin MCP servers by bare name: count every active/unseen direct entry and installed
+  // plugin copy (including hidden folded copies and flag-disagreeing plugins) so colliding names never misattribute.
+  const copilotSources = new Map<string, number>(), copilotDisagreed = new Set<string>(), copilotCaseDupKeys = new Set<string>();
+  const bumpCopilot = (name: string) => copilotSources.set(name, (copilotSources.get(name) ?? 0) + 1);
+  if (tools.includes('copilot-cli')) {
+    for (const fact of home.mcp.items) {
+      const copy = fact.copies['copilot-cli'];
+      if (copy) { if (!fact.switchedOff?.includes('copilot-cli')) bumpCopilot(copy.folder); }
+      else if (fact.namedIn?.includes('copilot-cli')) {
+        bumpCopilot(fact.name);
+        if (fact.unseen?.['copilot-cli']?.includes('differ only by case')) copilotCaseDupKeys.add(fact.key);
+      }
+    }
+    for (const install of home.pluginItems ?? []) {
+      if (install.tool !== 'copilot-cli' || install.problem) continue;
+      for (const item of install.items) {
+        if (item.kind !== 'mcp' || install.serversOff?.includes(item.name)) continue;
+        if (install.mcpFlagDisagrees) copilotDisagreed.add(item.name);
+        else if (!install.off && !install.mcpOff) bumpCopilot(item.name);
+      }
+    }
+  }
+  // A qualified plugin name or Copilot bare name can collide across direct entries, folded copies or marketplaces.
   // A CLI reports by name alone. Neither that answer nor a login by that name belongs to one of the two.
   const rows: SigninRow[] = [...own, ...plugins];
   for (const tool of tools) {
@@ -244,6 +278,9 @@ export function signinRows(home: Pick<HomeView, 'pluginItems' | 'skills' | 'mcp'
       const first = byName.get(cell.name);
       if (first) first.ambiguous = cell.ambiguous = true;
       else byName.set(cell.name, cell);
+      if (tool === 'copilot-cli' && ((copilotSources.get(cell.name) ?? 0) > 1 || copilotDisagreed.has(cell.name) || copilotCaseDupKeys.has(itemKey(cell.name)))) {
+        cell.ambiguous = true;
+      }
     }
   }
   return rows.filter(row => includeLibrary || Object.keys(row.cells).length).sort((first, second) => first.name.localeCompare(second.name));
@@ -594,7 +631,7 @@ export function summaryCheckedAt(checks: SigninChecks, tools: readonly HarnessId
     .sort((a, b) => Date.parse(b.checkedAt) - Date.parse(a.checkedAt))[0]?.checkedAt;
   return at ? { at, kind: 'saved' } : undefined;
 }
-/** The server names a check of `tool` asks about: Copilot CLI asks only eligible, enabled own remote copies. */
+/** The server names a check of `tool` asks about: Copilot CLI asks only eligible, enabled remote copies (direct or plugin). */
 export const checkedNames = (home: HomeView, tool: HarnessId) =>
   signinRows(home).flatMap(row => {
     const cell = row.cells[tool];
@@ -717,10 +754,10 @@ export const IN_SESSION: Partial<Record<HarnessId, { card: string; hover: (serve
 };
 /**
  * Why Copilot CLI's column can't check, by the reason it fell back for (copilotmcp.ts, mcpsigninrun.ts); any other: its answer.
- * A way out only where one exists: none while a plugin brings servers or the version isn't supported, as Check would fall back again.
+ * A way out only where one exists: none while the version isn't supported, as Check would fall back again.
  */
 const FELL_BACK: Record<string, string> = {
-  'plugin-mcp': 'A Copilot CLI plugin brings its own MCP servers, or one couldn’t be read, so Central Knot can’t check or sign in here. After removing or fixing the plugin, Refresh, then Check again.',
+  'plugin-mcp': 'A Copilot CLI plugin or its MCP definitions couldn’t be read or accounted for, so Central Knot can’t check or sign in here. After fixing or removing the plugin, Refresh, then Check again.',
   'unsupported-protocol': 'Central Knot doesn’t support this version of Copilot CLI yet.',
   'runtime-error': 'Copilot CLI stopped before finishing. Refresh, then Check again.',
   'unusable-reply': 'Copilot CLI couldn’t finish. Refresh, then Check again.',

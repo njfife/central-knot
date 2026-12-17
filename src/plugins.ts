@@ -843,7 +843,7 @@ export async function installedPlugins(context: PluginContext, tool: PluginTool)
 export const installedOnce = (context: PluginContext, tool: PluginTool): Promise<ToolPlugin[]> => once(context, `installed-plugins:${tool}`, () => installedPlugins(context, tool));
 
 /** One installed plugin with what its copy holds, as that tool reads it; `contents` is missing where the copy isn't there or can't be read. */
-export type InstalledCopyOf = ToolPlugin & { contents?: PluginContents; /** Its MCP servers and agents the tool has turned off one by one (partswitch.ts). */ serversOff?: string[]; agentsOff?: string[]; /** Its MCP servers whose switch can't be written here, each with why (Codex's settings in a form not edited). */ serversHeld?: Record<string, string>; /** Why this tool's MCP server and agent switches couldn't be read from its settings file (`partswitch.ts`), if so. */ partSwitchesHeld?: string };
+export type InstalledCopyOf = ToolPlugin & { contents?: PluginContents; /** Copilot CLI: settings.json enabledPlugins disables this plugin's MCP servers while config.json has it enabled (scoped to MCP check/sign-in). */ mcpOff?: true; /** Copilot CLI: config.json and settings.json enabledPlugins disagree on whether this plugin is enabled (scoped to MCP collision conservatism). */ mcpFlagDisagrees?: true; /** Its MCP servers and agents the tool has turned off one by one (partswitch.ts). */ serversOff?: string[]; agentsOff?: string[]; /** Its MCP servers whose switch can't be written here, each with why (Codex's settings in a form not edited). */ serversHeld?: Record<string, string>; /** Why this tool's MCP server and agent switches couldn't be read from its settings file (`partswitch.ts`), if so. */ partSwitchesHeld?: string };
 
 /** The file that holds a tool's switches for one item of a plugin: settings.json, or Codex's config.toml. */
 const switchFileOf = (context: PluginContext, tool: PluginTool) => join(configRootOf(context, tool), tool === 'codex-cli' ? 'config.toml' : 'settings.json');
@@ -867,12 +867,24 @@ export const installedCopies = (context: PluginContext, tool: PluginTool): Promi
   } catch (error) {
     if (errorCode(error) !== 'ENOENT') partSwitchesHeld = `${toolNames[tool]}’s ${basename(switchPath)} couldn’t be read, so its item switches can’t be read or changed here.`;
   }
+  const copilotEnabled = tool === 'copilot-cli' && !partSwitchesHeld ? record(parseObject(withoutBom(switches))?.enabledPlugins) : undefined;
+  const copilotListed = tool === 'copilot-cli' ? (await recordJson(context, join(configRootOf(context, tool), 'config.json')))?.installedPlugins : undefined;
+  const copilotConfig = (Array.isArray(copilotListed) ? copilotListed : []).map(record).filter((item): item is Record<string, unknown> => !!item);
   return Promise.all((await installedOnce(context, tool)).map(async (found): Promise<InstalledCopyOf> => {
     const contents = found.state.state === 'installed' ? await installedContents(tool, found.state.path, found.entry, found.atMarketplaceRoot).catch(() => undefined) : undefined;
     const serversOff = partSwitchesHeld ? [] : partsOffIn(tool, switches, found.plugin, found.marketplace, 'mcp', (contents?.mcpServers ?? []).map(server => server.name));
     const agentsOff = partSwitchesHeld ? [] : partsOffIn(tool, switches, found.plugin, found.marketplace, 'agent', (contents?.agents ?? []).map(agent => agent.name));
     const serversHeld = partSwitchesHeld || tool !== 'codex-cli' ? {} : Object.fromEntries((contents?.mcpServers ?? []).flatMap(({ name }) => { const why = serverHeld(switches, { plugin: found.plugin, marketplace: found.marketplace, kind: 'mcp', name }); return why ? [[name, why]] : []; }));
-    return { ...found, contents, ...(serversOff.length ? { serversOff } : {}), ...(agentsOff.length ? { agentsOff } : {}), ...(Object.keys(serversHeld).length ? { serversHeld } : {}), ...(partSwitchesHeld ? { partSwitchesHeld } : {}) };
+    let mcpOff: true | undefined, mcpFlagDisagrees: true | undefined;
+    if (tool === 'copilot-cli' && !partSwitchesHeld && found.state.state === 'installed' && !found.state.live) {
+      const id = `${found.plugin}@${found.marketplace}`;
+      const entries = copilotConfig.filter(item => item.name === found.plugin && item.marketplace === found.marketplace);
+      const hasTrue = entries.some(item => item.enabled !== false), hasFalse = entries.some(item => item.enabled === false);
+      const flag = copilotEnabled?.[id];
+      if ((hasTrue && hasFalse) || (flag === false && hasTrue) || (flag === true && hasFalse)) mcpFlagDisagrees = true;
+      if (!found.off && (flag === false || mcpFlagDisagrees)) mcpOff = true;
+    }
+    return { ...found, contents, ...(mcpOff ? { mcpOff } : {}), ...(mcpFlagDisagrees ? { mcpFlagDisagrees } : {}), ...(serversOff.length ? { serversOff } : {}), ...(agentsOff.length ? { agentsOff } : {}), ...(Object.keys(serversHeld).length ? { serversHeld } : {}), ...(partSwitchesHeld ? { partSwitchesHeld } : {}) };
   }));
 });
 

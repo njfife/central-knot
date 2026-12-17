@@ -1690,3 +1690,94 @@ test('An inline sign-in keeps Stop after the last entry is removed', async () =>
   findById(drawInline(), 'connections-oauth')!.click();
   assert.equal(textOf(findById(drawInline(), 'connection-act-codex-cli-oauth')), 'Stop');
 });
+
+test('Copilot CLI plugin-only and folded remote servers work in By server, Compare tools, inline Connections and Check all without mislabelling a direct copy beside a disabled plugin', async () => {
+  const { inlineConnections } = await import('../src/mcpconnections.ts');
+  const { activityWords } = await import('../src/activityview.ts');
+  const managed: HarnessId[] = ['claude-cli', 'copilot-cli'];
+  const home = makeHome(false, managed);
+  home.mode = 'actual';
+  home.snapshots = [
+    { harness: 'claude-cli', probe: { state: 'ok', version: '2.1.330' } },
+    { harness: 'copilot-cli', probe: { state: 'ok', version: '1.0.113' } },
+  ] as unknown as HomeView['snapshots'];
+  home.mcp.items = [
+    // Folded copy: Claude has direct copy, Copilot has it through enabled plugin `demo@sample`.
+    {
+      key: 'atlassian', name: 'atlassian', description: 'HTTP · https://mcp.atlassian.com/v1/mcp', on: true, except: [], cannot: {}, edited: [], transport: 'http',
+      copies: { 'claude-cli': { folder: 'atlassian', hash: 'atl#1', directory: '/tmp/.claude.json', transport: 'http', remoteUrl: true } } as never,
+      plugin: { 'copilot-cli': { plugin: 'demo', marketplace: 'sample', version: '1.0.0', name: 'atlassian', hash: 'atl#p1' } },
+    },
+    // Direct copy sharing bare name `shared` with a cleanly disabled plugin `old@sample`.
+    {
+      key: 'shared', name: 'shared', description: 'HTTP · https://shared.example.test/mcp', on: true, except: [], cannot: {}, edited: [], transport: 'http',
+      copies: { 'copilot-cli': { folder: 'shared', hash: 'sh#1', directory: '/tmp/.copilot/mcp-config.json', transport: 'http', remoteUrl: true } } as never,
+    },
+  ];
+  home.pluginItems = [
+    {
+      tool: 'copilot-cli', plugin: 'demo', marketName: 'sample', version: '1.0.0', listed: true,
+      items: [
+        { kind: 'mcp', name: 'atlassian', description: '', runs: 'https://mcp.atlassian.com/v1/mcp', transport: 'http', remoteUrl: true, hash: 'atl#p1' },
+        { kind: 'mcp', name: 'events', description: '', runs: 'https://mcp.atlassian.com/v1/sse', transport: 'sse', remoteUrl: true, hash: 'ev#p1' },
+      ],
+    },
+    {
+      tool: 'copilot-cli', plugin: 'old', marketName: 'sample', version: '1.0.0', off: true, listed: true,
+      items: [{ kind: 'mcp', name: 'shared', description: '', runs: 'https://old.example.test/mcp', transport: 'http', remoteUrl: true, hash: 'old#p1' }],
+    },
+  ];
+  state.home = home;
+  state.mcpSignin = { home: home.home, columns: {} };
+
+  const checkedCalls: { tool: string; names: string[]; off: string[] }[] = [];
+  const prevCheck = window.centralKnot.checkSignin;
+  window.centralKnot.checkSignin = async (tool, _h, names, off): Promise<SigninAnswer> => {
+    checkedCalls.push({ tool, names: names ?? [], off: off ?? [] });
+    if (tool === 'copilot-cli') {
+      return { servers: { atlassian: { is: 'needs-sign-in' }, events: { is: 'connected' }, shared: { is: 'connected' } } };
+    }
+    return { servers: { atlassian: { is: 'connected' } } };
+  };
+  try {
+    // 1. By server shows Check Copilot CLI for both folded `atlassian` and plugin-only `events` (`demo@sample/events`), and runs Check all.
+    let listPage = byServer();
+    assert.ok(findById(listPage, 'connection-check-copilot-cli-atlassian'), 'folded Copilot plugin copy has Check button');
+    assert.ok(findById(listPage, 'connection-check-copilot-cli-demo@sample/events'), 'plugin-only Copilot row has Check button');
+    findById(listPage, 'signin-check-all')!.click();
+    for (let i = 0; i < 20 && state.mcpSignin.checking; i++) await new Promise(r => setTimeout(r, 10));
+    const copilotCall = checkedCalls.find(c => c.tool === 'copilot-cli')!;
+    assert.deepEqual(copilotCall.names.sort(), ['atlassian', 'events', 'shared']);
+    assert.equal(copilotCall.off.includes('shared'), false, 'disabled plugin sharing bare name never marks active direct copy off in Recent events');
+    const activity = activityWords({
+      kind: 'check', tool: 'copilot-cli', names: copilotCall.names, off: copilotCall.off,
+      answer: { servers: { atlassian: { is: 'needs-sign-in' }, events: { is: 'connected' }, shared: { is: 'connected' } } },
+    });
+    assert.ok(activity.details.includes('atlassian · Needs sign-in'));
+    assert.ok(activity.details.includes('events · Connected'));
+    assert.ok(activity.details.includes('shared · Connected'));
+
+    // 2. By server shows Needs sign-in + Sign in on folded `atlassian` and Connected on plugin-only `events`.
+    listPage = byServer();
+    assert.match(textOf(findById(listPage, 'connection-result-copilot-cli-atlassian')), /Needs sign-in/);
+    assert.equal(textOf(findById(listPage, 'connection-act-copilot-cli-atlassian')), 'Sign in');
+    assert.match(textOf(findById(listPage, 'connection-result-copilot-cli-demo@sample/events')), /Connected/);
+
+    // 3. Compare tools grid shows live status, Sign in action, and Needs sign-in 1 chip across both rows.
+    findById(listPage, 'signin-compare')!.click();
+    const gridPage = draw();
+    assert.match(textOf(findById(gridPage, 'signin-cell-copilot-cli-atlassian')), /Needs sign-in/);
+    assert.equal(textOf(findById(gridPage, 'signin-act-copilot-cli-atlassian')), 'Sign in');
+    assert.equal(findById(gridPage, 'signin-ok-copilot-cli-demo@sample/events')?.attrs['aria-label'], 'Connected');
+    assert.equal(findById(gridPage, 'signin-needed-filter')?.attrs['aria-label'], 'Needs sign-in 1');
+
+    // 4. Inline Connections on both folded row and plugin-only row exposes action in place with details one click.
+    const inlineFolded = () => inlineConnections('atlassian') as unknown as FakeNode;
+    assert.match(textOf(findById(inlineFolded(), 'connections-atlassian')), /Connections · 1 sign-in needed/);
+    findById(inlineFolded(), 'connections-atlassian')!.click();
+    assert.equal(textOf(findById(inlineFolded(), 'connection-act-copilot-cli-atlassian')), 'Sign in');
+    const inlinePlugin = () => inlineConnections('demo@sample/events') as unknown as FakeNode;
+    findById(inlinePlugin(), 'connections-demo@sample/events')!.click();
+    assert.match(textOf(findById(inlinePlugin(), 'connection-result-copilot-cli-demo@sample/events')), /Connected/);
+  } finally { window.centralKnot.checkSignin = prevCheck; }
+});
