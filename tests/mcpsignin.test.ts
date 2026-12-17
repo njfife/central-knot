@@ -2505,7 +2505,7 @@ test('Copilot CLI plugin HTTP/SSE servers (plugin-only and folded) are checkable
     assert.equal(signinRefusal({ home: homeDir, tool: 'copilot-cli', row: pluginOnly.id, copy: cellKey(pluginOnly, pluginOnly.cells['copilot-cli']!) }, now, 'linux'), undefined);
 
     // 2. Flag disagreement: settings.json enabledPlugins["demo@sample"] = false while config.json enabled = true.
-    // Whole-plugin `off` stays untouched (scoped to MCP), while MCP cells become Off in Copilot CLI.
+    // Whole-plugin `off` stays untouched (scoped to MCP), while MCP cells say Plugin settings disagree (not Off).
     await writeFile(join(homeDir, '.copilot/settings.json'), JSON.stringify({ enabledPlugins: { 'demo@sample': false } }));
     const hFlagOff = await readHome();
     const demoInstall = hFlagOff.pluginItems!.find(p => p.tool === 'copilot-cli' && p.plugin === 'demo')!;
@@ -2515,8 +2515,8 @@ test('Copilot CLI plugin HTTP/SSE servers (plugin-only and folded) are checkable
     const flagRows = signinRows(hFlagOff);
     assert.deepEqual(checkedNames(hFlagOff, 'copilot-cli'), []);
     assert.deepEqual(askedNow(hFlagOff, 'copilot-cli'), []);
-    assert.equal(cellSays('copilot-cli', flagRows.find(r => r.id === 'atlassian')!, undefined, true).words, 'Off in Copilot CLI');
-    assert.equal(cellSays('copilot-cli', flagRows.find(r => r.id === 'demo@sample/events')!, undefined, true).words, 'Off in Copilot CLI');
+    assert.equal(cellSays('copilot-cli', flagRows.find(r => r.id === 'atlassian')!, undefined, true).words, 'Plugin settings disagree');
+    assert.equal(cellSays('copilot-cli', flagRows.find(r => r.id === 'demo@sample/events')!, undefined, true).words, 'Plugin settings disagree');
 
     // 3. Hidden collision: direct entry + folded enabled plugin copy (via fromSource link) AND direct entry + flag-disagreeing plugin.
     await writeFile(join(homeDir, '.copilot/mcp-config.json'), JSON.stringify({
@@ -2561,5 +2561,85 @@ test('Copilot CLI plugin HTTP/SSE servers (plugin-only and folded) are checkable
     const cleanRows = signinRows(hCleanOff);
     assert.equal(cleanRows.find(r => r.id === 'atlassian')!.cells['copilot-cli']?.ambiguous, undefined);
     assert.deepEqual(checkedNames(hCleanOff, 'copilot-cli'), ['atlassian']);
+  } finally { await rm(base, { recursive: true, force: true }); }
+});
+
+test('Copilot collision detection uses exact direct names from readDisk (not fact.name or English case-duplicate prose) and flag disagreement says Plugin settings disagree', async () => {
+  const base = await realpath(await mkdtemp(join(tmpdir(), 'ck-signin-copilot-exact-')));
+  try {
+    const homeDir = join(base, 'home'), pluginDir = join(base, 'plugin-demo');
+    await mkdir(join(homeDir, '.copilot'), { recursive: true });
+    await mkdir(join(pluginDir, '.claude-plugin'), { recursive: true });
+    await writeFile(join(pluginDir, '.claude-plugin/plugin.json'), JSON.stringify({ name: 'demo', version: '1.0.0' }));
+    // Claude Code has lowercase `tracker` (so fact.name === 'tracker'), while Copilot has invalid `Tracker: null`,
+    // plus case duplicates `Alpha` and `alpha` (neither matching plugin `ALPHA`).
+    await writeFile(join(homeDir, '.claude.json'), JSON.stringify({
+      mcpServers: { tracker: { type: 'http', url: 'https://claude.tracker.test/mcp' } },
+    }));
+    await writeFile(join(homeDir, '.copilot/mcp-config.json'), JSON.stringify({
+      mcpServers: {
+        Tracker: null,
+        Alpha: { type: 'http', url: 'https://alpha-upper.test/mcp' },
+        alpha: { type: 'http', url: 'https://alpha-lower.test/mcp' },
+      },
+    }));
+    await writeFile(join(pluginDir, '.mcp.json'), JSON.stringify({
+      mcpServers: {
+        tracker: { type: 'http', url: 'https://plugin.tracker.test/mcp' },
+        Tracker: { type: 'http', url: 'https://plugin.Tracker.test/mcp' },
+        ALPHA: { type: 'http', url: 'https://plugin.ALPHA.test/mcp' },
+        alpha: { type: 'http', url: 'https://plugin.alpha.test/mcp' },
+      },
+    }));
+    await writeFile(join(homeDir, '.copilot/config.json'), JSON.stringify({
+      installedPlugins: [{ name: 'demo', marketplace: 'sample', version: '1.0.0', cache_path: pluginDir, enabled: true }],
+    }));
+
+    const readHome = async (): Promise<HomeView> => {
+      const reads = new Map<string, Promise<unknown>>();
+      const tools: HarnessId[] = ['claude-cli', 'copilot-cli'];
+      const [pluginItems, mcp] = await Promise.all([
+        readPluginItems({ home: homeDir, dataDir: join(base, 'data'), binaries: {}, reads }, tools),
+        serversView({ home: homeDir, mode: 'actual', read: async () => [], build: 'test', settingsPath: join(base, 'settings.json'), realHome: homeDir, reads }, tools),
+      ]);
+      return {
+        home: homeDir, mode: 'actual', label: 'This computer’s home', readId: 1, syncOn: true,
+        snapshots: tools.map(harness => ({ harness, root: join(homeDir, harness === 'copilot-cli' ? '.copilot' : '.claude'), probe: { state: 'ok', version: harness === 'copilot-cli' ? '1.0.113' : '2.1.330' } })),
+        sync: { managed: tools, present: tools, leftOut: [], access: { allowed: true }, gate: { state: 'ready' }, caughtUp: [] },
+        skills: { tools, items: [], library: {}, access: { allowed: true }, gate: { state: 'ready' }, problems: [], notices: [], unread: [] },
+        agents: { tools, items: [], library: {}, access: { allowed: true }, gate: { state: 'ready' }, problems: [], notices: [], unread: [] },
+        mcp, pluginItems,
+      } as unknown as HomeView;
+    };
+
+    const h = await readHome();
+    const trackerFact = h.mcp.items.find(i => i.key === 'tracker')!;
+    const alphaFact = h.mcp.items.find(i => i.key === 'alpha')!;
+    assert.deepEqual(trackerFact.copilotNames, ['Tracker']);
+    assert.deepEqual([...(alphaFact.copilotNames ?? [])].sort(), ['Alpha', 'alpha']);
+    const rows = signinRows(h);
+    const cellOf = (id: string) => rows.find(r => r.id === id)!.cells['copilot-cli']!;
+    // Exact name match only: `Tracker` and `alpha` collide; `tracker` and `ALPHA` do NOT collide.
+    assert.equal(cellOf('demo@sample/Tracker').ambiguous, true, 'exact invalid direct Tracker collides with plugin Tracker');
+    assert.equal(cellOf('demo@sample/tracker').ambiguous, undefined, 'Claude fact.name tracker must not collide with Copilot direct Tracker');
+    assert.equal(cellOf('demo@sample/alpha').ambiguous, true, 'exact case-duplicate direct alpha collides with plugin alpha');
+    assert.equal(cellOf('demo@sample/ALPHA').ambiguous, undefined, 'plugin ALPHA must not collide with Copilot direct Alpha/alpha');
+    assert.deepEqual(checkedNames(h, 'copilot-cli').sort(), ['ALPHA', 'tracker']);
+
+    // Flag disagreement in either direction reports Plugin settings disagree (not Off in Copilot CLI) and is never checkable or sign-in eligible.
+    for (const [cfgEnabled, settingsEnabled] of [[true, false], [false, true]] as const) {
+      await writeFile(join(homeDir, '.copilot/config.json'), JSON.stringify({
+        installedPlugins: [{ name: 'demo', marketplace: 'sample', version: '1.0.0', cache_path: pluginDir, enabled: cfgEnabled }],
+      }));
+      await writeFile(join(homeDir, '.copilot/settings.json'), JSON.stringify({ enabledPlugins: { 'demo@sample': settingsEnabled } }));
+      const hd = await readHome();
+      const row = signinRows(hd).find(r => r.id === 'demo@sample/ALPHA')!;
+      assert.equal(cellCheckable('copilot-cli', row), false, `config=${cfgEnabled} settings=${settingsEnabled}: not checkable`);
+      assert.deepEqual(checkedNames(hd, 'copilot-cli'), []);
+      const said = cellSays('copilot-cli', row, undefined, true);
+      assert.equal(said.words, 'Plugin settings disagree', `config=${cfgEnabled} settings=${settingsEnabled}`);
+      assert.match(said.why ?? '', /config\.json.*settings\.json/);
+      assert.equal(cellNow({ home: homeDir, columns: {} }, 'copilot-cli', row, true, true).act, undefined);
+    }
   } finally { await rm(base, { recursive: true, force: true }); }
 });

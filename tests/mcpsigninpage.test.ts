@@ -1781,3 +1781,94 @@ test('Copilot CLI plugin-only and folded remote servers work in By server, Compa
     assert.match(textOf(findById(inlinePlugin(), 'connection-result-copilot-cli-demo@sample/events')), /Connected/);
   } finally { window.centralKnot.checkSignin = prevCheck; }
 });
+
+test('Copilot CLI plugin flag disagreement shows Plugin settings disagree without Check/Sign in or a misleading On/Off switch, keeping configuration one click away', async () => {
+  const { inlineConnections } = await import('../src/mcpconnections.ts');
+  const shown: string[] = [];
+  const prevShow = window.centralKnot.showFile;
+  window.centralKnot.showFile = async (path: string) => { shown.push(path); };
+  try {
+    for (const [label, off] of [['config-on-settings-off', undefined], ['config-off-settings-on', true]] as const) {
+      const managed: HarnessId[] = ['claude-cli', 'copilot-cli'];
+      const home = makeHome(false, managed);
+      home.mode = 'actual';
+      home.snapshots = [
+        { harness: 'claude-cli', root: '/tmp/signin-page/.claude', probe: { state: 'ok', version: '2.1.330' } },
+        { harness: 'copilot-cli', root: '/tmp/signin-page/.copilot', probe: { state: 'ok', version: '1.0.113' } },
+      ] as unknown as HomeView['snapshots'];
+      home.mcp.items = [{
+        key: 'atlassian', name: 'atlassian', description: 'HTTP · https://mcp.atlassian.com/v1/mcp', on: true, except: [], cannot: {}, edited: [], transport: 'http',
+        copies: { 'claude-cli': { folder: 'atlassian', hash: 'atl#1', directory: '/tmp/.claude.json', transport: 'http', remoteUrl: true } } as never,
+        plugin: { 'copilot-cli': { plugin: 'demo', marketplace: 'sample', version: '1.0.0', name: 'atlassian', hash: 'atl#p1', ...(off ? { off } : {}) } },
+      }];
+      home.mcp.library = { atlassian: { key: 'atlassian', name: 'atlassian', on: true, hash: 'atl#1', versions: [], except: [], applied: {}, own: {} } as never };
+      home.pluginItems = [
+        {
+          tool: 'claude-cli', plugin: 'demo', marketName: 'sample', version: '1.0.0', listed: true, source: 'team/sample',
+          items: [{ kind: 'mcp', name: 'shared-ev', description: '', runs: 'https://mcp.atlassian.com/v1/shared', transport: 'http', remoteUrl: true, hash: 'sh#p1' }],
+        },
+        {
+          tool: 'copilot-cli', plugin: 'demo', marketName: 'sample', version: '1.0.0', listed: true, source: 'team/sample',
+          ...(off ? { off } : { mcpOff: true as const }), mcpFlagDisagrees: true as const,
+          items: [
+            { kind: 'mcp', name: 'atlassian', description: '', runs: 'https://mcp.atlassian.com/v1/mcp', transport: 'http', remoteUrl: true, hash: 'atl#p1' },
+            { kind: 'mcp', name: 'events', description: '', runs: 'https://mcp.atlassian.com/v1/sse', transport: 'sse', remoteUrl: true, hash: 'ev#p1' },
+            { kind: 'mcp', name: 'shared-ev', description: '', runs: 'https://mcp.atlassian.com/v1/shared', transport: 'http', remoteUrl: true, hash: 'sh#p1' },
+          ],
+        },
+      ];
+      state.home = home;
+      state.mcpSignin = { home: home.home, columns: {} };
+      state.page = 'mcpsignin';
+
+      const listPage = byServer();
+      for (const id of ['atlassian', 'demo@sample/events', 'demo@sample/shared-ev']) {
+        const card = findById(listPage, `server-${id}`)!;
+        const resultText = textOf(findById(card, `connection-result-copilot-cli-${id}`));
+        assert.match(resultText, /Plugin settings disagree/, `${label} ${id}: says settings disagree`);
+        assert.doesNotMatch(resultText, /Off in Copilot CLI/, `${label} ${id}: no misleading Off`);
+        assert.equal(findById(card, `connection-check-copilot-cli-${id}`), undefined, `${label} ${id}: no Check button`);
+        assert.equal(findById(card, `connection-act-copilot-cli-${id}`), undefined, `${label} ${id}: no Sign in button`);
+        const copilotLine = findNode(card, el => el.classList.contains('connection-line') && el.dataset.tool === 'copilot-cli')!;
+        assert.equal(findNode(copilotLine, el => el.classList.contains('tool-switch')), undefined, `${label} ${id}: no misleading per-server toggle`);
+        assert.doesNotMatch(textOf(copilotLine), /Click to turn/, `${label} ${id}: never pretends server switch enables plugin`);
+        assert.ok(findNode(copilotLine, el => el.tag === 'button' && /Open plugin/.test(textOf(el))), `${label} ${id}: Open plugin one click away`);
+        assert.ok(findNode(copilotLine, el => el.tag === 'button' && /Show settings/.test(textOf(el))), `${label} ${id}: Show settings one click away`);
+      }
+      // Folded Library row keeps its Library sync toggle; Copilot-only and multi-tool plugin rows omit misleading row-level toggles while keeping other tools' per-tool toggles.
+      const foldedCard = findById(listPage, 'server-atlassian')!;
+      assert.ok(findNode(foldedCard, el => el.classList.contains('connection-head')) && findById(foldedCard, 'switch-mcp-atlassian'), `${label}: folded Library row keeps its sync switch`);
+      const pluginCard = findById(listPage, 'server-demo@sample/events')!;
+      assert.equal(findNode(pluginCard, el => el.classList.contains('tool-switch')), undefined, `${label}: plugin-only row omits misleading row toggle`);
+      assert.doesNotMatch(textOf(pluginCard), /Click to turn the plugin/, `${label}: no misleading plugin-enable effect`);
+      const sharedCard = findById(listPage, 'server-demo@sample/shared-ev')!;
+      const sharedHead = findNode(sharedCard, el => el.classList.contains('connection-head'))!;
+      assert.equal(findNode(sharedHead, el => el.classList.contains('tool-switch')), undefined, `${label}: multi-tool plugin row omits aggregate switch when Copilot flags disagree`);
+      const claudeLine = findNode(sharedCard, el => el.classList.contains('connection-line') && el.dataset.tool === 'claude-cli')!;
+      assert.ok(findNode(claudeLine, el => el.classList.contains('tool-switch')), `${label}: other tool retains its own per-tool switch`);
+
+      // One-click Show settings reveals Copilot CLI's config folder; Open plugin navigates to Plugins.
+      shown.length = 0;
+      const showBtn = findNode(pluginCard, el => el.tag === 'button' && /Show settings/.test(textOf(el)))!;
+      showBtn.click();
+      assert.deepEqual(shown, ['/tmp/signin-page/.copilot'], `${label}: Show settings reveals Copilot config folder`);
+
+      // Compare tools grid shows warning Plugin settings disagree with (?) details one click away.
+      findById(listPage, 'signin-compare')!.click();
+      const gridPage = draw();
+      const gridCell = findById(gridPage, 'signin-cell-copilot-cli-demo@sample/events')!;
+      assert.match(textOf(gridCell), /Plugin settings disagree/, `${label}: grid says Plugin settings disagree`);
+      assert.ok(findById(gridCell, 'signin-why-copilot-cli-demo@sample/events'), `${label}: grid keeps details one click behind (?)`);
+
+      // Inline Connections on folded row shows the same status without Check/Sign in.
+      const inlineFolded = () => inlineConnections('atlassian') as unknown as FakeNode;
+      findById(inlineFolded(), 'connections-atlassian')!.click();
+      const panel = inlineFolded();
+      assert.match(textOf(findById(panel, 'connection-result-copilot-cli-atlassian')), /Plugin settings disagree/, `${label}: inline says Plugin settings disagree`);
+      assert.equal(findById(panel, 'connection-check-copilot-cli-atlassian'), undefined, `${label}: inline omits Check`);
+    }
+  } finally {
+    window.centralKnot.showFile = prevShow;
+    state.page = 'mcpsignin';
+  }
+});

@@ -222,7 +222,7 @@ function cellView(tool: HarnessId, row: SigninRow, offers: boolean, checkable: b
   const okMark = !ok ? null : local ? infoMark(`signin-local-${id}`, okWord, says.title ?? okWord, { face: 'Local', look: 'signin-local-cell' })
     : infoMark(`signin-ok-${id}`, okWord, okWord, { face: icon('check', 14), look: 'signin-ok' });
   if (okMark) { const btn = okMark.querySelector('.info-mark')!; btn.setAttribute('aria-label', okWord); btn.removeAttribute('aria-describedby'); btn.setAttribute('title', ''); }
-  const whyLabel = ok ? `${toolNames[tool]}’s sign-in` : row.cells[tool]?.launchProblem ? `why ${toolNames[tool]}’s entry is incomplete` : `what ${toolNames[tool]} said`;
+  const whyLabel = ok ? `${toolNames[tool]}’s sign-in` : row.cells[tool]?.pluginDisagrees ? `why ${toolNames[tool]}’s plugin settings disagree` : row.cells[tool]?.launchProblem ? `why ${toolNames[tool]}’s entry is incomplete` : `what ${toolNames[tool]} said`;
   const whyMark = says.why ? infoMark(`signin-why-${id}`, whyLabel, says.why) : null;
   if (ok && whyMark) whyMark.querySelector('.info-mark')!.setAttribute('title', '');
   const face = unchecked ? h('span.signin-unchecked', { role: 'img', 'aria-label': 'Not checked' }, '•')
@@ -233,7 +233,7 @@ function cellView(tool: HarnessId, row: SigninRow, offers: boolean, checkable: b
     h('span.signin-words', says.why ? {} : block, face,
       says.when ? [' ', h('span.signin-when', {}, says.when)] : null, says.act ? null : copy),
     says.act ? h('span.signin-acts', {}, says.note ? h('span.signin-when', {}, says.note) : null, actButton(tool, row, says.act, `signin-act-${id}`), copy) : null,
-    row.cells[tool]?.launchProblem && !row.cells[tool]?.off ? fixEntry(row, tool) : null,
+    row.cells[tool]?.launchProblem && !row.cells[tool]?.off && !row.cells[tool]?.pluginDisagrees ? fixEntry(row, tool) : null,
     shown ? h('code.signin-command', {}, shown) : null);
 }
 

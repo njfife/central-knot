@@ -22858,7 +22858,7 @@ process.stdin.on('data', chunk => {
       [pluginCols['atlassian (demo)'], pluginCols.down, pluginCreate.mcp?.servers,
         pluginCreate.mcp?.disabledServers?.includes('plugin-local'), existsSync(marker)],
       ['Connected', 'Needs sign-in', { atlassian: rawAtlassian, down: rawFoldedDown }, true, false]);
-    // Disabling demo@sample in settings.json while config.json still has enabled: true marks its MCP cells Off and never sends them in session.create.
+    // Disabling demo@sample in settings.json while config.json still has enabled: true says Plugin settings disagree, hides Check/Sign in and misleading toggles, keeps settings one click away, and never sends definitions in session.create.
     write(copilotSettingsPath, JSON.stringify({ disabledMcpServers: ['off-remote'], enabledPlugins: { 'demo@sample': false } }));
     await a.click('#header-refresh');
     const flagOffCols = await column('copilot-cli');
@@ -22867,10 +22867,28 @@ process.stdin.on('data', chunk => {
     await a.click('#signin-check-copilot-cli');
     await checked('copilot-cli');
     const flagOffCreate = copilotRpc().slice(rpcBeforeFlagOff).find(e => e.method === 'session.create')?.params ?? {};
-    same('settings.json enabledPlugins=false overrides config.json enabled=true for MCP: cells say Off and definitions are not sent in session.create',
+    same('settings.json enabledPlugins=false vs config.json enabled=true: grid says Plugin settings disagree and definitions are not sent in session.create',
       [flagOffCols['atlassian (demo)'], flagOffCols.down, 'servers' in (flagOffCreate.mcp ?? {}),
         flagOffCreate.mcp?.disabledServers?.includes('atlassian'), flagOffCreate.mcp?.disabledServers?.includes('down')],
-      ['Off in Copilot CLI', 'Off in Copilot CLI', false, true, true]);
+      ['Plugin settings disagree', 'Plugin settings disagree', false, true, true]);
+    await a.click('#signin-compare');
+    same('By server shows Plugin settings disagree without Check/Sign in or misleading switches, keeping Show settings one click away',
+      await a.run(`(() => {
+        const inspect = id => {
+          const card = document.getElementById('server-' + id);
+          const line = card?.querySelector('.connection-line[data-tool="copilot-cli"]');
+          return [
+            /Plugin settings disagree/.test(card?.querySelector('#connection-result-copilot-cli-' + CSS.escape(id))?.textContent ?? ''),
+            !!card?.querySelector('#connection-check-copilot-cli-' + CSS.escape(id)),
+            !!card?.querySelector('#connection-act-copilot-cli-' + CSS.escape(id)),
+            !!line?.querySelector('.tool-switch'),
+            /Show settings/.test(line?.textContent ?? ''),
+          ];
+        };
+        return [inspect('demo@sample/atlassian'), inspect('down'), !!document.getElementById('server-demo@sample/atlassian')?.querySelector('.tool-switch')];
+      })()`),
+      [[true, false, false, false, true], [true, false, false, false, true], false]);
+    await a.click('#signin-compare');
     write(copilotSettingsPath, JSON.stringify({ disabledMcpServers: ['off-remote'] }));
     rmSync(join(home, copilotDir, 'installed-plugins'), { recursive: true, force: true });
 
