@@ -1136,6 +1136,7 @@ export interface PartRef { kind: PartKind; name: string }
  */
 export interface PluginItem { kind: PartKind; name: string; description: string; /** MCP servers: what it runs or connects to. */ runs?: string;
   /** MCP servers: how it runs, where its entry says (PluginContents mcpServers). */ transport?: NeutralServer['transport'];
+  /** MCP servers: for a remote entry, whether it has a non-empty URL and no local command (mcp.ts isRemoteEntry). */ remoteUrl?: boolean;
   /** A known incomplete launch definition in this tool’s installed plugin. */ launchProblem?: string;
   /** MCP servers: sha256 digest of the installed entry JSON (pluginitems.ts). */ hash?: string;
   /**
@@ -1149,6 +1150,8 @@ export interface PluginItem { kind: PartKind; name: string; description: string;
 /** A plugin installed whole in one tool, read from that tool's own records and its copy of the plugin. */
 export interface InstalledPlugin { tool: HarnessId; plugin: string; marketName: string; version?: string;
   /** The whole plugin is turned off in that tool. */ off?: boolean;
+  /** Copilot CLI: settings.json enabledPlugins disables this plugin's MCP servers while config.json has it enabled (scoped to MCP check/sign-in). */ mcpOff?: true;
+  /** Copilot CLI: config.json and settings.json enabledPlugins disagree on whether this plugin is enabled (scoped to MCP collision conservatism). */ mcpFlagDisagrees?: true;
   /** Worked out as the home is read, never stored: off there and kept so by the plugins record (pluginstatus.ts keptOff). */ keptOff?: true;
   /** Its skills that tool has turned off one by one (Copilot CLI's and Codex's switch). */ skillsOff?: string[];
   /** Its MCP servers and agents that tool has turned off one by one (partswitch.ts). */ serversOff?: string[]; agentsOff?: string[];

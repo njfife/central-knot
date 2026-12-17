@@ -21248,15 +21248,19 @@ process.stdin.on('data', chunk => {
     record({ kind: 'rpc', method: msg.method, params: msg.params });
     if (msg.method === 'connect') send({ jsonrpc: '2.0', id: msg.id, result: { protocolVersion: scenario.protocolVersion ?? 4 } });
     else if (msg.method === 'session.create') {
-      // As the real builds answered (2026-12-02): protocol 4 (1.0.113) refuses the flat options; protocol 3 (1.0.109) ignores mcp.*.
-      const p4 = (scenario.protocolVersion ?? 4) === 4, flat = ['disabledMcpServers', 'requestPermission', 'envValueMode'].find(name => name in msg.params);
+      // As the real builds answered (2026-12-02 and 2026-12-17): protocol 4 (1.0.113) refuses the flat options; protocol 3 (1.0.109) ignores mcp.*.
+      const p4 = (scenario.protocolVersion ?? 4) === 4, flat = ['disabledMcpServers', 'mcpServers', 'requestPermission', 'envValueMode'].find(name => name in msg.params);
       if (p4 && flat) { send({ jsonrpc: '2.0', id: msg.id, error: { code: -32602, message: "Session option '" + flat + "' has moved in protocol 4" } }); continue; }
+      const disabled = new Set((p4 ? msg.params.mcp?.disabledServers : msg.params.disabledMcpServers) || []);
+      const startedNames = new Set();
       const mcpPath = path.join(process.env.COPILOT_HOME || path.join(process.env.HOME, '.copilot'), 'mcp-config.json');
       if (fs.existsSync(mcpPath)) {
         const cfg = JSON.parse(fs.readFileSync(mcpPath, 'utf8')).mcpServers || {};
-        const disabled = new Set((p4 ? msg.params.mcp?.disabledServers : msg.params.disabledMcpServers) || []);
-        for (const name of Object.keys(cfg)) if (!disabled.has(name)) fs.appendFileSync(${JSON.stringify(copilotStartedLog)}, name + '\\n');
+        for (const name of Object.keys(cfg)) if (!disabled.has(name)) startedNames.add(name);
       }
+      const injected = (p4 ? msg.params.mcp?.servers : msg.params.mcpServers) || {};
+      for (const name of Object.keys(injected)) if (!disabled.has(name)) startedNames.add(name);
+      for (const name of startedNames) fs.appendFileSync(${JSON.stringify(copilotStartedLog)}, name + '\\n');
       send({ jsonrpc: '2.0', id: msg.id, result: { sessionId: scenario.sessionId ?? 'sid-e2e-1' } });
     } else if (msg.method === 'session.mcp.list') send({ jsonrpc: '2.0', id: msg.id, result: { servers: scenario.listServers ?? [] } });
     else if (msg.method === 'session.mcp.oauth.probe') send({ jsonrpc: '2.0', id: msg.id, result: (scenario.probeByName && scenario.probeByName[msg.params.serverName]) || { status: 'needs-auth', reason: 'initial' } });
@@ -22829,15 +22833,56 @@ process.stdin.on('data', chunk => {
       [await a.exists('#signin-check-copilot-cli'), (await copilotCell('github'))],
       [true, ['Not checked', null, null, null]]);
 
-    // A Copilot CLI plugin that brings MCP servers (one recorded without its folder counts so), then a Copilot CLI found older at
+    // Enabled readable Copilot CLI plugin HTTP/SSE servers (plugin-only `atlassian` with omitted type + url, and folded `down` matching Claude's copy)
+    // check cleanly on protocol 4 with raw definitions injected in session.create mcp.servers, stdio plugin server disabled; flag disagreement in settings.json disables them.
+    const copilotConfigPath = `${copilotDir}/config.json`, copilotPluginDir = join(home, copilotDir, 'installed-plugins/sample/demo');
+    const rawAtlassian = { url: P(47214), tools: ['*'] }, rawFoldedDown = { type: 'http', url: P(47203) };
+    mkdirSync(join(copilotPluginDir, '.claude-plugin'), { recursive: true });
+    writeFileSync(join(copilotPluginDir, '.claude-plugin/plugin.json'), JSON.stringify({ name: 'demo', version: '1.0.0' }));
+    writeFileSync(join(copilotPluginDir, '.mcp.json'), JSON.stringify({ mcpServers: { atlassian: rawAtlassian, down: rawFoldedDown, 'plugin-local': { command: server } } }));
+    write(copilotConfigPath, JSON.stringify({ installedPlugins: [{ name: 'demo', marketplace: 'sample', version: '1.0.0', cache_path: copilotPluginDir, enabled: true }] }));
+    writeFileSync(copilotScenarioFile, JSON.stringify({
+      ...p4Scenario,
+      sessionId: 'sid-e2e-plugin-p4',
+      listServers: [...p4Scenario.listServers, { name: 'atlassian', status: 'connected' }, { name: 'down', status: 'needs-auth' }],
+      probeByName: { ...p4Scenario.probeByName, down: { status: 'needs-auth', reason: 'initial' } },
+    }));
+    await a.click('#header-refresh');
+    rmSync(copilotStartedLog, { force: true });
+    const rpcBeforePlugin = copilotRpc().length;
+    await a.click('#signin-check-copilot-cli');
+    await checked('copilot-cli');
+    const pluginCols = await column('copilot-cli');
+    const pluginCreate = copilotRpc().slice(rpcBeforePlugin).find(e => e.method === 'session.create')?.params ?? {};
+    same('enabled readable Copilot plugin HTTP servers (plugin-only atlassian and folded down) check via mcp.servers while disabling stdio plugin server',
+      [pluginCols['atlassian (demo)'], pluginCols.down, pluginCreate.mcp?.servers,
+        pluginCreate.mcp?.disabledServers?.includes('plugin-local'), existsSync(marker)],
+      ['Connected', 'Needs sign-in', { atlassian: rawAtlassian, down: rawFoldedDown }, true, false]);
+    // Disabling demo@sample in settings.json while config.json still has enabled: true marks its MCP cells Off and never sends them in session.create.
+    write(copilotSettingsPath, JSON.stringify({ disabledMcpServers: ['off-remote'], enabledPlugins: { 'demo@sample': false } }));
+    await a.click('#header-refresh');
+    const flagOffCols = await column('copilot-cli');
+    writeFileSync(copilotScenarioFile, JSON.stringify({ ...p4Scenario, sessionId: 'sid-e2e-plugin-off' }));
+    const rpcBeforeFlagOff = copilotRpc().length;
+    await a.click('#signin-check-copilot-cli');
+    await checked('copilot-cli');
+    const flagOffCreate = copilotRpc().slice(rpcBeforeFlagOff).find(e => e.method === 'session.create')?.params ?? {};
+    same('settings.json enabledPlugins=false overrides config.json enabled=true for MCP: cells say Off and definitions are not sent in session.create',
+      [flagOffCols['atlassian (demo)'], flagOffCols.down, 'servers' in (flagOffCreate.mcp ?? {}),
+        flagOffCreate.mcp?.disabledServers?.includes('atlassian'), flagOffCreate.mcp?.disabledServers?.includes('down')],
+      ['Off in Copilot CLI', 'Off in Copilot CLI', false, true, true]);
+    write(copilotSettingsPath, JSON.stringify({ disabledMcpServers: ['off-remote'] }));
+    rmSync(join(home, copilotDir, 'installed-plugins'), { recursive: true, force: true });
+
+    // A Copilot CLI plugin whose MCP definitions can’t be read or accounted for (one recorded without its folder counts so), then a Copilot CLI found older at
     // Check than at the scan: each falls back before Copilot CLI starts, its head says Can’t check here, its card why.
-    const copilotConfigPath = `${copilotDir}/config.json`, rpcBeforeScope = copilotRpc().length;
+    const rpcBeforeScope = copilotRpc().length;
     write(copilotConfigPath, JSON.stringify({ installedPlugins: [{ name: 'tracker', marketplace: 'e2e' }] }));
     await a.click('#signin-check-copilot-cli');
     await until(async () => (await head('copilot-cli')) === 'Copilot CLI\nCan’t check here', 'Copilot CLI plugin fallback');
-    same('a plugin that brings MCP servers: Can’t check here, its card says why and nothing about Refresh',
+    same('an unreadable or unaccounted Copilot plugin: Can’t check here, its card says why and how to retry',
       [await card('signin-session-copilot-cli', 'copilot-plugin-card'), copilotRpc().length - rpcBeforeScope],
-      ['A Copilot CLI plugin brings its own MCP servers, or one couldn’t be read, so Central Knot can’t check or sign in here. After removing or fixing the plugin, Refresh, then Check again. Sign in inside a session with /mcp auth <name>. — means the tool has the server; Local means a local server; blank means it doesn’t.', 0]);
+      ['A Copilot CLI plugin or its MCP definitions couldn’t be read or accounted for, so Central Knot can’t check or sign in here. After fixing or removing the plugin, Refresh, then Check again. Sign in inside a session with /mcp auth <name>. — means the tool has the server; Local means a local server; blank means it doesn’t.', 0]);
     await copilotPictures('cant-check-plugin', 'signin-session-copilot-cli');
     rmSync(join(home, copilotConfigPath), { force: true });
     await a.click('#header-refresh');

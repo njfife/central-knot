@@ -210,14 +210,27 @@ export function launchProblem(server: NeutralServer): string | undefined {
   return undefined;
 }
 
-/** The host resolves its own plugin variables. Check only known launch shapes inside an installed plugin. */
-export function pluginLaunchProblem(tool: HarnessId, name: string, entry: string): string | undefined {
+/** Whether a parsed MCP entry is a valid remote HTTP/SSE server (non-empty URL, no local command, no raw parsing problem). */
+export const isRemoteEntry = (entry: Pick<McpEntry, 'server' | 'rawProblem'>): boolean =>
+  !entry.rawProblem && (entry.server.transport === 'http' || entry.server.transport === 'sse')
+  && !!entry.server.url?.trim() && !entry.server.command;
+
+/** The host resolves its own plugin variables. Reads remote-URL eligibility and known launch problems for an installed plugin entry. */
+export function pluginMcpFacts(tool: HarnessId, name: string, entry: string): { remoteUrl?: boolean; launchProblem?: string } {
   const raw = record(JSON.parse(entry));
-  if (!raw) return 'The server entry must be a JSON object.';
-  if (typeof raw.type === 'string' && !JSON_TRANSPORTS.has(raw.type)) return undefined;
+  if (!raw) return { launchProblem: 'The server entry must be a JSON object.' };
+  if (typeof raw.type === 'string' && !JSON_TRANSPORTS.has(raw.type)) return {};
   const parsed = fromJson(name, tool, '', raw);
-  return parsed.rawProblem ?? missingLaunchTarget(parsed.server);
+  const problem = parsed.rawProblem ?? missingLaunchTarget(parsed.server);
+  return {
+    ...(parsed.server.transport !== 'stdio' ? { remoteUrl: isRemoteEntry(parsed) } : {}),
+    ...(problem ? { launchProblem: problem } : {}),
+  };
 }
+
+/** The host resolves its own plugin variables. Check only known launch shapes inside an installed plugin. */
+export const pluginLaunchProblem = (tool: HarnessId, name: string, entry: string): string | undefined =>
+  pluginMcpFacts(tool, name, entry).launchProblem;
 
 function missingLaunchTarget(server: NeutralServer): string | undefined {
   if (server.transport === 'stdio') {

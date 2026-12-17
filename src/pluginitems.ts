@@ -6,7 +6,7 @@ import { readFile, readdir, realpath, stat } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { installedContents, readHooks } from './catalogdetail.ts';
-import { pluginLaunchProblem } from './mcp.ts';
+import { pluginMcpFacts } from './mcp.ts';
 import { openCodeSettings } from './harnesses.ts';
 import { readJsonc, readTomlTables } from './textedit.ts';
 import { nameOfFile, record, text } from './values.ts';
@@ -32,10 +32,10 @@ export async function readPluginItems(context: PluginContext, tools: HarnessId[]
   const { record } = await readPluginRecord(context.home);
   const perTool = await Promise.all(tools.filter(takesPlugins).map(async tool => {
     const [plugins, markets] = await Promise.all([installedCopies(read, tool).catch(() => []), registeredMarketplaces(read, tool).catch(() => [])]);
-    return Promise.all(plugins.map(async ({ plugin, marketplace, state, off, contents, serversOff, agentsOff, serversHeld, partSwitchesHeld }): Promise<InstalledPlugin> => {
+    return Promise.all(plugins.map(async ({ plugin, marketplace, state, off, mcpOff, mcpFlagDisagrees, contents, serversOff, agentsOff, serversHeld, partSwitchesHeld }): Promise<InstalledPlugin> => {
       const source = markets.find(market => market.name === marketplace)?.source;
       const kept = keptOff(source ? entryOf(record, source, plugin) : undefined, tool, off);
-      const base: InstalledPlugin = { tool, plugin, marketName: marketplace, ...(off ? { off } : {}), ...(kept ? { keptOff: true as const } : {}), items: [], listed: !!source, ...(source ? { source } : {}) };
+      const base: InstalledPlugin = { tool, plugin, marketName: marketplace, ...(off ? { off } : {}), ...(mcpOff ? { mcpOff } : {}), ...(mcpFlagDisagrees ? { mcpFlagDisagrees } : {}), ...(kept ? { keptOff: true as const } : {}), items: [], listed: !!source, ...(source ? { source } : {}) };
       if (state.state !== 'installed' || !contents) return { ...base, problem: state.state === 'not-known' ? state.reason : UNREADABLE, problemKind: state.state === 'not-known' && !state.unreadable ? 'missing' : 'unreadable' };
       // `path`: the skill's folder ('.' for the plugin's root) or the agent's file, as each copy has it (catalogdetail.ts skillsIn).
       const file = (kind: 'skill' | 'agent') => (part: NamedPart): PluginItem => ({ kind, name: part.name, description: part.description,
@@ -47,9 +47,11 @@ export async function readPluginItems(context: PluginContext, tools: HarnessId[]
       const items: PluginItem[] = [
         ...skills,
         ...contents.mcpServers.map(server => {
-          const issue = server.entry !== undefined && pluginLaunchProblem(tool, server.name, server.entry);
+          const facts = server.entry !== undefined ? pluginMcpFacts(tool, server.name, server.entry) : undefined;
           return { kind: 'mcp' as const, name: server.name, description: '', runs: server.runs,
-            ...(server.transport ? { transport: server.transport } : {}), ...(issue ? { launchProblem: issue } : {}),
+            ...(server.transport ? { transport: server.transport } : {}),
+            ...(facts?.remoteUrl !== undefined ? { remoteUrl: facts.remoteUrl } : {}),
+            ...(facts?.launchProblem ? { launchProblem: facts.launchProblem } : {}),
             ...(server.entry !== undefined ? { hash: sha256(server.entry) } : {}) };
         }),
         ...(loadsKind(tool, 'agent') ? contents.agents.map(file('agent')) : []),

@@ -18,6 +18,8 @@ import { reportedAt, answerFor, applyCopilotFallback, askedNow, callbackPort, ca
 import { harnessIds } from '../src/harnesses.ts';
 import { timeOrDay } from '../src/model.ts';
 import { checkLimit, checkSignin, signinRefusal, startSignin, stopChecks, stopCopilotCheck, stopSignin, type SigninAsk, type SigninNow } from '../src/mcpsigninrun.ts';
+import { readPluginItems } from '../src/pluginitems.ts';
+import { serversView } from '../src/servers.ts';
 import type { HarnessId, HomeMode, HomeView, InstalledPlugin, LibraryFacts, SigninAnswer, SigninEnd } from '../src/types.ts';
 import { standIn } from './standin.ts';
 
@@ -1098,7 +1100,7 @@ test('Copilot CLI’s card says first why it can’t check here: a fallback’s 
   ], [
     old, unread, unread, old, unread,
     'Central Knot doesn’t support this version of Copilot CLI yet.',
-    'A Copilot CLI plugin brings its own MCP servers, or one couldn’t be read, so Central Knot can’t check or sign in here. After removing or fixing the plugin, Refresh, then Check again.',
+    'A Copilot CLI plugin or its MCP definitions couldn’t be read or accounted for, so Central Knot can’t check or sign in here. After fixing or removing the plugin, Refresh, then Check again.',
     'Couldn’t read Copilot CLI’s settings. Refresh, then Check again.',
     'Copilot CLI stopped before finishing. Refresh, then Check again.',
     'Copilot CLI listed an MCP server Central Knot didn’t expect. Refresh, then Check again.',
@@ -2429,4 +2431,135 @@ test('An ambiguous tool name hides any finished sign-in overlay and preserves on
   run.end = { failed: 'stopped' };
   assert.equal(says().words, 'Ambiguous name');
   assert.equal(says().act, undefined);
+});
+
+test('Copilot CLI plugin HTTP/SSE servers (plugin-only and folded) are checkable, persistable, and sign-in eligible from real disk reads; flag disagreement stays scoped to MCP and hidden collisions mark Ambiguous name', async () => {
+  const base = await realpath(await mkdtemp(join(tmpdir(), 'ck-signin-copilot-plugin-')));
+  try {
+    const homeDir = join(base, 'home');
+    const pluginDir = join(base, 'plugin-demo');
+    await mkdir(join(homeDir, '.copilot'), { recursive: true });
+    await mkdir(join(pluginDir, '.claude-plugin'), { recursive: true });
+    await writeFile(join(pluginDir, '.claude-plugin/plugin.json'), JSON.stringify({ name: 'demo', version: '1.0.0' }));
+    // `atlassian` has omitted type + url (folded onto Claude Code's found row); `events` is plugin-only SSE; `local` is stdio.
+    await writeFile(join(pluginDir, '.mcp.json'), JSON.stringify({
+      mcpServers: {
+        atlassian: { url: 'https://mcp.atlassian.com/v1/mcp', tools: ['*'] },
+        events: { type: 'sse', url: 'https://mcp.atlassian.com/v1/sse' },
+        local: { command: 'node', args: ['srv.js'] },
+      },
+    }));
+    await writeFile(join(homeDir, '.claude.json'), JSON.stringify({
+      mcpServers: { atlassian: { type: 'http', url: 'https://mcp.atlassian.com/v1/mcp' } },
+    }));
+    await writeFile(join(homeDir, '.copilot/config.json'), JSON.stringify({
+      installedPlugins: [{ name: 'demo', marketplace: 'sample', version: '1.0.0', cache_path: pluginDir, enabled: true }],
+    }));
+
+    const readHome = async (): Promise<HomeView> => {
+      const reads = new Map<string, Promise<unknown>>();
+      const tools: HarnessId[] = ['claude-cli', 'copilot-cli'];
+      const [pluginItems, mcp] = await Promise.all([
+        readPluginItems({ home: homeDir, dataDir: join(base, 'data'), binaries: {}, reads }, tools),
+        serversView({ home: homeDir, mode: 'actual', read: async () => [], build: 'test', settingsPath: join(base, 'settings.json'), realHome: homeDir, reads }, tools),
+      ]);
+      return {
+        home: homeDir, mode: 'actual', label: 'This computer’s home', readId: 1, syncOn: true,
+        snapshots: tools.map(harness => ({ harness, probe: { state: 'ok', version: harness === 'copilot-cli' ? '1.0.113' : '2.1.330' } })),
+        sync: { managed: tools, present: tools, leftOut: [], access: { allowed: true }, gate: { state: 'ready' }, caughtUp: [] },
+        skills: { tools, items: [], library: {}, access: { allowed: true }, gate: { state: 'ready' }, problems: [], notices: [], unread: [] },
+        agents: { tools, items: [], library: {}, access: { allowed: true }, gate: { state: 'ready' }, problems: [], notices: [], unread: [] },
+        mcp, pluginItems,
+      } as unknown as HomeView;
+    };
+
+    // 1. Enabled readable plugin: folded `atlassian` and plugin-only `events` are both checkable, named by bare name, and persisted.
+    const h = await readHome();
+    const rows = signinRows(h);
+    const folded = rows.find(r => r.id === 'atlassian')!;
+    const pluginOnly = rows.find(r => r.id === 'demo@sample/events')!;
+    const pluginStdio = rows.find(r => r.id === 'demo@sample/local')!;
+    assert.equal(folded.plugin, undefined, 'atlassian folded onto the own/found row');
+    assert.equal(pluginOnly.plugin, 'demo', 'events stays a plugin-only row');
+    assert.deepEqual([folded.cells['copilot-cli']?.name, cellCheckable('copilot-cli', folded), folded.cells['copilot-cli']?.unhashed], ['atlassian', true, undefined]);
+    assert.deepEqual([pluginOnly.cells['copilot-cli']?.name, cellCheckable('copilot-cli', pluginOnly), pluginOnly.cells['copilot-cli']?.unhashed], ['events', true, undefined]);
+    assert.equal(cellCheckable('copilot-cli', pluginStdio), false);
+    assert.deepEqual(checkedNames(h, 'copilot-cli').sort(), ['atlassian', 'events']);
+    assert.equal(checkLine([pluginOnly], ['copilot-cli'], undefined),
+      'Check contacts remote servers in Copilot CLI; Copilot CLI starts briefly and keeps a small process log and lock.');
+    // Missing target in answer renders Not reported, while connected/needs-sign-in render and persist cleanly.
+    const checks: SigninChecks = {
+      home: homeDir, copilotVersion: '1.0.113',
+      columns: { 'copilot-cli': { at: '2026-12-17T10:00:00Z', version: '1.0.113', asked: askedNow(h, 'copilot-cli'), answer: { servers: { atlassian: { is: 'needs-sign-in' } } } } },
+    };
+    assert.equal(cellSays('copilot-cli', folded, checks.columns['copilot-cli']!.answer, true).words, 'Needs sign-in');
+    assert.equal(cellSays('copilot-cli', pluginOnly, checks.columns['copilot-cli']!.answer, true).words, 'Not reported');
+    assert.equal(syncSaved(checks, h, 'copilot-cli'), true);
+    assert.equal(checks.saved?.length, 2);
+    // Main sign-in refusal allows both folded and plugin-only Copilot plugin servers.
+    const now: SigninNow = {
+      where: { home: homeDir, actual: true, toolsHome: homeDir, searchPath: '', copilotVersion: '1.0.113', platform: 'linux' },
+      writable: true, managed: ['claude-cli', 'copilot-cli'], rows, listensOn: async () => undefined,
+    };
+    assert.equal(signinRefusal({ home: homeDir, tool: 'copilot-cli', row: folded.id, copy: cellKey(folded, folded.cells['copilot-cli']!) }, now, 'linux'), undefined);
+    assert.equal(signinRefusal({ home: homeDir, tool: 'copilot-cli', row: pluginOnly.id, copy: cellKey(pluginOnly, pluginOnly.cells['copilot-cli']!) }, now, 'linux'), undefined);
+
+    // 2. Flag disagreement: settings.json enabledPlugins["demo@sample"] = false while config.json enabled = true.
+    // Whole-plugin `off` stays untouched (scoped to MCP), while MCP cells become Off in Copilot CLI.
+    await writeFile(join(homeDir, '.copilot/settings.json'), JSON.stringify({ enabledPlugins: { 'demo@sample': false } }));
+    const hFlagOff = await readHome();
+    const demoInstall = hFlagOff.pluginItems!.find(p => p.tool === 'copilot-cli' && p.plugin === 'demo')!;
+    assert.equal(demoInstall.off, undefined, 'whole-plugin off stays unchanged outside MCP');
+    assert.equal(demoInstall.mcpOff, true);
+    assert.equal(demoInstall.mcpFlagDisagrees, true);
+    const flagRows = signinRows(hFlagOff);
+    assert.deepEqual(checkedNames(hFlagOff, 'copilot-cli'), []);
+    assert.deepEqual(askedNow(hFlagOff, 'copilot-cli'), []);
+    assert.equal(cellSays('copilot-cli', flagRows.find(r => r.id === 'atlassian')!, undefined, true).words, 'Off in Copilot CLI');
+    assert.equal(cellSays('copilot-cli', flagRows.find(r => r.id === 'demo@sample/events')!, undefined, true).words, 'Off in Copilot CLI');
+
+    // 3. Hidden collision: direct entry + folded enabled plugin copy (via fromSource link) AND direct entry + flag-disagreeing plugin.
+    await writeFile(join(homeDir, '.copilot/mcp-config.json'), JSON.stringify({
+      mcpServers: { atlassian: { type: 'http', url: 'https://direct.atlassian.test/mcp' }, brokenDirect: null },
+    }));
+    await writeFile(join(pluginDir, '.mcp.json'), JSON.stringify({
+      mcpServers: {
+        atlassian: { url: 'https://mcp.atlassian.com/v1/mcp' },
+        brokenDirect: { type: 'http', url: 'https://plugin.broken.test/mcp' },
+        events: { type: 'sse', url: 'https://mcp.atlassian.com/v1/sse' },
+      },
+    }));
+    // With flag disagreement still active, direct `atlassian` collides with disagreeing plugin `demo@sample` -> Ambiguous name.
+    const hDisagreeCollide = await readHome();
+    const rowDisagreeDirect = signinRows(hDisagreeCollide).find(r => r.id === 'atlassian')!;
+    assert.equal(rowDisagreeDirect.cells['copilot-cli']?.ambiguous, true, 'flag-disagreeing plugin collides conservatively with direct copy');
+    assert.equal(cellCheckable('copilot-cli', rowDisagreeDirect), false);
+
+    // Re-enable cleanly in settings.json: direct + enabled plugin `atlassian` AND unseen-direct `brokenDirect` + plugin `brokenDirect` are both Ambiguous name, while `events` stays checkable.
+    await writeFile(join(homeDir, '.copilot/settings.json'), JSON.stringify({}));
+    const hCollide = await readHome();
+    // Simulate a linked Library row where `demo@sample/atlassian` folds underneath direct `atlassian`.
+    const linkedHome: HomeView = {
+      ...hCollide,
+      mcp: {
+        ...hCollide.mcp,
+        items: hCollide.mcp.items.map(item => (item.key === 'atlassian'
+          ? { ...item, fromSource: { id: 'src-1', link: 'plugin:demo@sample', label: 'demo' } } : item)),
+      },
+    };
+    const colRows = signinRows(linkedHome);
+    assert.equal(colRows.some(r => r.id === 'demo@sample/atlassian'), false, 'plugin copy folded under linked direct row');
+    assert.equal(colRows.find(r => r.id === 'atlassian')!.cells['copilot-cli']?.ambiguous, true, 'hidden folded direct+plugin collision caught');
+    assert.equal(colRows.find(r => r.id === 'demo@sample/brokenDirect')!.cells['copilot-cli']?.ambiguous, true, 'unseen direct+plugin collision caught');
+    assert.deepEqual(checkedNames(linkedHome, 'copilot-cli'), ['events']);
+
+    // Cleanly disabled plugin (config enabled=false, no settings conflict) does NOT collide with direct `atlassian`.
+    await writeFile(join(homeDir, '.copilot/config.json'), JSON.stringify({
+      installedPlugins: [{ name: 'demo', marketplace: 'sample', version: '1.0.0', cache_path: pluginDir, enabled: false }],
+    }));
+    const hCleanOff = await readHome();
+    const cleanRows = signinRows(hCleanOff);
+    assert.equal(cleanRows.find(r => r.id === 'atlassian')!.cells['copilot-cli']?.ambiguous, undefined);
+    assert.deepEqual(checkedNames(hCleanOff, 'copilot-cli'), ['atlassian']);
+  } finally { await rm(base, { recursive: true, force: true }); }
 });
