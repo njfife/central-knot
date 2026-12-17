@@ -33,7 +33,7 @@ const VERSION = /\b\d+\.\d+\.\d+(?:[-+][\w.-]+)?\b/;
 const versions = new Map<string, { file: string; answer: ProbeResult }>();
 export const forgetVersions = () => versions.clear();
 
-export async function probeVersion(binary: string, timeoutMs = 1500, platform: string = process.platform): Promise<ProbeResult> {
+export async function probeVersion(binary: string, timeoutMs = 1500, platform: string = process.platform, searchPath?: string): Promise<ProbeResult> {
   if (platform === 'win32' && !(await runnable(binary, platform))) return { state: 'missing', detail: 'Executable unavailable.' };
   try {
     await access(binary, constants.X_OK);
@@ -43,18 +43,18 @@ export async function probeVersion(binary: string, timeoutMs = 1500, platform: s
   const file = await stat(binary).then(({ ino, size, mtimeMs }) => `${ino} ${size} ${mtimeMs}`, () => undefined);
   const known = versions.get(binary);
   if (file && known?.file === file) return known.answer;
-  const answer = await askVersion(binary, timeoutMs);
+  const answer = await askVersion(binary, timeoutMs, searchPath);
   if (file && answer.state === 'ok') versions.set(binary, { file, answer });
   return answer;
 }
 
 /** The binary's own --version, run outside the home with its own folder first on PATH, within `timeoutMs`. */
-function askVersion(binary: string, timeoutMs: number): Promise<ProbeResult> {
+function askVersion(binary: string, timeoutMs: number, searchPath?: string): Promise<ProbeResult> {
   return new Promise(resolveResult => {
     try {
       const launch = launchCommand(binary, ['--version']);
       execFile(launch.file, launch.args, {
-        cwd: tmpdir(), env: { ...process.env, PATH: pathBeside(binary) }, timeout: timeoutMs, killSignal: 'SIGKILL', maxBuffer: 16 * 1024,
+        cwd: tmpdir(), env: { ...process.env, PATH: pathBeside(binary, searchPath) }, timeout: timeoutMs, killSignal: 'SIGKILL', maxBuffer: 16 * 1024,
         windowsHide: true, encoding: 'utf8', ...launch.options,
       }, (error, stdout) => {
         if (error) {
@@ -281,6 +281,8 @@ export async function discover(options: {
   harness?: HarnessId;
   configOverride?: string;
   binaries?: string[];
+  /** The PATH used to find the binaries, for their interpreters. */
+  searchPath?: string;
   /** Where the tool's desktop app may be; looked for with the probes. */
   apps?: AppCandidate[];
   runProbes?: boolean;
@@ -316,7 +318,7 @@ export async function discover(options: {
   if (options.runProbes) {
     snapshot.probe = { state: 'missing', detail: `No ${definition.binary} executable in the bounded candidate list.` };
     for (const binary of options.binaries ?? []) {
-      const probe = await probeVersion(binary, options.timeoutMs, options.platform);
+      const probe = await probeVersion(binary, options.timeoutMs, options.platform, options.searchPath);
       if (probe.state === 'missing') continue;
       snapshot.probe = probe;
       snapshot.detection = probe.state === 'restricted' ? snapshot.detection : probe.state === 'ok' ? 'Installed' : 'Version unknown';

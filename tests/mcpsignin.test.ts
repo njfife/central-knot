@@ -807,6 +807,32 @@ const portTaken = (port: number) => new Promise<boolean>(done => { const probe =
 /** Whether `pid` still runs and `port` is still held, once each has had its moment to go (a killed process ends a moment after its kill). */
 const left = async (pid: number, port: number) => { await until(async () => !isRunning(pid) && !(await portTaken(port))); return [isRunning(pid), await portTaken(port)]; };
 
+test('Pi uses Node from the resolved login PATH for checks in either home and for sign-in', { skip: process.platform === 'win32', timeout: 15_000 }, async () => {
+  const sandbox = await standIns(), original = process.env.PATH;
+  try {
+    const runtime = join(sandbox.base, 'node bin'), pi = join(sandbox.tools, '.local/bin/pi');
+    await mkdir(runtime);
+    await symlink(process.execPath, join(runtime, 'node'));
+    // A real Node in a fallback folder on the test machine must not hide a dropped login PATH.
+    await writeFile(pi, `#!/usr/bin/env node
+if (!process.env.PATH.split(':').includes(${JSON.stringify(runtime)})) throw Error('Missing login folder');
+if (process.argv[3] === 'list') console.log(JSON.stringify({ servers: [{ name: 'massive', state: 'needs-auth' }] }));
+else if (process.argv[3] === 'login') console.log('Signed in to MCP server "massive".');
+`, { mode: 0o755 });
+    process.env.PATH = join(sandbox.base, 'gui');
+    const where = { ...sandbox.where(), searchPath: async () => runtime, platform: 'linux' };
+    for (const actual of [true, false]) {
+      const answer = await checkSignin({ ...where, actual }, 'pi-cli', ['massive']);
+      assert.deepEqual(answer, { servers: { massive: { is: 'needs-sign-in' } } });
+    }
+    const row = server('massive'), now = nowIn(sandbox, [row], 'pi-cli');
+    assert.deepEqual(await startSignin(askFor(sandbox, row, 'pi-cli'), async () => ({ ...await now(), where })), { signedIn: true });
+  } finally {
+    if (original === undefined) delete process.env.PATH; else process.env.PATH = original;
+    await sandbox.done();
+  }
+});
+
 test('Sign in runs the tool’s own `mcp login`, the server’s name one literal argument after `--`, from an empty folder, and nothing else; exit 0 is Signed in', { skip: noSignInHere, timeout: 15_000 }, async () => {
   const sandbox = await standIns();
   try {

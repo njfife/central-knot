@@ -174,6 +174,7 @@ async function read(): Promise<Snapshot[]> {
   const path = mode === 'actual' ? await searchPath() : '';
   return Promise.all(harnessIds.map(id => discover({
     home, mode, harness: id, configOverride: overrideFor(id),
+    searchPath: path,
     binaries: mode === 'actual' ? executableCandidates(home, path, harnesses[id].binary) : [],
     apps: mode === 'actual' ? appCandidates(home, harnesses[id].binary) : [],
     runProbes: mode === 'actual',

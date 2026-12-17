@@ -40,8 +40,8 @@ export interface CheckWhere { home: string; actual: boolean; toolsHome: string; 
  * need the person's own settings to fetch.
  */
 const KEPT = ['TMPDIR', 'LANG', 'LC_ALL', 'LC_CTYPE', 'TERM'];
-const ownEnv = (home: string, binary: string): NodeJS.ProcessEnv =>
-  ({ ...Object.fromEntries(KEPT.flatMap(name => (process.env[name] === undefined ? [] : [[name, process.env[name]]]))), HOME: home, PATH: pathBeside(binary),
+const ownEnv = (home: string, path: string): NodeJS.ProcessEnv =>
+  ({ ...Object.fromEntries(KEPT.flatMap(name => (process.env[name] === undefined ? [] : [[name, process.env[name]]]))), HOME: home, PATH: path,
     ...homeVariables(home) });
 
 /** The checks under way, each with its stop and its end (the folder removed); and whether Quit has begun, after which none starts. */
@@ -146,7 +146,7 @@ async function runCopilotCheck(where: CheckWhere, names: string[], limitMs: numb
   if (signal.aborted) return undefined;
   if (!binary) return { failed: 'missing' };
   if (leftMs() <= 0) return { failed: 'timeout' };
-  const env = ownEnv(where.home, binary), probed = await probeCopilotVersion(binary, env, leftMs, signal);
+  const env = ownEnv(where.home, pathBeside(binary, path)), probed = await probeCopilotVersion(binary, env, leftMs, signal);
   if (probed === 'aborted') return undefined;
   if (!('version' in probed) || 'fallback' in probed) return probed;
   if (leftMs() <= 0) return { failed: 'timeout' };
@@ -182,7 +182,7 @@ async function runCheck(where: CheckWhere, tool: HarnessId, args: string[], name
   const binary = await findCli(tool, where.toolsHome, path);
   if (signal.aborted) return undefined;
   if (!binary) return { failed: 'missing' };
-  const result = await runIn(where, binary, args, { timeoutMs: limitMs, signal }, `sign-in check in ${toolNames[tool]}`, log);
+  const result = await runIn(where, binary, pathBeside(binary, path), args, { timeoutMs: limitMs, signal }, `sign-in check in ${toolNames[tool]}`, log);
   if (!result) return undefined;
   return result.code === 'timeout' || result.code === 'missing' ? { failed: result.code } : readAnswer(tool, result.stdout.toString('utf8'), result.output, names);
 }
@@ -191,10 +191,11 @@ async function runCheck(where: CheckWhere, tool: HarnessId, args: string[], name
  * `binary` run with `args` for `where`'s home, from an empty folder made for it and removed after, in a process group of its own;
  * undefined where it was stopped while the folder was made, and so never started. `what` names it in the app's log.
  */
-async function runIn(where: CheckWhere, binary: string, args: string[], options: { timeoutMs: number; signal: AbortSignal; graceMs?: number; drainMs?: number; input?: string; inOrder?: boolean; env?: NodeJS.ProcessEnv; terminal?: boolean },
+async function runIn(where: CheckWhere, binary: string, path: string, args: string[],
+  options: { timeoutMs: number; signal: AbortSignal; graceMs?: number; drainMs?: number; input?: string; inOrder?: boolean; env?: NodeJS.ProcessEnv; terminal?: boolean },
   what: string, log?: (line: string) => void) {
   const folder = await mkdtemp(join(tmpdir(), 'ck-mcp-signin-'));
-  const env = { ...(where.actual ? { ...process.env, HOME: where.home, PATH: pathBeside(binary) } : ownEnv(where.home, binary)), ...options.env };
+  const env = { ...(where.actual ? { ...process.env, HOME: where.home, PATH: path } : ownEnv(where.home, path)), ...options.env };
   let leftRunning: boolean | undefined;
   try {
     // Quit came while the folder was made: the tool is not started.
@@ -296,13 +297,12 @@ const portAnswers = (port: number, signal: AbortSignal) => new Promise<boolean>(
 async function runCopilotSignin(
   ask: SigninAsk,
   now: () => Promise<SigninNow>,
-  first: SigninNow,
+  env: NodeJS.ProcessEnv,
   binary: string,
   leftMs: () => number,
   signal: AbortSignal,
   log?: (line: string) => void,
 ): Promise<SigninEnd> {
-  const env = ownEnv(first.where.home, binary);
   const probed = await probeCopilotVersion(binary, env, leftMs, signal);
   if (probed === 'aborted') return { failed: 'stopped' };
   if (!('version' in probed) || 'fallback' in probed) return probed;
@@ -335,7 +335,8 @@ async function runSignin(ask: SigninAsk, now: () => Promise<SigninNow>, limitMs:
   const binary = await findCli(ask.tool, first.where.toolsHome, search);
   if (signal.aborted) return { failed: 'stopped' };
   if (!binary) return { failed: 'missing' };
-  if (copilot) return leftMs() <= 0 ? { failed: 'timeout' } : runCopilotSignin(ask, now, first, binary, leftMs, signal, log);
+  const path = pathBeside(binary, search);
+  if (copilot) return leftMs() <= 0 ? { failed: 'timeout' } : runCopilotSignin(ask, now, ownEnv(first.where.home, path), binary, leftMs, signal, log);
   const last = await now(), changed = signinRefusal(ask, last);
   if (changed) return { notStarted: changed };
   if (signal.aborted) return { failed: 'stopped' };
@@ -347,11 +348,11 @@ async function runSignin(ask: SigninAsk, now: () => Promise<SigninNow>, limitMs:
   // with its exit code and ends it when asked to end; a stop ends what is left in that terminal's session too (plugins.ts
   // RunOptions terminal). `script -c` hands the line to $SHELL, so /bin/sh, whatever his own; the PATH stays Claude Code's.
   // Looked for where that PATH finds it; with none, nothing is started (Stop meanwhile: Stopped).
-  const args = signInArgs(ask.tool, name)!, path = pathBeside(binary), script = ask.tool === 'claude-cli' ? runnable('script', path) : undefined;
+  const args = signInArgs(ask.tool, name)!, script = ask.tool === 'claude-cli' ? runnable('script', path) : undefined;
   if (ask.tool === 'claude-cli' && !script) return signal.aborted ? { failed: 'stopped' } : { notStarted: 'No script command here' };
-  const [command, given, env] = script ? [script, ['-qfec', shellLine(binary, args), '/dev/null'], { PATH: path, SHELL: '/bin/sh' }]
+  const [command, given, env] = script ? [script, ['-qfec', shellLine(binary, args), '/dev/null'], { SHELL: '/bin/sh' }]
     : [binary, args, ask.tool === 'codex-cli' ? browserApart(path) : undefined];
-  const result = signal.aborted ? undefined : await runIn(last.where, command, given,
+  const result = signal.aborted ? undefined : await runIn(last.where, command, path, given,
     { timeoutMs: limitMs, signal, graceMs: STOP_GRACE_MS, drainMs: DRAIN_MS, input: '', inOrder: true, env, terminal: !!script }, `sign-in in ${toolNames[ask.tool]}`, log);
   // A stopped run reads Stopped whatever its exit code (script's is 0 after it ends Claude Code), as a run with a drainMs is
   // stopped by its reason (plugins.ts run).

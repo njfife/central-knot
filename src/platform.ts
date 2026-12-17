@@ -7,11 +7,19 @@ import { setTimeout as wait } from 'node:timers/promises';
 import { userInfo } from 'node:os';
 import { delimiter, dirname, isAbsolute, join, posix, sep, win32 } from 'node:path';
 
+const localBins = ['/opt/homebrew/bin', '/usr/local/bin'];
+
 /**
- * PATH for running a CLI: its own folder first. An app opened from Finder or a launcher gets a short PATH, and a CLI that
- * is a script (Codex and Copilot CLI from npm run on Node) finds its interpreter beside itself.
+ * CLI scripts may find their interpreter beside them (npm) or elsewhere (Pi with Homebrew Node). Keep the CLI first
+ * and the app's PATH next. For launches with a resolved search path, also give them the login shell's absolute folders
+ * and the usual local installs in case the shell didn't answer.
  */
-export const pathBeside = (binary: string) => [dirname(binary), process.env.PATH].filter(Boolean).join(delimiter);
+export function pathBeside(binary: string, searched?: string): string {
+  const beside = [dirname(binary), process.env.PATH].filter(Boolean).join(delimiter);
+  if (searched === undefined || process.platform === 'win32') return beside;
+  const folders = [...beside.split(delimiter), ...searched.split(delimiter).filter(isAbsolute), ...localBins];
+  return [...new Set(folders)].join(delimiter);
+}
 
 /**
  * Tools an end-to-end run looks for only inside its throwaway home (CK_TEST_HOME_ONLY: their binaries' names, with commas):
@@ -80,7 +88,7 @@ export function executableCandidates(home: string, searchPath: string, binary = 
     const candidates = names.flatMap(name => dirs.slice(0, WINDOWS_SEARCHED).flatMap(dir => exts.map(ext => joinPath(dir, `${name}${ext}`))));
     return homeOnly(binary, env) ? candidates.filter(candidate => underHome(candidate, home, platform)) : candidates;
   }
-  const fixed = [join(home, '.local/bin'), '/opt/homebrew/bin', '/usr/local/bin', '/usr/bin'];
+  const fixed = [join(home, '.local/bin'), ...localBins, '/usr/bin'];
   const directories = [...fixed, ...searchPath.split(':').filter(isAbsolute)];
   const candidates = [...new Set(directories)].slice(0, SEARCHED).map(directory => join(directory, binary));
   // Pi installs itself under its own folder (CD §3): a config folder alone does not mean a CLI.
