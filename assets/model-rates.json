@@ -1,7 +1,7 @@
 {
   "format": 1,
   "date": "2026-12-14",
-  "built": "2026-12-16",
+  "built": "2026-12-17",
   "source": {
     "name": "pydantic/genai-prices",
     "url": "https://raw.githubusercontent.com/pydantic/genai-prices/555477bbe2a59fae337d742407d5971dcbca8df7/prices/new_data/v2/data_slim.json",
