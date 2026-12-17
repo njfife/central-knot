@@ -38976,12 +38976,23 @@ async function tabWholeTurnFlow() {
 
   // On Codex's Skills tab, release-notes opened: Claude Code's line offers Take apart, Turn off plugin… and Uninstall….
   await harness('codex-cli', 'release-notes');
-  await until(async () => a.exists(await line('claude-cli', 'line-all')));
+  let claudeLine;
+  const waitClaudeLine = () => until(async () => {
+    claudeLine = await a.run(`(() => {
+      const sw = document.querySelector('#line-skills-release-notes-claude-cli');
+      const all = document.querySelector('#line-all-skills-release-notes-claude-cli');
+      const un = document.querySelector('#uninstall-skills-release-notes-claude-cli');
+      const ready = !!document.querySelector('#add-all-skills-release-notes:enabled')
+        && !document.querySelector('.details .plugin-skill')?.textContent?.includes('Reading source…');
+      return { role: sw?.getAttribute('role') ?? null, all: all?.textContent ?? null, uninstall: !!un, ready };
+    })()`);
+    return claudeLine.ready && claudeLine.role === 'switch' && !!claudeLine.all;
+  });
+  if (shots) await waitClaudeLine();
   await pictures('codex-tab-claude-line', '.details .details-tools');
+  await waitClaudeLine();
   same('on Codex’s tab Claude Code’s line offers the Take apart switch, Turn off plugin… and Uninstall…',
-    [await a.run(`document.querySelector(${JSON.stringify(await line('claude-cli', 'line-skills'))})?.getAttribute('role')`),
-      await a.text(await line('claude-cli', 'line-all')),
-      !!(await a.exists(await line('claude-cli', 'uninstall')))],
+    [claudeLine.role, claudeLine.all, claudeLine.uninstall],
     ['switch', 'Turn off plugin…', true]);
   let step = await act('Codex’s tab: Claude Code’s plugin turned off after review', await line('claude-cli', 'line-all'), () => enabledInClaude() === false);
   await checkKeptOffSkill(a, await line('claude-cli', 'line-all'));
@@ -39170,10 +39181,16 @@ async function tabWholeTurnFlow() {
   await a.click('#nav-harnesses');
   await a.click('#harness-claude-cli');
   await a.click('#harness-tab-skills');
-  const kitOpen = byId(rowPart('open', 'skills', 'agent-kit@ck-test-market/audit-notes'));
+  const kitKey = 'agent-kit@ck-test-market/audit-notes';
+  const kitOpen = byId(rowPart('open', 'skills', kitKey));
   await until(() => a.exists(kitOpen));
   if (!(await a.run(`document.querySelector(${JSON.stringify(kitOpen)})?.closest('.ov-row')?.classList.contains('open') ?? false`))) await a.click(kitOpen);
-  await until(() => a.exists('.details .details-tool'));
+  const kitSwitch = `${byId(rowPart('line', 'skills', kitKey, 'claude-cli'))}[role="switch"]`;
+  const kitAddAll = `${byId(rowPart('add-all', 'skills', kitKey))}:enabled`;
+  const kitReady = () => a.run(`!!document.querySelector(${JSON.stringify(kitSwitch)}) && !!document.querySelector(${JSON.stringify(kitAddAll)})
+    && !document.querySelector('.details .plugin-skill')?.textContent?.includes('Reading source…')`);
+  await until(kitReady);
+  check('Claude Code’s tab has read agent-kit before reviewing its items for Pi', await kitReady(), await a.text('.details-tools'));
   const putKinds = await line('pi-cli', 'line-all'), piOwn = readNow(join(home, '.pi/agent/skills/audit-notes/SKILL.md'));
   await a.click(putKinds);
   const ownReview = await a.text('.skill-review');
@@ -39182,6 +39199,7 @@ async function tabWholeTurnFlow() {
       await a.exists('.skill-review [id^="scope-only-"]'), await a.exists('.skill-review [id^="scope-cancel-"]:focus'),
       readNow(join(home, '.pi/agent/skills/audit-notes/SKILL.md'))], ['Add more…', '', true, false, true, piOwn]);
   await a.press('Escape');
+  await until(kitReady);
   step = await act('Claude Code’s tab: Pi’s Put all items here', putKinds, before => !!changedPaths(before, snap())['pi-cli']);
   const kindsSaid = await result('pi-cli', 'audit-notes');
   console.log(`sweep · Put its <kinds> here on a plugin’s own row: its line says ${kindsSaid}, the header says ${await header()}`);
@@ -39442,7 +39460,7 @@ function tabSweep(a, home, market, data) {
     const open = `[id^="open-skills-"][id$="${name}"]`;
     await until(() => a.exists(open));
     if (!(await a.run(`document.querySelector(${JSON.stringify(open)})?.closest('.ov-row')?.classList.contains('open') ?? false`))) await a.click(open);
-    await until(() => a.exists('.details .details-tool'));
+    await until(() => a.run(`!!document.querySelector('.details .details-tool') && !document.querySelector('.details .plugin-skill')?.textContent?.includes('Reading source…')`));
   };
   const lineOf = tool => `[...document.querySelectorAll('.details .details-tool')].find(el => el.querySelector('.details-tool-label strong')?.textContent === ${JSON.stringify(toolName(tool))})`;
   /** The selector of the first control on `tool`'s line whose id starts with `start` (and ends with `end`). */
@@ -44917,11 +44935,17 @@ async function takeApartFlow() {
     [true, true, false]);
   // Review and turn off Claude Code first. Switching the standalone copy off now affects only Pi.
   const changeWhole = byId(rowPart('line-all', 'skills', 'changelog-check', 'claude-cli'));
+  const changeAddAll = `${byId(rowPart('add-all', 'skills', 'changelog-check'))}:enabled`;
+  await until(() => a.run(`!!document.querySelector(${JSON.stringify(`${changeWhole}:not([disabled])`)})
+    && !!document.querySelector(${JSON.stringify(changeAddAll)})
+    && !document.querySelector('#supplier-skills-changelog-check')?.textContent?.includes('Reading source…')`));
   await confirmSkillScope(a, changeWhole);
   await idle();
   await a.click(byId(rowPart('switch', 'skills', 'changelog-check')));
   await until(() => !existsSync(join(home, '.pi/agent/skills/changelog-check/SKILL.md')));
   await idle();
+  await until(() => a.run(`!!document.querySelector(${JSON.stringify(`${changeWhole}:not([disabled])`)})
+    && !document.querySelector('#supplier-skills-changelog-check')?.textContent?.includes('Reading source…')`));
   await confirmSkillScope(a, changeWhole);
   await idle();
   // Move changelog-check under Off (unpinning it from On), then expand at 860×560 and verify both tags + unclipped name + zero CUT_OFF.
