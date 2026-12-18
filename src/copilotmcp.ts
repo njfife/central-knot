@@ -1,4 +1,5 @@
 // Copilot CLI headless JSON-RPC 2.0 client, effective disabled-set isolation, and main-side Check & OAuth Sign in.
+// Headless sessions omit plugin servers. Pass only the requested, unambiguous remote definitions to session.create.
 // Wired into mcpsigninrun.ts, main.ts and mcpsigninpage.ts for this computer's home on macOS and Linux (mcpsignin.ts canCheckSignin,
 // offersSignin). Contract: the session form each protocol takes (SESSION_FORMS; any other protocol falls back before session.create),
 // and every session id session.create gives deleted, counted deleted only on a reply that says so (withCopilotSession).
@@ -354,7 +355,6 @@ async function readPluginMcpScope(
 
   const configEntries: { id?: string; cachePath: string }[] = [];
   const configIds = new Set<string>();
-  const configFlags = new Map<string, { hasTrue: boolean; hasFalse: boolean }>();
   const configRaw = await readFile(join(root, 'config.json'), 'utf8').catch(e => (errorCode(e) === 'ENOENT' ? null : undefined));
   if (configRaw === undefined) return { fallback: true, reason: 'unreadable-config' };
   if (configRaw !== null) {
@@ -368,12 +368,7 @@ async function readPluginMcpScope(
         if (entry.enabled !== undefined && typeof entry.enabled !== 'boolean') return { fallback: true, reason: 'plugin-mcp' };
         const name = text(entry.name), marketplace = text(entry.marketplace);
         const id = name && marketplace ? `${name}@${marketplace}` : undefined;
-        if (id) {
-          configIds.add(id);
-          const flags = configFlags.get(id) ?? { hasTrue: false, hasFalse: false };
-          if (entry.enabled === false) flags.hasFalse = true; else flags.hasTrue = true;
-          configFlags.set(id, flags);
-        }
+        if (id) configIds.add(id);
         configEntries.push({ id, cachePath });
       }
     }
@@ -403,23 +398,14 @@ async function readPluginMcpScope(
     installedIds.add(id);
     if (!copy.state.live) accountedConfig.add(`${id}\0${resolve(copy.state.path)}`);
 
-    const cfg = copy.state.live ? undefined : configFlags.get(id);
-    const hasSettingsFlag = Object.hasOwn(enabledPlugins, id);
-    const settingsFlag = hasSettingsFlag ? enabledPlugins[id] : undefined;
-    if (hasSettingsFlag && typeof settingsFlag !== 'boolean') return { fallback: true, reason: 'plugin-mcp' };
-    const flagDisagrees = !!cfg && ((cfg.hasTrue && cfg.hasFalse)
-      || (settingsFlag === false && cfg.hasTrue)
-      || (settingsFlag === true && cfg.hasFalse));
-    const pluginOff = copy.off || settingsFlag === false || flagDisagrees;
-
     for (const server of copy.contents.mcpServers) {
       allNames.add(server.name);
-      if (flagDisagrees) {
+      if (copy.mcpFlagDisagrees) {
         collidingNames.add(server.name);
         eligibleDefs.delete(server.name);
         continue;
       }
-      if (pluginOff) continue;
+      if (copy.off || copy.mcpOff) continue;
       if (enabledNames.has(server.name)) {
         collidingNames.add(server.name);
         eligibleDefs.delete(server.name);

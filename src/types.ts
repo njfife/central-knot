@@ -1573,6 +1573,8 @@ export interface LibraryFacts {
   copilotOff?: string;
   /** MCP servers: exact standalone Copilot CLI copy name when Copilot CLI's settings.json is present, valid and does not disable it (historyactions.ts). */
   copilotCleared?: string;
+  /** MCP servers: exact direct server names present in Copilot CLI’s mcp-config.json for this key, including invalid and case-duplicate entries (servers.ts readDisk). */
+  copilotNames?: string[];
   /** MCP servers: the tools whose settings name it in an entry never taken in, so no copy (servers.ts readDisk notTaken): the file panel reads it. */
   namedIn?: HarnessId[];
   /** Why the stored MCP definition cannot be written back to a tool, even by Undo. */

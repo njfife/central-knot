@@ -93,11 +93,11 @@ export async function checkColumns(tools: HarnessId[], whole = false, visit?: nu
     // Some tools list disabled servers too. Remember which were off at check time, excluding names enabled on another row.
     const activeNames = new Set(rows.flatMap(row => {
       const cell = row.cells[tool];
-      return cell && !cell.off && cell.name ? [cell.name] : [];
+      return cell && !cell.off && !cell.pluginDisagrees && cell.name ? [cell.name] : [];
     }));
     const off = rows.flatMap(row => {
       const cell = row.cells[tool];
-      return cell?.off && cell.name && !activeNames.has(cell.name) ? [cell.name] : [];
+      return cell?.off && !cell.pluginDisagrees && cell.name && !activeNames.has(cell.name) ? [cell.name] : [];
     });
     const version = tool === 'copilot-cli' ? snapshotVersion(state.home, 'copilot-cli') : undefined;
     const checking: NonNullable<SigninChecks['checking']> = checks.checking = { tool, asked: askedNow(state.home, tool), ...(version ? { version } : {}) }, began = new Date().toISOString();
@@ -257,7 +257,7 @@ export function connectionLines(home: HomeView, rows: SigninRow[]) {
     const cell = row.cells[tool], id = `${tool}-${row.id}`;
     const says = cellNow(checks, tool, row, offer, checkable, undefined, platform);
     const stopping = says.act?.label === 'Stop';
-    const eligible = !!cell && !cell.off && !cell.ambiguous && !cell.launchProblem && !stopping;
+    const eligible = !!cell && !cell.off && !cell.ambiguous && !cell.pluginDisagrees && !cell.launchProblem && !stopping;
     const session = eligible && (!checkable || !cellCheckable(tool, row));
     const local = session && (cell.transport ?? row.transport) === 'stdio';
     const canAsk = eligible && !session && cell.name !== undefined;

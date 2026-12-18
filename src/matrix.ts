@@ -3988,20 +3988,29 @@ export function serverPlacement(row: ItemRow | PluginRow, choosing: boolean, cho
   const found = !isPluginRow(row) && !item;
   const question = found && isDiffering(row) && choosing
     ? compareChoices(t, row, false, choose, 'connections', { place, marks }) : null;
-  const control = isPluginRow(row) ? pluginRowSwitch(t, row)
+  const flagsDisagree = (part: PluginItemAt) => part.tool === 'copilot-cli' && !!part.install.mcpFlagDisagrees;
+  const control = isPluginRow(row) ? (plugins.some(flagsDisagree) ? null : pluginRowSwitch(t, row))
     : !drawnAsAdd(row) ? itemSwitch(t, row)
     : button({ id: controlId(row, ''), label: isDiffering(row) ? 'Choose copy…' : 'Add to all', size: 'small',
       disabled: queueOff(kindStops('mcp')) || !canAdd(row), name: addLabel(row, item, tools),
       attrs: isDiffering(row) ? { 'aria-expanded': String(choosing) } : endsOnHover(addLabel(row, item, tools), () => switchClicks(row)),
       onclick: () => isDiffering(row) ? choose() : flip(t, row, true) });
   const turnOn = isPluginRow(row) ? !plugins.some(itemOn) : !item?.on;
-  const effects = (found ? [] : plugins).flatMap(part => {
-    if (turnOn === itemOn(part) || cantSwitch(part)) return [];
+  const effects = (found || (isPluginRow(row) && plugins.some(flagsDisagree)) ? [] : plugins).flatMap(part => {
+    if (flagsDisagree(part) || turnOn === itemOn(part) || cantSwitch(part)) return [];
     if (wholeTurn(part)) return [clickWords(part)];
     return part.tool === 'copilot-cli' ? [copilotByName(part.name, turnOn)] : [];
   });
   function perTool(tool: HarnessId) {
     const through = plugins.find(part => part.tool === tool);
+    if (through && flagsDisagree(through)) {
+      const page = pagesOf(through.install.plugin, through.install.marketName, through.install.source);
+      const root = state.home?.snapshots.find(each => each.harness === 'copilot-cli')?.root;
+      return h('div.connection-placement', {},
+        !page && !root ? h('span', {}, 'Plugin settings') : null,
+        page ? button({ id: elId('open-plugin', row, tool), label: 'Open plugin', size: 'small', name: `Open ${through.install.plugin} in ${pageNames.plugins}`, onclick: page.open }) : null,
+        root ? button({ id: elId('open-settings', row, tool), label: 'Show settings', size: 'small', name: 'Show Copilot CLI’s settings folder', attrs: { title: `Show ${shownPath(root)} in the file manager` }, onclick: () => showFile(root) }) : null);
+    }
     if (through) return h('div.connection-placement', {},
       wholeTurn(through) || tool === 'copilot-cli' ? h('span', {}, clickWords(through)) : null, pluginItemSwitch(through, row));
     if (isPluginRow(row)) return null;

@@ -68,6 +68,8 @@ interface ServerDisk extends Disk<McpEntry> {
   namedIn: Map<string, Set<HarnessId>>;
   /** By key, each tool whose settings hold an enabled incomplete entry not taken in (LibraryFacts incomplete). */
   incomplete: Map<string, Set<HarnessId>>;
+  /** By key, every exact direct server name present in Copilot CLI’s mcp-config.json (including invalid and case-duplicate entries). */
+  copilotDirectNames: Map<string, Set<string>>;
   /** The plugin a tool has a server through, if it has one (librarypass.ts Disk.viaPlugin; only the same server: serversThroughPlugins). */
   viaPlugin: ThroughWhichPlugin;
   /** Each tool's own switch file for servers, read once (mcpswitch.ts). */
@@ -81,7 +83,7 @@ type ServerLook = Look<NeutralServer, McpEntry, ServerDisk>;
 /** Reads each managed tool's settings file; `library`: the pass's record, which says what a plugin's server is linked to. */
 async function readDisk(context: ShareContext, managed: HarnessId[], library: KindLibrary): Promise<ServerDisk> {
   const disk: ServerDisk = {
-    byKey: new Map(), unseen: new Map(), locked: new Map(), problems: [], problemPaths: new Map(), unreadPaths: new Map(), shapes: new Map(), unseenNames: new Map(), namedIn: new Map(), incomplete: new Map(), switchedOff: new Map(),
+    byKey: new Map(), unseen: new Map(), locked: new Map(), problems: [], problemPaths: new Map(), unreadPaths: new Map(), shapes: new Map(), unseenNames: new Map(), namedIn: new Map(), incomplete: new Map(), copilotDirectNames: new Map(), switchedOff: new Map(),
     viaPlugin: await serversThroughPlugins(context, managed, library.items), switches: await readMcpSwitches(context, managed), linked: await pluginHolds(context, managed, 'mcp'),
     held: (item, tool) => {
       const linked = disk.linked(item, tool);
@@ -110,6 +112,12 @@ async function readDisk(context: ShareContext, managed: HarnessId[], library: Ki
   for (const tool of managed) {
     const read = await readTool(context, tool), file = mcpFile(context, tool);
     if (read.problem) { disk.unseen.set(`${tool}:*`, read.problem); disk.unreadPaths!.set(tool, file); disk.problems.push(read.problem); disk.problemPaths!.set(read.problem, file); continue; }
+    if (tool === 'copilot-cli') {
+      for (const name of [...read.entries.map(e => e.name), ...(read.invalid ?? [])]) {
+        const key = itemKey(name);
+        disk.copilotDirectNames.set(key, (disk.copilotDirectNames.get(key) ?? new Set<string>()).add(name));
+      }
+    }
     const notTaken = (name: string, why: string, incomplete = false) => {
       const key = itemKey(name);
       disk.unseen.set(`${tool}:${key}`, why); disk.unseenNames.set(key, name);
@@ -508,7 +516,7 @@ async function rowFacts(look: ServerLook, key: string, item: LibraryItem | undef
     ...(made && item ? { plan: { ...made, keep: [...made.keep, ...(look.givingWay.get(key) ?? [])] }, versionChanges: await changesOf(look.context, item) }
       : foundFacts(look, key)),
     ...some('plugin', plugin), ...some('unseen', unseen), ...some('switchedOff', switchedOff), ...some('switchProblem', switchProblem),
-    ...(copilotName ? { copilotName } : {}), ...(copilotOff ? { copilotOff } : {}), ...(copilotCleared ? { copilotCleared } : {}), ...(shape ? { transport: shape.transport } : {}),
+    ...(copilotName ? { copilotName } : {}), ...(copilotOff ? { copilotOff } : {}), ...(copilotCleared ? { copilotCleared } : {}), ...(disk.copilotDirectNames.has(key) ? { copilotNames: [...disk.copilotDirectNames.get(key)!] } : {}), ...(shape ? { transport: shape.transport } : {}),
     ...(fromSource ? { fromSource } : {}), ...(disk.namedIn.has(key) ? { namedIn: [...disk.namedIn.get(key)!] } : {}),
     ...(storedLaunchProblem ? { storedLaunchProblem } : {}),
     ...(disk.incomplete.has(key) ? { incomplete: [...disk.incomplete.get(key)!] } : {}),
